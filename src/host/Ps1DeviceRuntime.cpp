@@ -197,7 +197,7 @@ void Ps1DeviceRuntime::execute_dma_channel(std::uint32_t channel)
         (control >> 9u) & 3u;
     if (channel == 2u && sync_mode == 2u) {
         std::uint32_t address =
-            register_at(base) & 0x00FFFFFFu;
+            (register_at(base) & 0x00FFFFFFu) >> 2u;
         std::uint32_t transferred = 0u;
         for (std::uint32_t link = 0u; link < 65536u; ++link) {
             if (address >= ram_word_count) break;
@@ -211,8 +211,9 @@ void Ps1DeviceRuntime::execute_dma_channel(std::uint32_t channel)
                 execute_gpu_command(ram[packet_index]);
             }
             transferred += size;
-            if (next == 0x00FFFFFFu || next >= ram_word_count) break;
-            address = next;
+            if (next == 0x00FFFFFFu) break;
+            address = (next >> 2u);
+            if (address >= ram_word_count) break;
         }
         control &= ~0x01000000u;
         register_at(base + 8u) = control;

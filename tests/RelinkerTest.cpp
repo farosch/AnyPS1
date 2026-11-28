@@ -362,10 +362,12 @@ int main(int argc, char** argv)
             source_text.find("SDL_CreateWindowAndRenderer") == std::string::npos ||
             source_text.find("SDL_OpenAudioDeviceStream") == std::string::npos ||
             source_text.find("SDL_Delay") == std::string::npos ||
+            source_text.find("SDL_Init(0x20u|0x10u|0x4000u)!=0") == std::string::npos ||
             source_text.find("0x16762004u") == std::string::npos ||
             source_text.find("gpu_frame_native") == std::string::npos ||
             source_text.find("spu_ram_native") == std::string::npos ||
             source_text.find("spu_dma_address_native") == std::string::npos ||
+            source_text.find("native_gpu_packet") == std::string::npos ||
             source_text.find("gpu_vram_native") == std::string::npos ||
             source_text.find("bios_vector") == std::string::npos ||
             source_text.find("pending_target=address+8u") == std::string::npos ||
