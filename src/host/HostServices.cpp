@@ -602,6 +602,7 @@ bool NativeHostLoopRuntime::initialize(
         error.clear();
         return true;
     }
+#if !defined(_WIN32)
     if (environment_value("DISPLAY").empty() &&
         environment_value("WAYLAND_DISPLAY").empty()) {
         impl_->headless = true;
@@ -611,6 +612,7 @@ bool NativeHostLoopRuntime::initialize(
         error.clear();
         return true;
     }
+#endif
     if (!impl_->host.initialize(title, width, height, error)) {
         return false;
     }

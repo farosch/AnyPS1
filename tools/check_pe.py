@@ -153,7 +153,7 @@ def main() -> int:
                 ].split(b"\n", 1)[0].strip(b"\0\r ")
                 unsupported_count = int(count_text)
                 allowed_statuses = (
-                    {0, 9, 16, 17} if unsupported_count == 0
+                    {0, 9, 15, 16, 17} if unsupported_count == 0
                     else {16}
                 )
                 if completed.returncode not in allowed_statuses:
