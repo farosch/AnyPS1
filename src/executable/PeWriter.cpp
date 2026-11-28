@@ -250,6 +250,7 @@ void write_pe_ir(
         def_output << "SDL_OpenAudioDeviceStream\n";
         def_output << "SDL_PutAudioStreamData\n";
         def_output << "SDL_ResumeAudioStreamDevice\n";
+        def_output << "SDL_GetError\n";
         def_output.close();
     }
     tool_error.clear();
