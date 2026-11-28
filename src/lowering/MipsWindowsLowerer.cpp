@@ -152,6 +152,7 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t base=0x" << std::hex << load_address << std::dec << "u;\n";
     source << "uint32_t size=0x" << std::hex << file_size << std::dec << "u;\n";
     source << "if(address<base||address>=base+size||(address&3u)!=0u)return false;\n";
+    source << "next_pc=address+4u;\n";
     source << "uint32_t word=payload[(address-base)>>2u];uint32_t opcode=word>>26u;uint32_t rs=(word>>21)&31u;uint32_t rt=(word>>16)&31u;uint32_t rd=(word>>11)&31u;uint32_t shamt=(word>>6)&31u;uint32_t immediate=word&65535u;uint32_t special=word&63u;uint32_t kind=0u;uint32_t target=0u;uint32_t size_value=0u;\n";
     source << "if(word==0u)kind=1u;\n";
     source << "else if(opcode==0u){if(special<=7u||special==8u||special==9u||special==12u||special==13u||special>=16u&&special<=19u||special>=24u&&special<=27u||special==32u||special==33u||special==34u||special==35u||special==36u||special==37u||special==42u||special==43u){if(special==8u)kind=16u;else if(special==9u)kind=17u;else if(special==12u||special==13u)kind=22u;else if(special==24u||special==25u)kind=6u;else if(special==26u||special==27u)kind=7u;else if(special==16u||special==17u||special==18u||special==19u)kind=8u;else if(special>=32u&&special<=35u)kind=3u;else if(special>=36u&&special<=39u)kind=4u;else if(special==42u||special==43u)kind=5u;else kind=2u;}}\n";
