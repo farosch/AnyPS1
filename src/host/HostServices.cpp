@@ -481,6 +481,23 @@ bool SdlHostRuntime::present_framebuffer(
     return true;
 }
 
+bool SdlHostRuntime::set_window_title(
+    const std::string& title,
+    std::string& error)
+{
+    if (!impl_->initialized || impl_->window == nullptr) {
+        error = "SDL window is not initialized";
+        return false;
+    }
+    if (!SDL_SetWindowTitle(impl_->window, title.c_str())) {
+        error = "cannot set SDL window title: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
 bool SdlHostRuntime::queue_audio(
     const std::int16_t* samples,
     std::size_t sample_count,
@@ -570,6 +587,34 @@ struct NativeHostLoopRuntime::Impl {
     std::uint32_t vblank_count = 0;
     std::uint64_t queued_audio_samples = 0;
     std::chrono::steady_clock::time_point last_frame_time{};
+    std::string window_title;
+    std::chrono::steady_clock::time_point fps_window_start{};
+    std::uint32_t fps_window_frames = 0;
+
+    bool record_presented_frame(std::string& error)
+    {
+        if (headless) {
+            error.clear();
+            return true;
+        }
+        ++fps_window_frames;
+        const auto now = std::chrono::steady_clock::now();
+        const auto elapsed_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                now - fps_window_start).count();
+        if (elapsed_ms < 1000) {
+            error.clear();
+            return true;
+        }
+        const std::uint64_t fps =
+            static_cast<std::uint64_t>(fps_window_frames) * 1000u /
+            static_cast<std::uint64_t>(elapsed_ms);
+        fps_window_start = now;
+        fps_window_frames = 0;
+        return host.set_window_title(
+            window_title + " (" + std::to_string(fps) + " FPS)",
+            error);
+    }
 };
 
 NativeHostLoopRuntime::NativeHostLoopRuntime()
@@ -640,6 +685,8 @@ bool NativeHostLoopRuntime::initialize(
     impl_->gpu_vram.assign(1024u * 512u, 0u);
     impl_->initialized = true;
     impl_->last_frame_time = std::chrono::steady_clock::now();
+    impl_->fps_window_start = impl_->last_frame_time;
+    impl_->window_title = title;
     if (!impl_->headless) {
         std::string presentation_error;
         (void)impl_->host.present_framebuffer(
@@ -702,6 +749,10 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
         ++impl_->frame_count;
         ++impl_->presented_frames;
         impl_->last_frame_time = now;
+        if (!impl_->record_presented_frame(presentation_error)) {
+            error = presentation_error;
+            return false;
+        }
     }
     return true;
 }
@@ -732,7 +783,7 @@ bool NativeHostLoopRuntime::present_framebuffer(
     }
     ++impl_->presented_frames;
     ++impl_->frame_count;
-    return true;
+    return impl_->record_presented_frame(error);
 }
 
 bool NativeHostLoopRuntime::queue_audio(
@@ -989,6 +1040,7 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         }
         ++impl_->frame_count;
         ++impl_->presented_frames;
+        if (!impl_->record_presented_frame(presentation_error)) return 18;
     }
     if (impl_->disc.is_open()) {
         std::uint32_t lba = impl_->devices.get_cd_lba();

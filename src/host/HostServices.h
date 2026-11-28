@@ -228,6 +228,7 @@ public:
         std::uint32_t width,
         std::uint32_t height,
         std::string& error);
+    bool set_window_title(const std::string& title, std::string& error);
     bool queue_audio(
         const std::int16_t* samples,
         std::size_t sample_count,
