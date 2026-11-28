@@ -132,6 +132,7 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x3Fu: return {Ps1BiosCallKind::B0Puts, vector, function};
         case 0x9Fu: return {Ps1BiosCallKind::B0Unknown9F, vector, function};
         case 0xA1u: return {Ps1BiosCallKind::B0UnknownA1, vector, function};
+        case 0x72u: return {Ps1BiosCallKind::B0CdInit, vector, function};
         default: break;
         }
     }

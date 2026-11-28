@@ -163,6 +163,30 @@ void write_pe_ir(
         link_arguments.push_back(object.wstring());
     }
     link_arguments.push_back(L"kernel32.lib");
+    std::vector<std::filesystem::path> sdl3_lib_candidates;
+    std::filesystem::path search = std::filesystem::current_path();
+    while (!search.empty()) {
+        sdl3_lib_candidates.push_back(
+            search / "build-windows-current" / "3rdparty" / "SDL" / "SDL3.lib");
+        sdl3_lib_candidates.push_back(
+            search / "build" / "3rdparty" / "SDL" / "SDL3.lib");
+        sdl3_lib_candidates.push_back(
+            search / "3rdparty" / "SDL" / "SDL3.lib");
+        const std::filesystem::path parent = search.parent_path();
+        if (parent == search) break;
+        search = parent;
+    }
+    bool sdl3_linked = false;
+    for (const std::filesystem::path& candidate : sdl3_lib_candidates) {
+        if (std::filesystem::is_regular_file(candidate)) {
+            link_arguments.push_back(candidate.wstring());
+            sdl3_linked = true;
+            break;
+        }
+    }
+    if (!sdl3_linked) {
+        link_arguments.push_back(L"SDL3.lib");
+    }
     std::string tool_error;
     if (!run_windows_tool(lld, link_arguments, tool_error)) {
         throw std::runtime_error(
@@ -207,6 +231,45 @@ void write_pe_ir(
                      ? std::string{}
                      : std::string(": ") + tool_error));
     }
+    const std::filesystem::path sdl3_def =
+        std::filesystem::path(options.output + ".sdl3.def");
+    const std::filesystem::path sdl3_import =
+        std::filesystem::path(options.output + ".sdl3.lib");
+    {
+        std::ofstream def_output(sdl3_def, std::ios::trunc);
+        if (!def_output) {
+            throw std::runtime_error("cannot create SDL3 import definition");
+        }
+        def_output << "LIBRARY SDL3.dll\nEXPORTS\n";
+        def_output << "SDL_Init\nSDL_CreateWindowAndRenderer\n";
+        def_output << "SDL_CreateTexture\nSDL_UpdateTexture\n";
+        def_output << "SDL_RenderClear\nSDL_RenderTexture\n";
+        def_output << "SDL_RenderPresent\nSDL_PollEvent\n";
+        def_output << "SDL_Quit\nSDL_DestroyTexture\n";
+        def_output << "SDL_DestroyRenderer\nSDL_DestroyWindow\n";
+        def_output << "SDL_OpenAudioDeviceStream\n";
+        def_output << "SDL_PutAudioStreamData\n";
+        def_output << "SDL_ResumeAudioStreamDevice\n";
+        def_output.close();
+    }
+    tool_error.clear();
+    if (!run_posix_tool(
+            "llvm-dlltool",
+            {
+                "-m",
+                "i386:x86-64",
+                "-d",
+                sdl3_def.string(),
+                "-l",
+                sdl3_import.string(),
+            },
+            tool_error)) {
+        throw std::runtime_error(
+            "cannot create SDL3 import library" +
+                (tool_error.empty()
+                     ? std::string{}
+                     : std::string(": ") + tool_error));
+    }
     for (std::size_t index = 0; index < sources.size(); ++index) {
         std::string tool_error;
         if (!run_posix_tool(
@@ -239,6 +302,8 @@ void write_pe_ir(
         posix_link_arguments.push_back(object.string());
     }
     posix_link_arguments.push_back(kernel32_import.string());
+    posix_link_arguments.push_back(
+        std::filesystem::path(options.output + ".sdl3.lib").string());
     tool_error.clear();
     if (!run_posix_tool("lld-link", posix_link_arguments, tool_error)) {
         throw std::runtime_error(
@@ -248,6 +313,37 @@ void write_pe_ir(
                      : std::string(": ") + tool_error));
     }
 #endif
+
+    std::vector<std::filesystem::path> sdl_dll_candidates;
+    std::filesystem::path dll_search = std::filesystem::current_path();
+    while (!dll_search.empty()) {
+        sdl_dll_candidates.push_back(
+            dll_search / "build-windows-current" / "3rdparty" / "SDL" / "SDL3.dll");
+        sdl_dll_candidates.push_back(
+            dll_search / "build" / "3rdparty" / "SDL" / "SDL3.dll");
+        sdl_dll_candidates.push_back(
+            dll_search / "3rdparty" / "SDL" / "SDL3.dll");
+        const std::filesystem::path parent = dll_search.parent_path();
+        if (parent == dll_search) break;
+        dll_search = parent;
+    }
+    for (const std::filesystem::path& candidate : sdl_dll_candidates) {
+        if (!std::filesystem::is_regular_file(candidate)) continue;
+        const std::filesystem::path output_dll =
+            std::filesystem::path(options.output).parent_path() / "SDL3.dll";
+        std::error_code copy_error;
+        std::filesystem::copy_file(
+            candidate,
+            output_dll,
+            std::filesystem::copy_options::overwrite_existing,
+            copy_error);
+        if (copy_error) {
+            throw std::runtime_error(
+                "cannot copy SDL3.dll beside native Windows executable: " +
+                copy_error.message());
+        }
+        break;
+    }
 
 #ifdef _WIN32
     const std::string keep_value =
@@ -291,6 +387,12 @@ void write_pe_ir(
             throw std::runtime_error(
                 "cannot remove temporary kernel32 import library");
         }
+        std::filesystem::remove(
+            std::filesystem::path(options.output + ".sdl3.def"),
+            remove_error);
+        std::filesystem::remove(
+            std::filesystem::path(options.output + ".sdl3.lib"),
+            remove_error);
     }
 }
 

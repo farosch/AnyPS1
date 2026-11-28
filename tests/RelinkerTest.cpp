@@ -359,6 +359,9 @@ int main(int argc, char** argv)
             source_text.find("anyps1_host_loop_poll") == std::string::npos ||
             source_text.find("anyps1_host_loop_tick") == std::string::npos ||
             source_text.find("anyps1_host_loop_present") == std::string::npos ||
+            source_text.find("SDL_CreateWindowAndRenderer") == std::string::npos ||
+            source_text.find("SDL_OpenAudioDeviceStream") == std::string::npos ||
+            source_text.find("gpu_vram_native") == std::string::npos ||
             source_text.find("bios_vector") == std::string::npos ||
             source_text.find("pending_target=address+8u") == std::string::npos ||
             (std::string(fixture_path).find("native-startup-loop.ps-exe") !=

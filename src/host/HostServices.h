@@ -105,6 +105,7 @@ enum class Ps1BiosCallKind {
     B0Unknown9F,
     B0UnknownA1,
     B0ChangeClearPad,
+    B0CdInit,
     C0InitRCnt,
     C0InitException,
     C0SysEnqIntRP,
