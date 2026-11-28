@@ -369,9 +369,13 @@ int main(int argc, char** argv)
             source_text.find("spu_dma_address_native") == std::string::npos ||
             source_text.find("native_gpu_packet") == std::string::npos ||
             source_text.find("gpu_transfer_offset_native") == std::string::npos ||
+            source_text.find("native_saved_ea") == std::string::npos ||
+            source_text.find("native_saved_value") == std::string::npos ||
             source_text.find("gpu_vram_native") == std::string::npos ||
             source_text.find("bios_vector") == std::string::npos ||
             source_text.find("pending_target=address+8u") == std::string::npos ||
+            source_text.find("native_event_status") == std::string::npos ||
+            source_text.find("native_event_enabled") == std::string::npos ||
             (std::string(fixture_path).find("native-startup-loop.ps-exe") !=
                  std::string::npos &&
              source_text.find("while(ea<end") == std::string::npos)) {

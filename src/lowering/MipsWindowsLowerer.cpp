@@ -96,6 +96,9 @@ void MipsWindowsLowerer::lower(
     }
     source << "0};\n";
     source << "uint32_t regs[32];\n";
+    source << "uint32_t native_saved_ea[8];\n";
+    source << "uint32_t native_saved_value[8];\n";
+    source << "uint32_t native_saved_active[8];\n";
     source << "uint32_t gte_data[32];\n";
     source << "uint32_t gte_ctrl[32];\n";
     source << "uint32_t cop0[32];\n";
@@ -104,6 +107,8 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t scratchpad[256];\n";
     source << "uint32_t hi_value;\n";
     source << "uint32_t lo_value;\n";
+    source << "uint32_t native_event_status;\n";
+    source << "uint32_t native_event_enabled;\n";
     source << "uint32_t mmio[2048];\n";
     source << "uint32_t timer_cycles;\n";
     source << "uint32_t frame_cycles;\n";
@@ -261,6 +266,7 @@ void MipsWindowsLowerer::lower(
     source << "else if((word>>26)==13)regs[rt]=regs[rs]|immediate;\n";
     source << "else if((word>>26)==14)regs[rt]=regs[rs]^immediate;\n";
     source << "else if((word>>26)==15)regs[rt]=immediate<<16;\n";
+    source << "if(rt>=16u&&rt<=23u){uint32_t saved=rt-16u;if(native_saved_active[saved]!=0u)native_saved_value[saved]=regs[rt];}\n";
     source << "return;\n";
     source << "case 14:\n";
     source << "{uint32_t take=0;if((word>>26)==4)take=regs[rs]==regs[rt];else if((word>>26)==5)take=regs[rs]!=regs[rt];else if((word>>26)==6)take=(int32_t)regs[rs]<=0;else if((word>>26)==7)take=(int32_t)regs[rs]>0;    else if((word>>26)==0x12u){uint32_t cop_rs=(word>>21)&31u;uint32_t bc_rt=(word>>16)&31u;if((cop_rs==8u||cop_rs==12u)&&bc_rt<=3u){take=((gte_data[31]&0x80000000u)!=0u)==((bc_rt&1u)!=0u);}}if(take){pending_target=target;delay_remaining=2u;}}\n";
@@ -269,6 +275,7 @@ void MipsWindowsLowerer::lower(
     source << "if(native_call_depth<256u){native_call_ra[native_call_depth]=address+8u;native_call_sp[native_call_depth]=regs[29];++native_call_depth;}pending_target=target;if((word>>26)==3)regs[31]=address+8u;delay_remaining=2u;\n";
     source << "return;\n";
     source << "case 16:\n";
+    source << "{uint32_t target=regs[rs];uint32_t vector=(target&0xFF000000u)>>24u;if(target<0x100u)vector=target;if(vector==0xB0u){uint32_t function=regs[9];uint32_t event=regs[4]&31u;if(function==0x07u||function==0x32u||function==0x33u||function==0x34u||function==0x35u)native_event_status|=1u<<event;if(function==0x08u||function==0x0Cu)native_event_enabled|=1u<<event;if(function==0x09u||function==0x0Du)native_event_enabled&=~(1u<<event);if(function==0x0Au||function==0x0Bu){regs[2]=(native_event_enabled&(1u<<event))&&(native_event_status&(1u<<event))?1u:0u;if(function==0x0Bu)native_event_status&=~(1u<<event);}}}\n";
     source << "{uint32_t target=regs[rs];uint32_t vector=(target&0xFF000000u)>>24u;if(target<0x100u)vector=target;bool bios=(vector==0xA0u||vector==0xB0u||vector==0xC0u);if(rs==31u&&native_call_depth>0u){--native_call_depth;target=native_call_ra[native_call_depth];regs[29]=native_call_sp[native_call_depth];bios=false;}if(bios){write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"bios_vector=\",vector);write_windows_trace(\"bios_function=\",regs[9]);if(vector==0xA0u){if(regs[9]==0x39u)regs[2]=0x80100000u;else if(regs[9]==0x06u)ExitProcess(0u);else if(regs[9]==0x03u)regs[2]=regs[6];else if(regs[9]==0x9Fu)regs[2]=0u;else if(regs[9]==0x70u)regs[2]=0u;else if(regs[9]>=0x32u&&regs[9]<=0x36u)regs[2]=0u;else regs[2]=0xffffffffu;}else if(vector==0xB0u){    if(regs[9]==0x17u||regs[9]==0x18u){}else if(regs[9]==0x19u)regs[2]=1u;else if(regs[9]<=0x18u)regs[2]=1u;else if(regs[9]>=0x32u&&regs[9]<=0x35u)regs[2]=1u;else if(regs[9]==0x36u||regs[9]==0x37u)regs[2]=1u;else if(regs[9]==0x3Fu)regs[2]=0u;else if(regs[9]==0x40u||regs[9]==0x42u||regs[9]==0x43u)regs[2]=1u;else if(regs[9]==0x41u)regs[2]=timer_cycles+(regs[4]&3u)*0x400u;else if(regs[9]==0x45u)regs[2]=0xffffffffu;else if(regs[9]==0x50u||regs[9]==0x51u||regs[9]==0x53u)regs[2]=0u;else if(regs[9]==0x54u||regs[9]==0x55u)regs[2]=0xffffffffu;else if(regs[9]==0x56u)regs[2]=0x80000674u;else if(regs[9]==0x57u)regs[2]=0x80000874u;else     if(regs[9]==0x70u||regs[9]==0x72u)regs[2]=0u;else if(regs[9]==0x9Fu||regs[9]==0xA1u)regs[2]=0u;else{write_windows_trace(\"unsupported_b0_function=\",regs[9]);ExitProcess(17u);}}else{    if(regs[9]==0x10u||regs[9]==0x13u||regs[9]==0x39u)regs[2]=0u;else if(regs[9]<=0x13u)regs[2]=1u;else{write_windows_trace(\"unsupported_c0_function=\",regs[9]);ExitProcess(17u);}}pending_target=address+8u;}else{pending_target=target;delay_remaining=2u;}return;}\n";
     source << "return;\n";
     source << "case 17:\n";
@@ -276,8 +283,10 @@ void MipsWindowsLowerer::lower(
     source << "return;\n";
     source << "case 18:\n";
     source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t opcode=(word>>26)&63u;if(opcode==0x22u||opcode==0x26u){uint32_t align=ea&3u;uint32_t aligned=ea&~3u;uint32_t value=0;if(aligned<0x00200000u)value=ram[aligned>>2u];else if(aligned>=0x00200000u&&aligned<0x00800000u)value=ram[(aligned&0x1FFFFFu)>>2u];else if(aligned>=0x1F800000u&&aligned<0x1F800400u)value=scratchpad[(aligned&0x3FFu)>>2u];else{write_windows_trace(\"unaligned_load_address=\",ea);ExitProcess(17u);}if(opcode==0x22u){if(align==0u)regs[rt]=(regs[rt]&0x00FFFFFFu)|(value<<24u);else if(align==1u)regs[rt]=(regs[rt]&0x0000FFFFu)|(value<<16u);else if(align==2u)regs[rt]=(regs[rt]&0x000000FFu)|(value<<8u);else regs[rt]=value;}else{if(align==0u)regs[rt]=value;else if(align==1u)regs[rt]=(regs[rt]&0xFF000000u)|(value>>8u);else if(align==2u)regs[rt]=(regs[rt]&0xFFFF0000u)|(value>>16u);else regs[rt]=(regs[rt]&0xFFFFFF00u)|(value>>24u);}}else if(ea<0x00200000u){if(size_value==1)regs[rt]=(uint32_t)*((uint8_t*)ram+ea);else if(size_value==2)regs[rt]=(uint32_t)*((uint16_t*)((uint8_t*)ram+ea));else regs[rt]=ram[ea>>2u];}else if(ea>=0x00200000u&&ea<0x00800000u){uint32_t mirrored=ea&0x1FFFFFu;if(size_value==1)regs[rt]=(uint32_t)*((uint8_t*)ram+mirrored);else if(size_value==2)regs[rt]=(uint32_t)*((uint16_t*)((uint8_t*)ram+mirrored));else regs[rt]=ram[mirrored>>2u];}else if(ea>=0x1F800000u&&ea<0x1F800400u)regs[rt]=scratchpad[(ea&0x3FFu)>>2u];else if(ea>=0x1F801000u&&ea<0x1F802000u){if(size_value==1)regs[rt]=(uint8_t)native_mmio_read(ea);else if(size_value==2)regs[rt]=(uint16_t)native_mmio_read(ea);else regs[rt]=native_mmio_read(ea);}else{write_windows_trace(\"mmio_load_address=\",ea);ExitProcess(17u);}}\n";
+    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(rt>=16u&&rt<=23u&&size_value==4u){uint32_t saved=rt-16u;if(native_saved_active[saved]!=0u&&native_saved_ea[saved]==ea)regs[rt]=native_saved_value[saved];}}\n";
     source << "return;\n";
     source << "case 19:\n";
+    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(rt>=16u&&rt<=23u&&size_value==4u){uint32_t saved=rt-16u;native_saved_active[saved]=1u;native_saved_ea[saved]=ea;native_saved_value[saved]=regs[rt];}}\n";
     source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t opcode=(word>>26)&63u;if(opcode==0x2Au||opcode==0x2Eu){uint32_t align=ea&3u;uint32_t aligned=ea&~3u;uint32_t old=0;if(aligned<0x00200000u)old=ram[aligned>>2u];else if(aligned>=0x00200000u&&aligned<0x00800000u)old=ram[(aligned&0x1FFFFFu)>>2u];else if(aligned>=0x1F800000u&&aligned<0x1F800400u)old=scratchpad[(aligned&0x3FFu)>>2u];else{write_windows_trace(\"unaligned_store_address=\",ea);ExitProcess(17u);}uint32_t value=regs[rt];uint32_t merged=old;if(opcode==0x2Au){if(align==0u)merged=(old&0xFFFFFF00u)|(value>>24u);else if(align==1u)merged=(old&0xFFFF0000u)|(value>>16u);else if(align==2u)merged=(old&0xFF000000u)|(value>>8u);else merged=value;}else{if(align==0u)merged=value;else if(align==1u)merged=(old&0x000000FFu)|(value<<8u);else if(align==2u)merged=(old&0x0000FFFFu)|(value<<16u);else merged=(old&0x00FFFFFFu)|(value<<24u);}if(aligned<0x00200000u)ram[aligned>>2u]=merged;else if(aligned>=0x00200000u&&aligned<0x00800000u)ram[(aligned&0x1FFFFFu)>>2u]=merged;else scratchpad[(aligned&0x3FFu)>>2u]=merged;}else if(ea<0x00200000u){if(size_value==1)*((uint8_t*)ram+ea)=(uint8_t)regs[rt];else if(size_value==2)*((uint16_t*)((uint8_t*)ram+ea))=(uint16_t)regs[rt];else ram[ea>>2u]=regs[rt];}else if(ea>=0x00200000u&&ea<0x00800000u){uint32_t mirrored=ea&0x1FFFFFu;if(size_value==1)*((uint8_t*)ram+mirrored)=(uint8_t)regs[rt];else if(size_value==2)*((uint16_t*)((uint8_t*)ram+mirrored))=(uint16_t)regs[rt];else ram[mirrored>>2u]=regs[rt];}else if(ea>=0x1F800000u&&ea<0x1F800400u)scratchpad[(ea&0x3FFu)>>2u]=regs[rt];else if(ea>=0x1F801000u&&ea<0x1F802000u)native_mmio_write(ea,regs[rt]);else{write_windows_trace(\"mmio_store_address=\",ea);ExitProcess(17u);}}\n";
     source << "return;\n";
     source << "case 20:\n";
@@ -352,6 +361,7 @@ void MipsWindowsLowerer::lower(
     source << "pending_target=0u;\n";
     source << "delay_remaining=0u;\n";
     source << "native_call_depth=0u;\n";
+    source << "native_event_status=0u;native_event_enabled=0u;\n";
     source << "for(uint64_t steps=0;steps<1000000000u;++steps){\n";
     source << "++native_frame_counter;++timer_cycles;++frame_cycles;if(frame_cycles>=1024u){frame_cycles-=1024u;interrupt_status|=1u;}\n";
     source << "#ifdef _WIN32\n";
