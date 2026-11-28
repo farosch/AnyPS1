@@ -49,6 +49,13 @@ int main()
         if (stop_card_call.kind != anyps1::Ps1BiosCallKind::B0StopCard) {
             throw std::runtime_error("B0 StopCard BIOS call mapping failed");
         }
+        for (const std::uint32_t card_call : {0x32u, 0x33u, 0x34u, 0x35u}) {
+            const anyps1::Ps1BiosCallPlan call =
+                anyps1::map_ps1_bios_call(0xB0u, card_call);
+            if (call.kind == anyps1::Ps1BiosCallKind::Unsupported) {
+                throw std::runtime_error("B0 card BIOS call mapping failed");
+            }
+        }
         const anyps1::Ps1BiosCallPlan b0_event =
             anyps1::map_ps1_bios_call(0xB0u, 0x07u);
         if (b0_event.kind != anyps1::Ps1BiosCallKind::B0DeliverEvent) {
