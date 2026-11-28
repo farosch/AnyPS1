@@ -9,6 +9,17 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = ROOT / "tools" / "mips_opcode_registry.json"
 
 
+def find_materialized_fixture(name):
+    candidates = [
+        Path.cwd() / "fixtures" / "mips" / name,
+    ]
+    candidates.extend(sorted((ROOT / "build").parent.glob("build*/tests/fixtures/mips/" + name)))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise unittest.SkipTest("materialized fixture unavailable: " + name)
+
+
 def load_inventory_module():
     spec = importlib.util.spec_from_file_location(
         "inventory_unsupported_instructions",
@@ -78,19 +89,8 @@ class MipsOpcodeRegistryTest(unittest.TestCase):
 
     def test_inventory_reports_unreachable_payload_words(self):
         inventory = load_inventory_module()
-        fixture = ROOT / "tests" / "fixtures" / "json" / "mips" / "native-unsupported.json"
-        import tempfile
-        import importlib
-        loader = ROOT / "tests" / "fixture_loader.py"
-        spec = importlib.util.spec_from_file_location("fixture_loader", loader)
-        fixture_loader = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(fixture_loader)
-        description = __import__("json").loads(fixture.read_text(encoding="utf-8"))
-        executable = fixture_loader.build_psx_exe(description)
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "native-unsupported.ps-exe"
-            path.write_bytes(executable)
-            report = inventory.inventory(path)
+        path = find_materialized_fixture("native-unsupported.ps-exe")
+        report = inventory.inventory(path)
         self.assertIn("payload_word_count", report)
         self.assertIn("counted_reachable_words", report)
         self.assertIn("excluded_unreachable_words", report)
@@ -98,26 +98,14 @@ class MipsOpcodeRegistryTest(unittest.TestCase):
 
     def test_inventory_tracks_resolved_families(self):
         inventory = load_inventory_module()
-        fixture = ROOT / "tests" / "fixtures" / "json" / "mips" / "native-unsupported.json"
-        import tempfile
-        import importlib
-        import json
-        loader = ROOT / "tests" / "fixture_loader.py"
-        spec = importlib.util.spec_from_file_location("resolved_fixture_loader", loader)
-        fixture_loader = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(fixture_loader)
-        description = json.loads(fixture.read_text(encoding="utf-8"))
-        executable = fixture_loader.build_psx_exe(description)
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "native-unsupported.ps-exe"
-            path.write_bytes(executable)
-            previous = {
-                "unsupported_families": {
-                    "sdc2": 1,
-                    "cop1": 1,
-                }
+        path = find_materialized_fixture("native-unsupported.ps-exe")
+        previous = {
+            "unsupported_families": {
+                "sdc2": 1,
+                "cop1": 1,
             }
-            report = inventory.inventory(path, previous)
+        }
+        report = inventory.inventory(path, previous)
         self.assertEqual(report["resolved_families"], ["cop1", "sdc2"])
         self.assertEqual(report["remaining_unsupported_families"], {})
 

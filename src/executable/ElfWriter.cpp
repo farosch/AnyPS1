@@ -87,7 +87,7 @@ ElfLinkResult ElfWriter::link(
     }
     const std::string build_dir = ANYPS1_BUILD_DIR;
     linker_args.push_back(build_dir + "/src/libanyps1_gte.a");
-    linker_args.push_back(build_dir + "/src/libanyps1_device.a");
+    linker_args.push_back(build_dir + "/src/libanyps1_host_media.a");
     linker_args.push_back(build_dir + "/src/libanyps1_host.a");
     linker_args.push_back(build_dir + "/src/libanyps1_input.a");
     linker_args.push_back(build_dir + "/src/libanyps1_gpu.a");

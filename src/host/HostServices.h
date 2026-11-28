@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include "host/Ps1DeviceRuntime.h"
+#include "host/NativeMediaRuntime.h"
 #include "input/Input.h"
 
 namespace anyps1 {
@@ -294,7 +294,6 @@ public:
     void close_disc();
     std::string structured_exit_log(HostExitCode code) const;
     std::uint32_t controller_state() const;
-    void attach_ram(std::uint32_t* ram);
     void set_controller_state(std::uint32_t buttons);
     std::uint32_t read(std::uint32_t address);
     int write(std::uint32_t address, std::uint32_t value);
@@ -348,7 +347,6 @@ int anyps1_host_loop_mmio_write(
     std::uint32_t address,
     std::uint32_t value);
 int anyps1_host_loop_tick(std::uint32_t cycles);
-int anyps1_host_loop_attach_ram(std::uint32_t* ram);
 std::uint32_t anyps1_host_loop_frame_count();
 std::uint32_t anyps1_host_loop_presented_frame_count();
 std::uint32_t anyps1_host_loop_vblank_count();

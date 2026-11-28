@@ -59,13 +59,13 @@ add_library(anyps1_host
     host/NativeHostAbi.cpp
 )
 
-add_library(anyps1_device
-    host/Ps1DeviceRuntime.cpp
+add_library(anyps1_host_media
+    host/NativeMediaRuntime.cpp
 )
-target_include_directories(anyps1_device PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(anyps1_host_media PUBLIC ${CMAKE_SOURCE_DIR}/src)
 if(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    target_compile_options(anyps1_device PRIVATE /GS- /Zl /EHs-c- /GR-)
-    set_property(TARGET anyps1_device PROPERTY
+    target_compile_options(anyps1_host_media PRIVATE /GS- /Zl /EHs-c- /GR-)
+    set_property(TARGET anyps1_host_media PROPERTY
         VS_GLOBAL_BasicRuntimeChecks "Default")
 endif()
 
@@ -82,14 +82,14 @@ add_library(anyps1_relinker
     relinker/Relinker.cpp
 )
 
-foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1_input anyps1_host anyps1_device anyps1_memory anyps1_diagnostics anyps1_relinker)
+foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics anyps1_relinker)
     target_include_directories(${target} PUBLIC ${CMAKE_SOURCE_DIR}/src)
 endforeach()
 
 if(ANYPS1_STRICT_WARNINGS)
     if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
         foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gte
-                        anyps1_gpu anyps1_input anyps1_host anyps1_device anyps1_memory anyps1_diagnostics
+                        anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics
                         anyps1_relinker anyps1)
             if(TARGET ${target})
                 target_compile_options(${target} PRIVATE
@@ -98,7 +98,7 @@ if(ANYPS1_STRICT_WARNINGS)
         endforeach()
     elseif(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         foreach(target anyps1_format anyps1_executable anyps1_lowering
-                        anyps1_gpu anyps1_input anyps1_host anyps1_device anyps1_memory anyps1_diagnostics
+                        anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics
                         anyps1_relinker anyps1)
             if(TARGET ${target})
                 target_compile_options(${target} PRIVATE /W4 /WX)
@@ -107,7 +107,7 @@ if(ANYPS1_STRICT_WARNINGS)
     endif()
 endif()
 
-foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1_input anyps1_host anyps1_relinker)
+foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_relinker)
     target_include_directories(${target} PUBLIC ${CMAKE_BINARY_DIR}/generated)
     add_dependencies(${target} generate_mips_opcode_registry)
 endforeach()
@@ -118,7 +118,7 @@ target_link_libraries(anyps1_lowering PUBLIC anyps1_diagnostics)
 target_link_libraries(anyps1_host PUBLIC SDL3::SDL3)
 target_link_libraries(anyps1_host PUBLIC anyps1_input)
 target_link_libraries(anyps1_host PUBLIC anyps1_gpu)
-target_link_libraries(anyps1_host PUBLIC anyps1_device)
+target_link_libraries(anyps1_host PUBLIC anyps1_host_media)
 target_include_directories(anyps1_gpu PUBLIC
     ${CMAKE_SOURCE_DIR}/3rdparty/Vulkan-Headers/include)
 target_link_libraries(anyps1_gpu PUBLIC SDL3::SDL3)

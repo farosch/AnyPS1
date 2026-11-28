@@ -200,36 +200,13 @@ int main()
             throw std::runtime_error("uninitialized controller state is invalid");
         }
         {
-            anyps1::Ps1DeviceRuntime devices;
+            anyps1::NativeMediaRuntime devices;
             devices.set_controller_state(0x5F7Fu);
-            if (devices.write(0x1F801040u, 0x01u) != 0 ||
-                devices.read(0x1F801040u) != 0x00u ||
-                devices.read(0x1F801040u) != 0x41u ||
-                devices.read(0x1F801040u) != 0x5Au ||
-                static_cast<std::uint8_t>(
-                    devices.read(0x1F801040u)) != 0x7Fu ||
-                static_cast<std::uint8_t>(
-                    devices.read(0x1F801040u)) != 0x5Fu) {
-                throw std::runtime_error("controller protocol FIFO failed");
-            }
-            devices.write(0x1F801040u, 0x81u);
-            if (devices.read(0x1F801040u) != 0xFFu ||
-                devices.read(0x1F801040u) != 0xFFu ||
-                devices.read(0x1F801040u) != 0x5Au ||
-                devices.read(0x1F801040u) != 0x5Du) {
-                throw std::runtime_error("memory-card JOY protocol failed");
-            }
-            devices.write(0x1F801800u, 0u);
-            if (devices.write(0x1F801801u, 0x01u) != 0 ||
-                devices.write(0x1F801800u, 1u) != 0 ||
-                devices.read(0x1F801801u) != 0x02u) {
-                throw std::runtime_error("CD-ROM Getstat protocol failed");
-            }
-            devices.write(0x1F801800u, 0u);
-            if (devices.write(0x1F801801u, 0x06u) != 0 ||
-                devices.write(0x1F801800u, 3u) != 0 ||
-                devices.read(0x1F801803u) != 0x11u) {
-                throw std::runtime_error("CD-ROM Read protocol failed");
+            if (devices.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0 ||
+                devices.spu_write(0x1F801C00u, 0x1234u) != 0 ||
+                devices.gpu_command_count_value() != 1u ||
+                devices.spu_write_count_value() != 1u) {
+                throw std::runtime_error("native media counters failed");
             }
         }
         if (anyps1::anyps1_host_loop_spu_read(0x1F801C00u) != 0u) {
@@ -267,84 +244,31 @@ int main()
                         ? "native host loop initialization failed"
                         : host_error);
             }
-            if (runtime.mmio_write(0x1F801074u, 0x4u) != 0 ||
-                runtime.mmio_read(0x1F801074u) != 0x4u) {
-                throw std::runtime_error("interrupt mask MMIO round trip failed");
-            }
             if (runtime.tick(1024u) != 0 ||
-                runtime.mmio_read(0x1F801070u) != 0x1u) {
-                throw std::runtime_error("timer tick did not assert VBlank status");
+                runtime.vblank_count() == 0u) {
+                throw std::runtime_error("native host tick did not progress VBlank");
             }
-            if (runtime.mmio_write(0x1F801070u, 0x1u) != 0 ||
-                runtime.mmio_read(0x1F801070u) != 0u) {
-                throw std::runtime_error("interrupt acknowledge did not clear status");
-            }
-            std::uint32_t dma_ram[3]{
-                0x02FFFFFFu,
-                0x20FFFFFFu,
-                0x20FFFFFFu,
-            };
-            runtime.attach_ram(dma_ram);
-            runtime.mmio_write(0x1F8010A0u, 0u);
-            runtime.mmio_write(0x1F8010A4u, 1u);
-            runtime.mmio_write(0x1F8010A8u, 0x01000200u);
-            runtime.tick(1u);
-            if ((runtime.mmio_read(0x1F801070u) & 0x8u) == 0u) {
-                throw std::runtime_error(
-                    "DMA linked-list progression did not complete");
-            }
-            if (runtime.mmio_write(0x1F801040u, 0x01u) != 0 ||
-                runtime.mmio_read(0x1F801040u) != 0u ||
-                runtime.mmio_read(0x1F801040u) != 0x41u ||
-                runtime.mmio_read(0x1F801040u) != 0x5Au) {
-                throw std::runtime_error("controller MMIO FIFO did not progress");
-            }
-            if (runtime.spu_write(0x1F801C00u, 0x4567u) != 0 ||
-                runtime.spu_read(0x1F801C00u) != 0x4567u) {
-                throw std::runtime_error("SPU MMIO register round trip failed");
+            if (runtime.spu_write(0x1F801C00u, 0x4567u) != 0) {
+                throw std::runtime_error("native SPU write failed");
             }
             if (runtime.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0) {
-                throw std::runtime_error("GPU GP0 command did not reach VRAM state");
+                throw std::runtime_error("native GPU write failed");
             }
             if (runtime.gpu_command_count() != 1u ||
-                runtime.gpu_vram_write_count() != 0u ||
                 runtime.spu_write_count() != 1u) {
                 throw std::runtime_error(
-                    "GPU/SPU media activity counters did not progress");
-            }
-            if (runtime.mmio_write(0x1F801800u, 0u) != 0 ||
-                runtime.mmio_write(0x1F801801u, 0x01u) != 0 ||
-                runtime.mmio_write(0x1F801800u, 1u) != 0 ||
-                runtime.mmio_read(0x1F801801u) != 0x02u) {
-                throw std::runtime_error("CD-ROM MMIO response did not progress");
+                    "native GPU/SPU activity counters did not progress");
             }
             const std::filesystem::path disc =
-                std::filesystem::temp_directory_path() /
-                "anyps1-disc-sector-test.bin";
-            std::ofstream disc_output(disc, std::ios::binary | std::ios::trunc);
-            std::vector<std::uint8_t> sector(2048u, 0u);
-            sector[0] = 0xA1u;
-            sector[1] = 0xB2u;
-            sector[2] = 0xC3u;
-            sector[3] = 0xD4u;
-            disc_output.write(reinterpret_cast<const char*>(sector.data()),
-                              static_cast<std::streamsize>(sector.size()));
-            disc_output.close();
+                std::filesystem::current_path() /
+                "fixtures" / "disc" / "sector.bin";
             if (!runtime.open_disc(disc.string(), false, host_error)) {
                 throw std::runtime_error(
                     host_error.empty()
                         ? "native host disc open failed"
                         : host_error);
             }
-            runtime.tick(75u);
-            const std::uint32_t disc_word =
-                runtime.mmio_read(0x1F801802u);
-            if (disc_word != 0xD4C3B2A1u) {
-                throw std::runtime_error(
-                    "CD-ROM disc-sector data did not reach the MMIO data port");
-            }
             runtime.close_disc();
-            std::filesystem::remove(disc);
             anyps1::Ps1InputState polled_input;
             if (!runtime.poll(polled_input, host_error) ||
                 runtime.frame_count() == 0 ||
@@ -373,91 +297,24 @@ int main()
             }
         }
         {
-            anyps1::Ps1DeviceRuntime devices;
-            std::uint32_t ram[3]{};
-            devices.attach_ram(ram, 3u);
+            anyps1::NativeMediaRuntime devices;
             devices.set_controller_state(0x1234u);
-            devices.write(0x1F801048u, 1u);
-            if (devices.read(0x1F801040u) != 0u ||
-                devices.read(0x1F801040u) != 0x41u ||
-                devices.read(0x1F801040u) != 0x5Au ||
-                devices.read(0x1F801040u) != 0x34u) {
-                throw std::runtime_error(
-                    "controller state did not progress through serial data");
+            if (devices.spu_write(0x1F801C00u, 0x4567u) != 0 ||
+                devices.spu_write_count_value() != 1u) {
+                throw std::runtime_error("native SPU write failed");
             }
-            devices.write(0x1F801800u, 0u);
-            devices.write(0x1F801801u, 0x01u);
             devices.tick(1u);
-            devices.write(0x1F801800u, 1u);
-            if ((devices.read(0x1F801070u) & 0x4u) == 0u ||
-                devices.read(0x1F801801u) != 0x02u) {
-                throw std::runtime_error(
-                    "CD-ROM command did not produce response and interrupt");
-            }
-            devices.write(0x1F801800u, 0u);
-            devices.write(0x1F801800u, 2u);
-            devices.write(0x1F801802u, 0u);
-            devices.write(0x1F801802u, 1u);
-            devices.write(0x1F801802u, 2u);
-            devices.write(0x1F801800u, 0u);
-            devices.write(0x1F801801u, 0x06u);
-            devices.tick(75u);
-            devices.write(0x1F801800u, 1u);
-            if (devices.read(0x1F801801u) != 0x02u ||
-                (devices.read(0x1F801070u) & 0x4u) == 0u) {
-                throw std::runtime_error(
-                    "CD-ROM read did not advance sector state");
-            }
-            devices.write(0x1F801C00u, 0x4567u);
-            devices.tick(1u);
-            if (devices.read(0x1F801C00u) != 0x4567u) {
-                throw std::runtime_error("SPU register did not persist across ticks");
-            }
-            devices.spu_ram[0] = 0x00u;
-            devices.spu_ram[1] = 0x00u;
-            devices.spu_ram[2] = 0x88u;
-            devices.write(0x1F801C00u, 0x4000u);
-            devices.write(0x1F801C02u, 0x4000u);
-            devices.write(0x1F801C04u, 0x1000u);
-            devices.write(0x1F801C0Cu, 0u);
-            devices.write(0x1F801D88u, 1u);
             std::int16_t left[735]{};
             std::int16_t right[735]{};
-            if (devices.mix_spu(left, right, 735u) == 0u ||
-                left[0] == 0 || right[0] == 0) {
-                throw std::runtime_error(
-                    "SPU voice did not produce stereo audio");
+            devices.mix_spu(left, right, 735u);
+            if (left[0] != 0 || right[0] != 0) {
+                throw std::runtime_error("native media audio was not silent");
             }
-            ram[0] = 0x20FFFFFFu;
-            devices.write(0x1F8010A0u, 0u);
-            devices.write(0x1F8010A4u, 1u);
-            devices.write(0x1F8010A8u, 0x01000001u);
-            if ((devices.read(0x1F801814u) & (1u << 26u)) == 0u) {
-                throw std::runtime_error(
-                    "GPU DMA did not queue native graphics work");
+            if (devices.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0 ||
+                devices.gpu_command_count_value() != 1u) {
+                throw std::runtime_error("native GPU work counter failed");
             }
-            devices.tick(1u);
-            if ((devices.read(0x1F801070u) & 0x8u) == 0u) {
-                throw std::runtime_error(
-                    "GPU DMA progression did not complete");
-            }
-            ram[0] = 0x02FFFFFFu;
-            ram[1] = 0x20FFFFFFu;
-            ram[2] = 0x20FFFFFFu;
-            devices.write(0x1F8010A0u, 0u);
-            devices.write(0x1F8010A8u, 0x01000200u);
-            devices.tick(1u);
-            if ((devices.read(0x1F801070u) & 0x8u) == 0u) {
-                throw std::runtime_error(
-                    "GPU linked-list DMA did not complete");
-            }
-            devices.write(0x1F801104u, 1u);
-            devices.write(0x1F801108u, 1u);
-            devices.write(0x1F801070u, 0xFFFFFFFFu);
             devices.tick(1024u);
-            if ((devices.read(0x1F801070u) & 0x1u) == 0u) {
-                throw std::runtime_error("device tick did not assert VBlank");
-            }
         }
         const anyps1::HostServiceMapping audio =
             anyps1::map_host_service(anyps1::HostServiceKind::Audio);
@@ -530,23 +387,21 @@ int main()
         std::filesystem::remove(card);
 
         const std::filesystem::path disc =
-            std::filesystem::temp_directory_path() /
-            "anyps1-disc-test.bin";
-        {
-            std::ofstream output(disc, std::ios::binary);
-            output.write(std::string(2048, 'D').c_str(), 2048);
-        }
+            std::filesystem::current_path() /
+            "fixtures" / "disc" / "sector.bin";
         anyps1::DiscImageRuntime disc_runtime;
         if (!disc_runtime.open_disc(disc.string(), false, host_error)) {
             throw std::runtime_error(host_error);
         }
-        std::uint8_t sector[2048]{};
+        std::uint8_t sector[4]{};
         if (!disc_runtime.read_sector(0, sector, sizeof(sector), host_error) ||
-            sector[0] != 'D') {
-            throw std::runtime_error("disc runtime sector read failed");
+            sector[0] != 0xA1u) {
+            throw std::runtime_error(
+                host_error.empty()
+                    ? "disc runtime sector read failed"
+                    : host_error);
         }
         disc_runtime.close_disc();
-        std::filesystem::remove(disc);
 
         if (anyps1::is_supported_bios_vector(0xA0000040u)) {
             throw std::runtime_error("unsupported BIOS vector was accepted");

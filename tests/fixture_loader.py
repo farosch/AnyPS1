@@ -60,6 +60,10 @@ def materialize(source: Path, output: Path) -> None:
             target = target.with_suffix(".ps-exe")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(build_psx_exe(description))
+        elif kind == "disc":
+            target = target.with_suffix(".bin")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(base64.b64decode(description["base64"]))
         elif kind == "words":
             target = target.with_suffix(".bin")
             target.parent.mkdir(parents=True, exist_ok=True)

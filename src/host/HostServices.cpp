@@ -562,7 +562,7 @@ struct NativeHostLoopRuntime::Impl {
     std::map<std::uint32_t, std::uint32_t> spu_registers;
     std::vector<std::int16_t> spu_output;
     std::vector<std::uint32_t> gpu_vram;
-    Ps1DeviceRuntime devices;
+    NativeMediaRuntime devices;
     Ps1InputState input_state;
     std::vector<std::uint8_t> controller_rx;
     std::size_t controller_rx_read = 0;
@@ -855,14 +855,7 @@ bool NativeHostLoopRuntime::open_disc(
     bool mode2,
     std::string& error)
 {
-    if (!impl_->disc.open_disc(bin_path, mode2, error)) {
-        return false;
-    }
-    std::uint8_t sector[2048]{};
-    if (impl_->disc.read_sector(0u, sector, sizeof(sector), error)) {
-        impl_->devices.set_cd_sector_data(sector, sizeof(sector));
-    }
-    return true;
+    return impl_->disc.open_disc(bin_path, mode2, error);
 }
 
 bool NativeHostLoopRuntime::read_disc(
@@ -892,10 +885,6 @@ std::uint32_t NativeHostLoopRuntime::controller_state() const
         : 0xFFFFu;
 }
 
-void NativeHostLoopRuntime::attach_ram(std::uint32_t* ram)
-{
-    impl_->devices.attach_ram(ram);
-}
 
 void NativeHostLoopRuntime::set_controller_state(std::uint32_t buttons)
 {
@@ -919,21 +908,13 @@ int NativeHostLoopRuntime::spu_write(
     std::uint32_t value)
 {
     impl_->spu_registers[address & 0x1FFFu] = value;
-    if (address >= 0x1F801C00u && address < 0x1F801D80u) {
-        return impl_->devices.write(address, value);
-    }
-    if (address == 0x1F801D88u ||
-        address == 0x1F801D8Cu ||
-        (address >= 0x1F801D80u && address < 0x1F801DA0u)) {
-        return impl_->devices.write(address, value);
-    }
-    return impl_->devices.write(address, value) == 0 ? 0 : 17;
+    return impl_->devices.spu_write(address, value);
 }
 
 std::uint32_t NativeHostLoopRuntime::spu_read(std::uint32_t address)
 {
     impl_->spu_registers[address & 0x1FFFu] =
-        impl_->devices.read(address);
+        impl_->devices.spu_read(address);
     const auto found = impl_->spu_registers.find(address & 0x1FFFu);
     return found == impl_->spu_registers.end() ? 0u : found->second;
 }
@@ -942,24 +923,7 @@ int NativeHostLoopRuntime::gpu_write(
     std::uint32_t address,
     std::uint32_t value)
 {
-    if (impl_->devices.write(address, value) == 0) {
-        if (address == 0x1F801810u) {
-            const std::uint32_t command = value >> 24u;
-            if (impl_->gpu_vram.size() >= 4u &&
-                (command >= 0x20u && command <= 0x7Fu)) {
-                impl_->gpu_vram[0] = value;
-            }
-        }
-        return 0;
-    }
-    if (address == 0x1F801810u) {
-        if (!impl_->gpu_vram.empty()) impl_->gpu_vram[0] = value;
-    } else if (address == 0x1F801814u) {
-        if (!impl_->gpu_vram.empty()) impl_->gpu_vram[1] = value;
-    } else {
-        return 17;
-    }
-    return 0;
+    return impl_->devices.gpu_write(address, value);
 }
 
 std::uint32_t NativeHostLoopRuntime::mmio_read(std::uint32_t address)
@@ -1041,14 +1005,6 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         ++impl_->frame_count;
         ++impl_->presented_frames;
         if (!impl_->record_presented_frame(presentation_error)) return 18;
-    }
-    if (impl_->disc.is_open()) {
-        std::uint32_t lba = impl_->devices.get_cd_lba();
-        std::uint8_t sector[2048]{};
-        std::string disc_error;
-        if (impl_->disc.read_sector(lba, sector, sizeof(sector), disc_error)) {
-            impl_->devices.set_cd_sector_data(sector, sizeof(sector));
-        }
     }
     impl_->vblank_count += cycles / 1024u;
     return should_close() ? 1 : 0;
@@ -1244,7 +1200,13 @@ bool DiscImageRuntime::read_sector(
     }
     const std::size_t sector_size =
         mode2_ ? 2352u : 2048u;
-    if (size > sector_size) {
+    const std::streamoff payload_offset =
+        mode2_ ? 24u : 0u;
+    if (payload_offset + size > sector_size) {
+        error = "disc sector buffer exceeds MODE2 payload";
+        return false;
+    }
+    if (size > sector_size - payload_offset) {
         error = "disc sector buffer is too large";
         return false;
     }
@@ -1253,10 +1215,11 @@ bool DiscImageRuntime::read_sector(
         error = "cannot reopen disc image";
         return false;
     }
-    disc.seekg(static_cast<std::streamoff>(lba) * sector_size);
+    disc.seekg(
+        static_cast<std::streamoff>(lba) * sector_size + payload_offset);
     disc.read(reinterpret_cast<char*>(data),
               static_cast<std::streamsize>(size));
-    if (!disc) {
+    if (disc.gcount() != static_cast<std::streamsize>(size)) {
         error = "disc sector read failed";
         return false;
     }

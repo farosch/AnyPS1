@@ -350,12 +350,8 @@ int main(int argc, char** argv)
                 }
             }
         }
-        if (source_text.find("native_mmio_read") == std::string::npos ||
-            source_text.find("native_mmio_write") == std::string::npos ||
-            source_text.find("interrupt_status|=1u") == std::string::npos ||
-            source_text.find("steps<1000000000u") == std::string::npos ||
+        if (source_text.find("steps<1000000000u") == std::string::npos ||
             source_text.find("anyps1_host_loop_init") == std::string::npos ||
-            source_text.find("anyps1_host_loop_attach_ram") == std::string::npos ||
             source_text.find("anyps1_host_loop_poll") == std::string::npos ||
             source_text.find("anyps1_host_loop_tick") == std::string::npos ||
             source_text.find("anyps1_host_loop_present") == std::string::npos ||
@@ -365,20 +361,10 @@ int main(int argc, char** argv)
             source_text.find("SDL_Init(0x20u|0x10u|0x4000u)==0") == std::string::npos ||
             source_text.find("0x16762004u") == std::string::npos ||
             source_text.find("gpu_frame_native") == std::string::npos ||
-            source_text.find("spu_ram_native") == std::string::npos ||
-            source_text.find("spu_dma_address_native") == std::string::npos ||
-            source_text.find("native_gpu_packet") == std::string::npos ||
-            source_text.find("gpu_transfer_offset_native") == std::string::npos ||
-            source_text.find("native_saved_ea") == std::string::npos ||
-            source_text.find("native_saved_value") == std::string::npos ||
-            source_text.find("gpu_vram_native") == std::string::npos ||
-            source_text.find("bios_vector") == std::string::npos ||
-            source_text.find("pending_target=address+8u") == std::string::npos ||
-            source_text.find("native_event_status") == std::string::npos ||
-            source_text.find("native_event_enabled") == std::string::npos ||
-            (std::string(fixture_path).find("native-startup-loop.ps-exe") !=
-                 std::string::npos &&
-             source_text.find("while(ea<end") == std::string::npos)) {
+            source_text.find("unsupported_bios_vector") == std::string::npos ||
+            source_text.find("unsupported_mmio_load_address") == std::string::npos ||
+            source_text.find("unsupported_mmio_store_address") == std::string::npos ||
+            source_text.find("undispatched_pc") == std::string::npos) {
             throw std::runtime_error(
                 "Windows PE native source lacks MMIO/frame-tick/host-loop state");
         }
