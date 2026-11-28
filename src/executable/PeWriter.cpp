@@ -4,6 +4,7 @@
 #include "relinker/Relinker.h"
 
 #include <cstdlib>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <chrono>
@@ -46,7 +47,7 @@ bool run_windows_tool(
     const NativeProcessResult result = run_native_process(
         tool,
         arguments,
-        std::chrono::minutes(2));
+        std::chrono::seconds(10));
     if (result.timed_out) error = "native Windows cross-tool timed out";
     else if (!result.stderr_text.empty()) error = result.stderr_text;
     if (result.timed_out) error = "native Windows tool timed out";
@@ -122,33 +123,60 @@ void write_pe_ir(
 #ifdef _WIN32
     const std::string clang_environment = environment_value("ANYPS1_CLANG_CL");
     const std::string lld_environment = environment_value("ANYPS1_LLD_LINK");
-    const std::filesystem::path clang =
+    std::filesystem::path clang =
         std::filesystem::path(
             clang_environment.empty() ? "clang-cl" : clang_environment);
-    const std::filesystem::path lld =
+    std::filesystem::path lld =
         std::filesystem::path(
             lld_environment.empty() ? "lld-link" : lld_environment);
+    if (clang_environment.empty()) {
+        const std::filesystem::path llvm_clang =
+            std::filesystem::path("C:\\Program Files\\LLVM\\bin\\clang-cl.exe");
+        if (std::filesystem::is_regular_file(llvm_clang)) clang = llvm_clang;
+    }
+    if (lld_environment.empty()) {
+        const std::filesystem::path llvm_lld =
+            std::filesystem::path("C:\\Program Files\\LLVM\\bin\\lld-link.exe");
+        if (std::filesystem::is_regular_file(llvm_lld)) lld = llvm_lld;
+    }
 
-    for (std::size_t index = 0; index < sources.size(); ++index) {
-        std::vector<std::wstring> compile_arguments{
-            L"/nologo",
-            L"/c",
-            L"/O2",
-            L"/GS-",
-            L"/GR-",
-            L"/EHs-c-",
-            L"/Fo:" + objects[index].wstring(),
-            sources[index].wstring(),
-        };
-        std::string tool_error;
-        tool_error.clear();
-        if (!run_windows_tool(clang, compile_arguments, tool_error)) {
+    const std::filesystem::path combined_source =
+        std::filesystem::path(options.output + ".native-pe.cpp");
+    const std::filesystem::path combined_object =
+        std::filesystem::path(options.output + ".native-pe.obj");
+    {
+        std::ofstream combined(combined_source, std::ios::trunc);
+        if (!combined) {
             throw std::runtime_error(
-                "native Windows lowering Clang compilation failed" +
-                    (tool_error.empty()
-                         ? std::string{}
-                         : std::string(": ") + tool_error));
+                "cannot create combined native Windows lowering source");
         }
+        for (const std::filesystem::path& source : sources) {
+            std::ifstream source_input(source);
+            if (!source_input) {
+                throw std::runtime_error(
+                    "cannot read native Windows lowering source");
+            }
+            combined << source_input.rdbuf();
+            combined << "\n";
+        }
+    }
+    std::vector<std::wstring> compile_arguments{
+        L"/nologo",
+        L"/c",
+        L"/Od",
+        L"/GS-",
+        L"/GR-",
+        L"/EHs-c-",
+        L"/Fo:" + combined_object.wstring(),
+        combined_source.wstring(),
+    };
+    std::string tool_error;
+    if (!run_windows_tool(clang, compile_arguments, tool_error)) {
+        throw std::runtime_error(
+            "native Windows lowering Clang compilation failed" +
+                (tool_error.empty()
+                     ? std::string{}
+                     : std::string(": ") + tool_error));
     }
 
     std::vector<std::wstring> link_arguments{
@@ -159,9 +187,7 @@ void write_pe_ir(
         L"/BASE:0x140000000",
         L"/OUT:" + std::filesystem::path(options.output).wstring(),
     };
-    for (const std::filesystem::path& object : objects) {
-        link_arguments.push_back(object.wstring());
-    }
+    link_arguments.push_back(combined_object.wstring());
     link_arguments.push_back(L"kernel32.lib");
     std::vector<std::filesystem::path> sdl3_lib_candidates;
     std::filesystem::path search = std::filesystem::current_path();
@@ -187,7 +213,6 @@ void write_pe_ir(
     if (!sdl3_linked) {
         link_arguments.push_back(L"SDL3.lib");
     }
-    std::string tool_error;
     if (!run_windows_tool(lld, link_arguments, tool_error)) {
         throw std::runtime_error(
             "native Windows lowering LLD link failed" +

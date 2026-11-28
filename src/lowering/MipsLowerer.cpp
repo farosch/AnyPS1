@@ -206,6 +206,29 @@ MipsExecutablePlan build_mips_executable_plan(
         }
     }
 
+    std::set<std::uint32_t> boundary_addresses;
+    for (std::uint32_t address : plan.leaders) {
+        const auto next_leader = plan.leaders.upper_bound(address);
+        if (next_leader != plan.leaders.end()) {
+            const std::uint32_t block_end = *next_leader;
+            if (block_end >= plan.load_address &&
+                block_end < plan.load_address + plan.file_size &&
+                (block_end & 3u) == 0u) {
+                boundary_addresses.insert(block_end);
+            }
+        }
+    }
+    for (std::uint32_t address : boundary_addresses) {
+        const std::uint32_t offset = address - plan.load_address;
+        if (offset + 4u > plan.file_size) continue;
+        const std::uint32_t instruction =
+            read_psx32(data, PSX_HEADER_SIZE + offset);
+        if (build_mips_instruction_ir(address, instruction).supported) {
+            plan.leaders.insert(address);
+            plan.emittable_leaders.insert(address);
+        }
+    }
+
     for (std::uint32_t address : plan.leaders) {
         if (address < plan.load_address ||
             address >= plan.load_address + plan.file_size) continue;

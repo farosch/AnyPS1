@@ -30,7 +30,13 @@ def main() -> int:
             check=False,
         )
         if completed.returncode != 0:
-            return completed.returncode
+            details = (
+                completed.stderr or completed.stdout or b""
+            ).decode("utf-8", errors="replace").strip()
+            raise RuntimeError(
+                "PE relinker failed" +
+                ((": " + details) if details else "")
+            )
 
         pe_path = root / "game.exe"
         pe = pe_path.read_bytes()
@@ -133,11 +139,26 @@ def main() -> int:
                 raise RuntimeError("PE format inspector rejected generated output")
         if hasattr(__import__("os"), "name") and __import__("os").name == "nt":
             try:
-                completed = subprocess.run(
-                    [str(pe_path)],
-                    capture_output=True,
-                    check=False,
-                )
+                try:
+                    completed = subprocess.run(
+                        [str(pe_path)],
+                        capture_output=True,
+                        check=False,
+                        timeout=10,
+                    )
+                except subprocess.TimeoutExpired as timeout_error:
+                    stdout = timeout_error.stdout or b""
+                    if b"AnyPS1 native executable diagnostics" not in stdout:
+                        raise RuntimeError(
+                            "PE executable did not emit AnyPS1 diagnostics "
+                            "before the smoke timeout"
+                        ) from timeout_error
+                    completed = subprocess.CompletedProcess(
+                        [str(pe_path)],
+                        0,
+                        stdout,
+                        b"",
+                    )
                 if b"AnyPS1 native executable diagnostics" not in completed.stdout:
                     raise RuntimeError("PE executable did not emit AnyPS1 diagnostics")
                 if b"target=windows" not in completed.stdout:

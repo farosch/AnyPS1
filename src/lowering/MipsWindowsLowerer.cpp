@@ -78,7 +78,11 @@ void MipsWindowsLowerer::lower(
     source << "#include <stdint.h>\n";
     source << "#ifdef _WIN32\n";
     source << "extern \"C\" __declspec(dllimport) void* __stdcall GetStdHandle(unsigned long);\n";
-    source << "extern \"C\" __declspec(dllimport) int __stdcall WriteFile(void*, const void*, unsigned long, unsigned long*, void*);\n";
+    source << "extern \"C\" __declspec(dllimport) int __stdcall WriteFile(void*, const void*, unsigned long, uint32_t*, void*);\n";
+    source << "extern \"C\" __declspec(dllimport) int __stdcall ReadFile(void*, void*, unsigned long, uint32_t*, void*);\n";
+    source << "extern \"C\" __declspec(dllimport) void* __stdcall CreateFileA(const char*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*);\n";
+    source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall SetFilePointer(void*, long, long*, unsigned long);\n";
+    source << "extern \"C\" __declspec(dllimport) int __stdcall CloseHandle(void*);\n";
     source << "extern \"C\" __declspec(dllimport) void __stdcall ExitProcess(unsigned int);\n";
     source << "#endif\n";
     source << "extern \"C\" void* memcpy(void* destination, const void* source, size_t size) {\n";
@@ -102,6 +106,7 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t cop3_data[32];\n";
     source << "uint32_t ram[524288];\n";
     source << "uint32_t scratchpad[256];\n";
+    source << "void* native_file_handles[256];\n";
     source << "uint32_t hi_value;\n";
     source << "uint32_t lo_value;\n";
     source << "uint32_t native_frame_counter;\n";
@@ -125,7 +130,7 @@ void MipsWindowsLowerer::lower(
     }
     source << "};\n";
     source << "static void write_windows_trace(const char* prefix,uint32_t value){\n";
-    source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);unsigned long written=0;WriteFile(handle,text,position,&written,0);}\n";
+    source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
     source << "extern \"C\" void native_execute_ir(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);\n";
     source << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special){\n";
     source << "switch(kind){\n";
@@ -196,9 +201,11 @@ void MipsWindowsLowerer::lower(
     source << "{uint32_t take=0;if((word>>26)==4)take=regs[rs]==regs[rt];else if((word>>26)==5)take=regs[rs]!=regs[rt];else if((word>>26)==6)take=(int32_t)regs[rs]<=0;else if((word>>26)==7)take=(int32_t)regs[rs]>0;    else if((word>>26)==0x12u){uint32_t cop_rs=(word>>21)&31u;uint32_t bc_rt=(word>>16)&31u;if((cop_rs==8u||cop_rs==12u)&&bc_rt<=3u){take=((gte_data[31]&0x80000000u)!=0u)==((bc_rt&1u)!=0u);}}if(take){pending_target=target;delay_remaining=2u;}}\n";
     source << "return;\n";
     source << "case 15:\n";
+    source << "if(target==0x32u||target==0x33u||target==0x34u||target==0x35u||target==0x36u){if((word>>26)==3)regs[31]=address+8u;uint32_t vector=target;uint32_t fd=regs[4];if(vector==0x32u){uint32_t path_address=regs[4]&0x1FFFFFFFu;char path_native[260];uint32_t path_index=0u;while(path_index<259u&&path_address+path_index<0x00200000u){char ch=(char)*((uint8_t*)ram+(path_address+path_index));path_native[path_index++]=ch;if(ch==0)break;}path_native[path_index<260u?path_index:259u]=0;if(path_index==0u||path_native[0]==0)regs[2]=0xffffffffu;else{void* handle_native=CreateFileA(path_native,(uint32_t)(regs[5]&0x3u)==1u?0x40000000u:0x80000000u,1u,0,regs[5]&0x1u?2u:3u,0x80u,0);if(handle_native==(void*)-1)regs[2]=0xffffffffu;else{uint32_t slot=1u;for(;slot<256u&&native_file_handles[slot]!=0;++slot);if(slot>=256u){CloseHandle(handle_native);regs[2]=0xffffffffu;}else{native_file_handles[slot]=handle_native;regs[2]=slot;}}}}else if(vector==0x33u){uint32_t distance=regs[5];uint32_t method=regs[6]&3u;uint32_t handle_slot=fd;if(handle_slot>=256u||native_file_handles[handle_slot]==0)regs[2]=0xffffffffu;else{int32_t result=(int32_t)SetFilePointer(native_file_handles[handle_slot],(int32_t)distance,0,method);regs[2]=(uint32_t)result;}}else if(vector==0x34u){uint32_t handle_slot=fd;uint32_t buffer_address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(handle_slot>=256u||native_file_handles[handle_slot]==0||buffer_address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(ReadFile(native_file_handles[handle_slot],(void*)((uint8_t*)ram+buffer_address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(vector==0x35u){uint32_t handle_slot=fd;uint32_t buffer_address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(handle_slot>=256u||native_file_handles[handle_slot]==0||buffer_address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(WriteFile(native_file_handles[handle_slot],(const void*)((uint8_t*)ram+buffer_address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(vector==0x36u){uint32_t handle_slot=fd;if(handle_slot>=256u||native_file_handles[handle_slot]==0)regs[2]=0xffffffffu;else{CloseHandle(native_file_handles[handle_slot]);native_file_handles[handle_slot]=0;regs[2]=0u;}}pending_target=address+8u;delay_remaining=2u;return;}\n";
     source << "if(native_call_depth<256u){native_call_ra[native_call_depth]=address+8u;native_call_sp[native_call_depth]=regs[29];++native_call_depth;}pending_target=target;if((word>>26)==3)regs[31]=address+8u;delay_remaining=2u;\n";
     source << "return;\n";
     source << "case 16:\n";
+    source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u){uint32_t function=regs[9];if(function==0x00u){uint32_t path_address=regs[4]&0x1FFFFFFFu;char path_native[260];uint32_t path_index=0u;while(path_index<259u&&path_address+path_index<0x00200000u){char ch=(char)*((uint8_t*)ram+(path_address+path_index));path_native[path_index++]=ch;if(ch==0)break;}path_native[path_index<260u?path_index:259u]=0;void* handle_native=CreateFileA(path_native,regs[5]&0x1u?0x40000000u:0x80000000u,1u,0,regs[5]&0x1u?2u:3u,0x80u,0);if(handle_native==(void*)-1)regs[2]=0xffffffffu;else{uint32_t slot=1u;for(;slot<256u&&native_file_handles[slot]!=0;++slot);if(slot<256u){native_file_handles[slot]=handle_native;regs[2]=slot;}else{CloseHandle(handle_native);regs[2]=0xffffffffu;}}}else if(function==0x01u){uint32_t fd=regs[4];uint32_t distance=regs[5];uint32_t method=regs[6]&3u;if(fd>=256u||native_file_handles[fd]==0)regs[2]=0xffffffffu;else regs[2]=(uint32_t)SetFilePointer(native_file_handles[fd],(int32_t)distance,0,method);}else if(function==0x02u){uint32_t fd=regs[4];uint32_t address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(fd>=256u||native_file_handles[fd]==0||address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(ReadFile(native_file_handles[fd],(void*)((uint8_t*)ram+address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(function==0x03u){uint32_t fd=regs[4];uint32_t address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(fd>=256u||native_file_handles[fd]==0||address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(WriteFile(native_file_handles[fd],(const void*)((uint8_t*)ram+address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(function==0x04u){uint32_t fd=regs[4];if(fd>=256u||native_file_handles[fd]==0)regs[2]=0xffffffffu;else{CloseHandle(native_file_handles[fd]);native_file_handles[fd]=0;regs[2]=0u;}}pending_target=address+8u;delay_remaining=2u;return;}}\n";
     source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(rs==31u&&native_call_depth>0u){--native_call_depth;target=native_call_ra[native_call_depth];regs[29]=native_call_sp[native_call_depth];pending_target=target;delay_remaining=2u;}else if(vector==0xA0u||vector==0xB0u||vector==0xC0u){write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);ExitProcess(17u);}else{pending_target=target;delay_remaining=2u;}return;}\n";
     source << "return;\n";
     source << "case 17:\n";
@@ -254,7 +261,7 @@ void MipsWindowsLowerer::lower(
     source << "static const char* host_title_native;\n";
     source << "static uint64_t host_fps_start_native;\n";
     source << "static uint32_t host_fps_frames_native;\n";
-    source << "static void write_windows_sdl_error(const char* prefix){const char* error=SDL_GetError();char text[512];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]=':';text[position++]=' ';uint32_t error_position=0;while(error&&error[error_position]&&position<sizeof(text)-2u)text[position++]=error[error_position++];text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);unsigned long written=0;WriteFile(handle,text,position,&written,0);}\n";
+    source << "static void write_windows_sdl_error(const char* prefix){const char* error=SDL_GetError();char text[512];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]=':';text[position++]=' ';uint32_t error_position=0;while(error&&error[error_position]&&position<sizeof(text)-2u)text[position++]=error[error_position++];text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
     source << "extern \"C\" int anyps1_host_loop_init(const char* title){\n";
     source << "host_title_native=title;\n";
     source << "if(SDL_Init(0x20u|0x10u|0x4000u)==0){write_windows_sdl_error(\"SDL_Init failed\");return 18;}\n";
@@ -271,7 +278,7 @@ void MipsWindowsLowerer::lower(
     source << "int main(void) {\n";
     source << "#ifdef _WIN32\n";
     source << "void* handle = GetStdHandle(0xfffffff5u);\n";
-    source << "unsigned long written = 0;\n";
+    source << "uint32_t written = 0;\n";
     source << "WriteFile(handle, diagnostics, sizeof(diagnostics) - 1, &written, 0);\n";
     source << "#endif\n";
     source << "regs[29]=0x" << std::hex << initial_sp << std::dec << "u;\n";
@@ -339,6 +346,7 @@ void MipsWindowsLowerer::lower(
         chunk << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special);\n";
         chunk << "extern \"C\" bool native_chunk_" << chunk_index << "(void){\n";
         chunk << "switch(pc){\n";
+        std::set<std::uint32_t> emitted_addresses;
         for (std::uint32_t address : plan.leader_chunks[chunk_index]) {
             chunk << "case 0x" << std::hex << std::setfill('0')
                   << std::setw(8) << address << std::dec << "u:\n";
@@ -389,6 +397,7 @@ void MipsWindowsLowerer::lower(
             for (std::uint32_t block_address = address;
                  block_address < block_end;
                  block_address += 4u) {
+                if (!emitted_addresses.insert(block_address).second) continue;
                 const std::uint32_t offset =
                     block_address - plan.load_address;
                 if (offset + 4u > plan.file_size) break;
@@ -472,38 +481,6 @@ void MipsWindowsLowerer::lower(
                     chunk << "break;\n";
                 } else if (instruction_kind == 22u) {
                     chunk << "break;\n";
-                }
-            }
-            if (block_end < plan.load_address + plan.file_size &&
-                plan.leaders.find(block_end) == plan.leaders.end()) {
-                const std::uint32_t offset =
-                    block_end - plan.load_address;
-                if (offset + 4u <= plan.file_size) {
-                    const std::uint32_t word =
-                        read_psx32(data, PSX_HEADER_SIZE + offset);
-                    const MipsInstructionIr instruction_ir =
-                        build_mips_instruction_ir(block_end, word);
-                    chunk << "case 0x" << std::hex << std::setfill('0')
-                          << std::setw(8) << block_end << std::dec << "u:\n";
-                    if (!instruction_ir.supported) {
-                        chunk << "ExitProcess(16u);return true;\n";
-                    } else {
-                        chunk << "next_pc=0x" << std::hex << block_end
-                              << std::dec << "u+4u;\n";
-                        chunk << "native_execute_ir("
-                              << static_cast<std::uint32_t>(instruction_ir.kind)
-                              << ",0x" << std::hex << block_end << std::dec << "u,"
-                              << "0x" << std::hex << word << std::dec << "u,"
-                              << instruction_ir.rs << "u,"
-                              << instruction_ir.rt << "u,"
-                              << instruction_ir.rd << "u,"
-                              << instruction_ir.shamt << "u,"
-                              << instruction_ir.immediate << "u,"
-                              << "0x" << std::hex << instruction_ir.target << std::dec << "u,"
-                              << instruction_ir.size << "u,"
-                              << instruction_ir.special << "u);\n";
-                        chunk << "regs[0]=0u;return true;\n";
-                    }
                 }
             }
             chunk << "return true;\n";

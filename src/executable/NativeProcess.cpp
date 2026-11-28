@@ -145,25 +145,8 @@ NativeProcessResult run_native_process(
         }
     }
 
-    HANDLE stdout_read = nullptr;
-    HANDLE stdout_write = nullptr;
-    HANDLE stderr_read = nullptr;
-    HANDLE stderr_write = nullptr;
-    SECURITY_ATTRIBUTES security{};
-    security.nLength = sizeof(security);
-    security.bInheritHandle = TRUE;
-    if (!CreatePipe(&stdout_read, &stdout_write, &security, 0) ||
-        !CreatePipe(&stderr_read, &stderr_write, &security, 0)) {
-        result.stderr_text = "cannot create native process pipes";
-        return result;
-    }
-
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
-    startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdOutput = stdout_write;
-    startup.hStdError = stderr_write;
-    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(
             nullptr,
@@ -176,16 +159,10 @@ NativeProcessResult run_native_process(
             nullptr,
             &startup,
             &process)) {
-        CloseHandle(stdout_read);
-        CloseHandle(stdout_write);
-        CloseHandle(stderr_read);
-        CloseHandle(stderr_write);
         result.stderr_text = "cannot start native process";
         return result;
     }
     result.started = true;
-    CloseHandle(stdout_write);
-    CloseHandle(stderr_write);
 
     const DWORD wait_result =
         WaitForSingleObject(process.hProcess, static_cast<DWORD>(timeout.count()));
@@ -194,30 +171,11 @@ NativeProcessResult run_native_process(
         TerminateProcess(process.hProcess, 124);
     }
 
-    char buffer[4096];
-    DWORD count = 0;
-    while (PeekNamedPipe(stdout_read, nullptr, 0, nullptr, &count, nullptr) &&
-           count != 0) {
-        DWORD read = 0;
-        if (!ReadFile(stdout_read, buffer, sizeof(buffer), &read, nullptr) ||
-            read == 0) break;
-        result.stdout_text.append(buffer, read);
-    }
-    while (PeekNamedPipe(stderr_read, nullptr, 0, nullptr, &count, nullptr) &&
-           count != 0) {
-        DWORD read = 0;
-        if (!ReadFile(stderr_read, buffer, sizeof(buffer), &read, nullptr) ||
-            read == 0) break;
-        result.stderr_text.append(buffer, read);
-    }
-
     DWORD exit_code = 0;
     GetExitCodeProcess(process.hProcess, &exit_code);
     result.exit_code = static_cast<int>(exit_code);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
-    CloseHandle(stdout_read);
-    CloseHandle(stderr_read);
     return result;
 }
 #endif
