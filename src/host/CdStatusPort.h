@@ -5,6 +5,8 @@ namespace anyps1 {
 
 // The startup status handshake is independent of sector and audio delivery.
 struct CdStatusPort {
+    // At PS-X EXE handoff the firmware CD driver has enabled INT1 through INT5.
+    static constexpr unsigned executable_entry_enable = 0x1fu;
     unsigned index = 0;
     unsigned enable = 0;
     unsigned flags = 0;
@@ -13,6 +15,19 @@ struct CdStatusPort {
     unsigned drive_status = 0;
     unsigned response = 0;
     bool response_pending = false;
+    bool init_completing = false;
+    bool muted = false;
+
+    void advance(unsigned& interrupt_status)
+    {
+        if (!init_completing || flags || response_pending) return;
+        init_completing = false;
+        drive_status = 2u; // Motor on; neither seeking nor reading.
+        response = drive_status;
+        response_pending = true;
+        flags = 2u; // INT2: initialization completed.
+        if (flags & enable) interrupt_status |= 4u;
+    }
 
     unsigned read(unsigned port)
     {
@@ -43,7 +58,10 @@ struct CdStatusPort {
             if (value & 64u) parameters = 0;
         } else if (index == 0 && port == 1) {
             last_command = value;
-            if (value != 1u || parameters || flags || response_pending) return 17;
+            if ((value != 1u && value != 0x0au && value != 0x0bu && value != 0x0cu) || parameters ||
+                flags || response_pending || init_completing) return 17;
+            init_completing = value == 0x0au;
+            if (value == 0x0bu || value == 0x0cu) muted = value == 0x0bu;
             response = drive_status;
             response_pending = true;
             flags = 3; // INT3: command acknowledged.

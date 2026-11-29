@@ -176,10 +176,12 @@ void MipsWindowsLowerer::lower(
     source << "static void write_windows_trace(const char* prefix,uint32_t value){\n";
     source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
     source << cd_status_source << "\nstatic anyps1::CdStatusPort cd_port;\n";
+    source << mdec_source << "\nstatic anyps1::MdecPort mdec;\n";
     source << "static uint32_t host_mmio_read(uint32_t address){\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(address>=0x1F801040u&&address<=0x1F80104Cu)return controller_state_native;\n";
     source << "if(address==0x1F801810u)return gpu_counter_native;\n";
+    source << "if(address==0x1F801824u)return mdec.status;\n";
     source << "if(address==0x1F801814u)return 0x1C000000u|gpu_counter_native;\n";
     source << "if(address>=0x1F801800u&&address<=0x1F801803u)return cd_port.read(address&3u);\n";
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u)return mmio_state[(offset>>2u)];\n";
@@ -194,6 +196,8 @@ void MipsWindowsLowerer::lower(
     source << "static int host_mmio_write(uint32_t address,uint32_t value);\n";
     source << gpu_dma_source << "\n";
     source << "static int host_mmio_write(uint32_t address,uint32_t value){\n";
+    source << "if(address==0x1F801824u){mdec.write_control(value);return 0;}\n";
+    source << "if(address==0x1F801820u){write_windows_trace(\"unsupported_mdec_word=\",value);return 17;}\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(address==0x1F801814u){uint32_t command=(value>>24)&255u;uint32_t parameter=value&0x00ffffffu;if(command==0x05u){gpu_display_x_native=parameter&0x3ffu;gpu_display_y_native=(parameter>>10)&0x1ffu;}else if(command==0x06u){uint32_t x1=parameter&0xfffu;uint32_t x2=(parameter>>12)&0xfffu;gpu_display_width_native=x2>=x1?x2-x1+1u:320u;}else if(command==0x07u){uint32_t y1=parameter&0x3ffu;uint32_t y2=(parameter>>10)&0x3ffu;gpu_display_height_native=y2>=y1?y2-y1+1u:240u;}else if(command==0x08u){gpu_display_width_native=(parameter&1u)?640u:320u;gpu_display_height_native=(parameter&0x18u)?480u:240u;}return 0;}\n";
     source << R"(if(address==0x1F801810u){
@@ -257,6 +261,50 @@ void MipsWindowsLowerer::lower(
     source << "if(vector==0xB0u){if(function==0x00u||function==0x01u||function==0x02u||(function>=0x07u&&function<=0x19u)||function==0x20u||function==0x32u||function==0x33u||function==0x34u||function==0x35u||function==0x36u||function==0x37u||function==0x40u||function==0x41u||function==0x42u||function==0x43u||function==0x44u||function==0x45u||function==0x4au||function==0x50u||function==0x51u||function==0x53u||function==0x54u||function==0x55u||function==0x56u||function==0x57u||function==0x70u||function==0x72u||function==0x7fu||function==0x9fu||function==0xa1u||function==0x3fu||function==0x2au||function==0x5bu)return 1;} \n";
     source << "if(vector==0xC0u&&((function<=0x03u)||function==0x08u||function==0x09u||function==0x0au||function==0x0bu||function==0x0du||function==0x10u||function==0x13u||function==0x39u))return 1;\n";
     source << "return 0;}\n";
+    source << R"(
+static uint32_t irq_buffer, irq_active, irq_count, irq_saved_pc;
+static uint32_t irq_saved_regs[32], irq_saved_hi, irq_saved_lo, irq_saved_status;
+static const unsigned jump_regs[]={31,29,30,16,17,18,19,20,21,22,23,28};
+static uint32_t* jump_buffer(uint32_t address){
+    uint32_t physical=address&0x1fffffffu;
+    if(!address||(address&3u)||physical>sizeof(ram)-sizeof(jump_regs)||
+       (address>=0x20000000u&&(address<0x80000000u||address>=0xc0000000u))){
+        write_windows_trace("invalid_jump_buffer=",address);ExitProcess(17u);
+    }
+    return ram+(physical>>2);
+}
+static void dispatch_pending_irq(){
+    if(!irq_buffer||irq_active||delay_remaining||(cop0[12]&0x401u)!=0x401u||
+       !(mmio_state[0x70u>>2]&mmio_state[0x74u>>2]))return;
+    uint32_t* context=jump_buffer(irq_buffer);
+    irq_saved_pc=pc;
+    memcpy(irq_saved_regs,regs,sizeof(regs));
+    irq_saved_hi=hi_value;irq_saved_lo=lo_value;irq_saved_status=cop0[12];
+    for(unsigned i=0;i<sizeof(jump_regs)/sizeof(jump_regs[0]);++i)regs[jump_regs[i]]=context[i];
+    regs[2]=1;pc=regs[31];next_pc=pc+4;cop0[12]&=~1u;
+    irq_active=1;++irq_count;
+}
+static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
+    if(!host_bios_supported(vector,function)){
+        write_windows_trace("unsupported_bios_vector=",vector);
+        write_windows_trace("unsupported_bios_function=",function);ExitProcess(17u);
+    }
+    if(vector==0xa0u&&function==0x13u){
+        uint32_t* context=jump_buffer(regs[4]);
+        for(unsigned i=0;i<sizeof(jump_regs)/sizeof(jump_regs[0]);++i)context[i]=regs[jump_regs[i]];
+    }else if(vector==0xb0u&&function==0x19u){
+        jump_buffer(regs[4]);irq_buffer=regs[4];
+    }else if(vector==0xb0u&&function==0x18u){
+        irq_buffer=0;
+    }else if(vector==0xb0u&&function==0x17u){
+        if(!irq_active){write_windows_trace("outside_irq_return=",pc);ExitProcess(17u);}
+        memcpy(regs,irq_saved_regs,sizeof(regs));
+        hi_value=irq_saved_hi;lo_value=irq_saved_lo;cop0[12]=irq_saved_status;
+        irq_active=0;next_pc=irq_saved_pc;delay_remaining=0;return;
+    }
+    regs[2]=0;next_pc=resume;delay_remaining=0;
+}
+)";
     source << "extern \"C\" void native_execute_ir(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);\n";
     source << "extern \"C\" void execute_windows_delay_slot(uint32_t);\n";
     source << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special){\n";
@@ -336,18 +384,18 @@ void MipsWindowsLowerer::lower(
     source << "{uint32_t take=0;if((word>>26)==4)take=regs[rs]==regs[rt];else if((word>>26)==5)take=regs[rs]!=regs[rt];else if((word>>26)==6)take=(int32_t)regs[rs]<=0;else if((word>>26)==7)take=(int32_t)regs[rs]>0;else if((word>>26)==1u){uint32_t rt=(word>>16)&31u;if(rt==0u)take=(int32_t)regs[rs]<0;else if(rt==1u)take=(int32_t)regs[rs]>=0;else if(rt==16u){regs[31]=address+8u;take=(int32_t)regs[rs]<0;}else if(rt==17u){regs[31]=address+8u;take=(int32_t)regs[rs]>=0;}}else if((word>>26)==0x12u){uint32_t cop_rs=(word>>21)&31u;uint32_t bc_rt=(word>>16)&31u;if((cop_rs==8u||cop_rs==12u)&&bc_rt<=3u){take=((gte_data[31]&0x80000000u)!=0u)==((bc_rt&1u)!=0u);}}if(take){pending_target=target;delay_remaining=2u;}}\n";
     source << "return;\n";
     source << "case 15:\n";
-    source << "{uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}\n";
+    source << "{uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){if((word>>26)==3u)regs[31]=address+8u;execute_windows_delay_slot(address+4u);finish_bios_call(vector,regs[9],regs[31]);return;}}\n";
     source << "if(target==0x32u||target==0x33u||target==0x34u||target==0x35u||target==0x36u){if((word>>26)==3)regs[31]=address+8u;uint32_t vector=target;uint32_t fd=regs[4];if(vector==0x32u){uint32_t path_address=regs[4]&0x1FFFFFFFu;char path_native[260];uint32_t path_index=0u;while(path_index<259u&&path_address+path_index<0x00200000u){char ch=(char)*((uint8_t*)ram+(path_address+path_index));path_native[path_index++]=ch;if(ch==0)break;}path_native[path_index<260u?path_index:259u]=0;if(path_index==0u||path_native[0]==0)regs[2]=0xffffffffu;else{void* handle_native=CreateFileA(path_native,(uint32_t)(regs[5]&0x3u)==1u?0x40000000u:0x80000000u,1u,0,regs[5]&0x1u?2u:3u,0x80u,0);if(handle_native==(void*)-1)regs[2]=0xffffffffu;else{uint32_t slot=1u;for(;slot<256u&&native_file_handles[slot]!=0;++slot);if(slot>=256u){CloseHandle(handle_native);regs[2]=0xffffffffu;}else{native_file_handles[slot]=handle_native;regs[2]=slot;}}}}else if(vector==0x33u){uint32_t distance=regs[5];uint32_t method=regs[6]&3u;uint32_t handle_slot=fd;if(handle_slot>=256u||native_file_handles[handle_slot]==0)regs[2]=0xffffffffu;else{int32_t result=(int32_t)SetFilePointer(native_file_handles[handle_slot],(int32_t)distance,0,method);regs[2]=(uint32_t)result;}}else if(vector==0x34u){uint32_t handle_slot=fd;uint32_t buffer_address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(handle_slot>=256u||native_file_handles[handle_slot]==0||buffer_address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(ReadFile(native_file_handles[handle_slot],(void*)((uint8_t*)ram+buffer_address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(vector==0x35u){uint32_t handle_slot=fd;uint32_t buffer_address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(handle_slot>=256u||native_file_handles[handle_slot]==0||buffer_address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(WriteFile(native_file_handles[handle_slot],(const void*)((uint8_t*)ram+buffer_address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(vector==0x36u){uint32_t handle_slot=fd;if(handle_slot>=256u||native_file_handles[handle_slot]==0)regs[2]=0xffffffffu;else{CloseHandle(native_file_handles[handle_slot]);native_file_handles[handle_slot]=0;regs[2]=0u;}}pending_target=address+8u;delay_remaining=2u;return;}\n";
     source << "if((word>>26)==3)regs[31]=address+8u;if(target<0x100u||target>=0x80010000u){pending_target=target;delay_remaining=2u;}else{write_windows_trace(\"invalid_static_jal_target=\",target);ExitProcess(17u);}\n";
     source << "return;\n";
     source << "case 16:\n";
     source << "{uint32_t target=regs[rs];trace_source_pc=address;trace_target_register=rs;trace_target_value=target;trace_stack_depth=native_call_depth;write_windows_trace(\"jr_source_pc=\",address);write_windows_trace(\"jr_target_register=\",rs);write_windows_trace(\"jr_target_value=\",target);write_windows_trace(\"jr_stack_depth=\",native_call_depth);}\n";
-    source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u||vector==0xB0u){execute_windows_delay_slot(address+4u);if(host_bios_supported(vector,regs[9])){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);ExitProcess(17u);} }\n";
+    source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u||vector==0xB0u||vector==0xC0u){execute_windows_delay_slot(address+4u);finish_bios_call(vector,regs[9],regs[31]);return;} }\n";
     source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u){uint32_t function=regs[9];if(function==0x00u){uint32_t path_address=regs[4]&0x1FFFFFFFu;char path_native[260];uint32_t path_index=0u;while(path_index<259u&&path_address+path_index<0x00200000u){char ch=(char)*((uint8_t*)ram+(path_address+path_index));path_native[path_index++]=ch;if(ch==0)break;}path_native[path_index<260u?path_index:259u]=0;void* handle_native=CreateFileA(path_native,regs[5]&0x1u?0x40000000u:0x80000000u,1u,0,regs[5]&0x1u?2u:3u,0x80u,0);if(handle_native==(void*)-1)regs[2]=0xffffffffu;else{uint32_t slot=1u;for(;slot<256u&&native_file_handles[slot]!=0;++slot);if(slot<256u){native_file_handles[slot]=handle_native;regs[2]=slot;}else{CloseHandle(handle_native);regs[2]=0xffffffffu;}}}else if(function==0x01u){uint32_t fd=regs[4];uint32_t distance=regs[5];uint32_t method=regs[6]&3u;if(fd>=256u||native_file_handles[fd]==0)regs[2]=0xffffffffu;else regs[2]=(uint32_t)SetFilePointer(native_file_handles[fd],(int32_t)distance,0,method);}else if(function==0x02u){uint32_t fd=regs[4];uint32_t address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(fd>=256u||native_file_handles[fd]==0||address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(ReadFile(native_file_handles[fd],(void*)((uint8_t*)ram+address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(function==0x03u){uint32_t fd=regs[4];uint32_t address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(fd>=256u||native_file_handles[fd]==0||address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(WriteFile(native_file_handles[fd],(const void*)((uint8_t*)ram+address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(function==0x04u){uint32_t fd=regs[4];if(fd>=256u||native_file_handles[fd]==0)regs[2]=0xffffffffu;else{CloseHandle(native_file_handles[fd]);native_file_handles[fd]=0;regs[2]=0u;}}pending_target=address+8u;delay_remaining=2u;return;}}\n";
     source << "{uint32_t target=regs[rs];trace_source_pc=address;trace_target_register=rs;trace_target_value=target;trace_stack_depth=native_call_depth;execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(target==0u||(target>=0x00200000u&&target<0x80010000u)){write_windows_trace(\"jr_source_pc=\",address);write_windows_trace(\"jr_target_register=\",rs);write_windows_trace(\"jr_target_value=\",target);write_windows_trace(\"jr_stack_depth=\",native_call_depth);ExitProcess(17u);}if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;}else{write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}else if(vector==0xA0u){write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);ExitProcess(17u);}else{pending_target=target;next_pc=target;delay_remaining=0u;}return;}\n";
     source << "return;\n";
     source << "case 17:\n";
-    source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u||vector==0xB0u){execute_windows_delay_slot(address+4u);if(host_bios_supported(vector,regs[9])){regs[rd]=address+8u;regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);ExitProcess(17u);} }\n";
+    source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u||vector==0xB0u||vector==0xC0u){if(rd)regs[rd]=address+8u;execute_windows_delay_slot(address+4u);finish_bios_call(vector,regs[9],regs[31]);return;} }\n";
     source << "{uint32_t target=regs[rs];trace_source_pc=address;trace_target_register=rs;trace_target_value=target;trace_stack_depth=native_call_depth;execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(target==0u||(target>=0x00200000u&&target<0x80010000u)){write_windows_trace(\"jalr_source_pc=\",address);write_windows_trace(\"jalr_target_register=\",rs);write_windows_trace(\"jalr_target_value=\",target);write_windows_trace(\"jalr_stack_depth=\",native_call_depth);ExitProcess(17u);}if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[rd]=address+8u;regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}\n";
     source << "regs[rd]=address+8u;pending_target=trace_target_value;next_pc=trace_target_value;delay_remaining=0u;\n";
     source << "return;\n";
@@ -370,7 +418,7 @@ void MipsWindowsLowerer::lower(
     source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t cop_rd=rt;uint32_t opcode=(word>>26)&63u;if(opcode==0x38u)ram[ea>>2u]=cop0[cop_rd];else if(opcode==0x39u){}else if(opcode==0x3Au)ram[ea>>2u]=gte_data[cop_rd];else if(opcode==0x3Bu)ram[ea>>2u]=cop3_data[cop_rd];else if(ea<0x00200000u)ram[ea>>2u]=gte_data[cop_rd];else if(ea>=0x1F800000u&&ea<0x1F800400u)scratchpad[(ea&0x3FFu)>>2u]=gte_data[cop_rd];else{write_windows_trace(\"cop_store_address=\",ea);ExitProcess(17u);}}\n";
     source << "return;\n";
     source << "case 22:\n";
-    source << "if(special==12u){pending_target=address+4u;}\n";
+    source << "if(special==12u){if(regs[4]==1u){regs[2]=(cop0[12]&0x401u)==0x401u;cop0[12]&=~0x401u;}else if(regs[4]==2u){cop0[12]|=0x401u;}pending_target=address+4u;}\n";
     source << "if(special==13u){write_windows_trace(\"break_address=\",address);pending_target=address+8u;delay_remaining=2u;}\n";
     source << "return;\n";
     source << "default:ExitProcess(16u);\n";
@@ -444,6 +492,8 @@ void MipsWindowsLowerer::lower(
                "ram[" << (plan.payload_ram_offset / 4u)
             << "+i]=payload[i];\n";
     source << "if(anyps1_host_loop_init(\"AnyPS1\")!=0)ExitProcess(18u);\n";
+    source << "cd_port.enable=anyps1::CdStatusPort::executable_entry_enable;\n";
+    source << "cop0[12]|=0x401u;\n";
     source << "pc=0x" << std::hex << initial_pc << std::dec << "u;\n";
     source << "next_pc=pc+4u;\n";
     source << "pending_target=0u;\n";
@@ -459,8 +509,10 @@ void MipsWindowsLowerer::lower(
     source << "runtime_vram_nonzero_native=0u;runtime_vram_checksum_native=2166136261u;for(uint32_t vram_index=0u;vram_index<524288u;++vram_index){uint16_t texel=gpu_vram_native[vram_index];if(texel!=0u){++runtime_vram_nonzero_native;runtime_vram_checksum_native^=(uint32_t)texel;runtime_vram_checksum_native*=16777619u;}}\n";
     source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_steps=\",(uint32_t)(steps+1));write_windows_trace(\"runtime_dma=\",dma_counter_native);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_bcr=\",dma_bcr_native);write_windows_trace(\"runtime_dma_chcr=\",dma_chcr_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";
     source << "mmio_state[(0x1100u-0x1000u)>>2u]+=1024u;\n";
+    source << "cd_port.advance(mmio_state[0x70u>>2]);\n";
     source << "write_windows_trace(\"runtime_cd_command=\",cd_port.last_command);write_windows_trace(\"runtime_cd_flags=\",cd_port.flags);write_windows_trace(\"runtime_cd_enable=\",cd_port.enable);write_windows_trace(\"runtime_irq_status=\",mmio_state[0x70u>>2]);write_windows_trace(\"runtime_irq_mask=\",mmio_state[0x74u>>2]);\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
+    source << "write_windows_trace(\"runtime_irq_entries=\",irq_count);\n";
     source << "if(anyps1_host_loop_poll()!=0)ExitProcess(0u);\n";
     source << "if(anyps1_host_loop_tick(1024u)!=0)ExitProcess(18u);\n";
     source << "if(anyps1_host_loop_present(gpu_frame_native,1024u,512u)!=0)ExitProcess(18u);\n";
@@ -472,6 +524,7 @@ void MipsWindowsLowerer::lower(
     source << "if(delay_remaining==1u){pc=pending_target;delay_remaining=0u;}\n";
     source << "else if(delay_remaining==2u){pc=next_pc;delay_remaining=1u;}\n";
     source << "bool dispatched=false;\n";
+    source << "dispatch_pending_irq();\n";
     for (std::size_t chunk_index = 0; chunk_index < plan.leader_chunks.size(); ++chunk_index) {
         source << "if(!dispatched && native_chunk_" << chunk_index << "())dispatched=true;\n";
     }
@@ -642,6 +695,7 @@ void MipsWindowsLowerer::lower(
                       << instruction_ir.size << "u,"
                       << instruction_ir.special << "u);\n";
                 chunk << "regs[0]=0u;\n";
+                chunk << "if(delay_remaining==1u)return true;\n";
                 const std::uint32_t instruction_kind =
                     static_cast<std::uint32_t>(instruction_ir.kind);
                 if (instruction_kind >= 14u &&

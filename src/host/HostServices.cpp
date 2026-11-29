@@ -94,7 +94,7 @@ Ps1BiosCallPlan map_ps1_bios_call(
         return {Ps1BiosCallKind::A0Unknown44, vector, function};
     }
     if (vector_id == 0xA0u && function == 0x13u) {
-        return {Ps1BiosCallKind::A0Unknown13, vector, function};
+        return {Ps1BiosCallKind::A0Setjmp, vector, function};
     }
     if (vector_id == 0xA0u && function == 0x3Fu) {
         return {Ps1BiosCallKind::A0Unknown3F, vector, function};
@@ -121,7 +121,7 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x16u: return {Ps1BiosCallKind::B0PadReceive, vector, function};
         case 0x17u: return {Ps1BiosCallKind::B0ReturnFromException, vector, function};
         case 0x18u: return {Ps1BiosCallKind::B0ResetEntryInt, vector, function};
-        case 0x19u: return {Ps1BiosCallKind::B0ChangeClearPad, vector, function};
+        case 0x19u: return {Ps1BiosCallKind::B0HookEntryInt, vector, function};
         case 0x32u: return {Ps1BiosCallKind::B0InitCard, vector, function};
         case 0x33u: return {Ps1BiosCallKind::B0StartCard, vector, function};
         case 0x34u: return {Ps1BiosCallKind::B0StopCard, vector, function};
@@ -671,6 +671,7 @@ bool NativeHostLoopRuntime::initialize(
         return true;
     }
     impl_->trace_viewport = !environment_value("ANYPS1_TRACE_VIEWPORT").empty();
+    impl_->devices.cd_port.enable = CdStatusPort::executable_entry_enable;
     if (!environment_value("ANYPS1_TEST_HEADLESS").empty()) {
         impl_->headless = true;
         impl_->initialized = true;

@@ -24,10 +24,19 @@ add_test(NAME relinked_gpu_viewport COMMAND "${CMAKE_COMMAND}"
 add_test(NAME relinked_cd_status_viewport COMMAND "${CMAKE_COMMAND}"
     "-DRELINKER=$<TARGET_FILE:anyps1>"
     "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/cd-status-before-frame.ps-exe"
-    -DCHECKSUM=f47b2657 -DEND_PC=800100a4
+    -DCHECKSUM=f47b2657 -DEND_PC=80010098
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
 set_tests_properties(relinked_gpu_viewport relinked_cd_status_viewport PROPERTIES ENVIRONMENT
     "ANYPS1_TEST_HEADLESS=1;ANYPS1_TRACE_VIEWPORT=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+if(WIN32)
+    add_test(NAME relinked_irq_hook_viewport COMMAND "${CMAKE_COMMAND}"
+        "-DRELINKER=$<TARGET_FILE:anyps1>"
+        "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/interrupt-hook-frame.ps-exe"
+        -DCHECKSUM=f47b2657 -DEND_PC=80010100 -DIRQ_ENTRIES=00000002
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
+    set_tests_properties(relinked_irq_hook_viewport PROPERTIES ENVIRONMENT
+        "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+endif()
 
 add_test(NAME layout COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tests/check_layout.py)
 add_test(NAME psx_exe_header COMMAND "${PYTHON_EXECUTABLE}" -m unittest discover -s ${CMAKE_SOURCE_DIR}/tests -p "test_*.py")

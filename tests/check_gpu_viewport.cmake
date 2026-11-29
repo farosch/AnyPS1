@@ -25,9 +25,16 @@ if(WIN32)
     # PE diagnoses falling off the end of the fixture after the last syscall.
     if(NOT (status STREQUAL "0" OR (status STREQUAL "17" AND trace MATCHES "undispatched_pc=0x${END_PC}"))
         OR NOT trace MATCHES "runtime_frame=0x00000001"
-        OR NOT trace MATCHES "runtime_changed_frames=0x00000000"
-        OR trace MATCHES "runtime_changed_frames=0x0*[1-9a-f]")
+        OR NOT trace MATCHES "runtime_changed_frames=0x00000000")
         message(FATAL_ERROR "Unexpected PE frame progression or termination (${status}): ${trace}")
+    endif()
+    if(DEFINED IRQ_ENTRIES)
+        if(NOT trace MATCHES "runtime_irq_entries=0x${IRQ_ENTRIES}" OR
+            NOT trace MATCHES "runtime_changed_frames=0x00000001")
+            message(FATAL_ERROR "Expected frame transition after second IRQ: ${trace}")
+        endif()
+    elseif(trace MATCHES "runtime_changed_frames=0x0*[1-9a-f]")
+        message(FATAL_ERROR "Static viewport unexpectedly changed: ${trace}")
     endif()
 elseif(NOT status STREQUAL "0")
     message(FATAL_ERROR "Unexpected ELF termination (${status}): ${trace}")

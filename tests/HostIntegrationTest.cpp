@@ -128,10 +128,10 @@ int main()
             anyps1::Ps1BiosCallKind::B0Unknown4A) {
             throw std::runtime_error("B0 0x4A BIOS call mapping failed");
         }
-        const anyps1::Ps1BiosCallPlan a0_unknown_13 =
+        const anyps1::Ps1BiosCallPlan a0_setjmp =
             anyps1::map_ps1_bios_call(0xA0u, 0x13u);
-        if (a0_unknown_13.kind !=
-            anyps1::Ps1BiosCallKind::A0Unknown13) {
+        if (a0_setjmp.kind !=
+            anyps1::Ps1BiosCallKind::A0Setjmp) {
             throw std::runtime_error("A0 0x13 BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan a0_unknown_3f =
@@ -151,10 +151,10 @@ int main()
         if (b0_unknown_5b.kind != anyps1::Ps1BiosCallKind::B0Unknown5B) {
             throw std::runtime_error("B0 0x5B BIOS call mapping failed");
         }
-        const anyps1::Ps1BiosCallPlan b0_change_pad =
+        const anyps1::Ps1BiosCallPlan b0_hook =
             anyps1::map_ps1_bios_call(0xB0u, 0x19u);
-        if (b0_change_pad.kind != anyps1::Ps1BiosCallKind::B0ChangeClearPad) {
-            throw std::runtime_error("B0 ChangeClearPAD BIOS call mapping failed");
+        if (b0_hook.kind != anyps1::Ps1BiosCallKind::B0HookEntryInt) {
+            throw std::runtime_error("B0 HookEntryInt BIOS call mapping failed");
         }
         for (const std::uint32_t function : {0x17u, 0x18u}) {
             const anyps1::Ps1BiosCallPlan exception_call =
@@ -248,6 +248,13 @@ int main()
         }
         {
             anyps1::NativeMediaRuntime devices;
+            if (devices.write(0x1F801824u, 0x80000000u) ||
+                devices.read(0x1F801824u) != 0x80040000u ||
+                devices.write(0x1F801824u, 0x60000000u) ||
+                devices.read(0x1F801824u) != 0x90040000u ||
+                devices.write(0x1F801820u, 0x40000001u) == 0) {
+                throw std::runtime_error("MDEC control was echoed as status or a command was dropped");
+            }
             devices.set_controller_state(0x5F7Fu);
             if (devices.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0 ||
                 devices.spu_write(0x1F801C00u, 0x1234u) != 0 ||
@@ -413,6 +420,18 @@ int main()
             devices.tick(1u);
             std::int16_t left[735]{};
             std::int16_t right[735]{};
+            devices.write(0x1F801800u, 0);
+            if (devices.write(0x1F801801u, 0x0bu) != 0 ||
+                devices.mix_spu(left, right, 1u) != 0u) {
+                throw std::runtime_error("CD mute did not suppress the CD input");
+            }
+            devices.read(0x1F801801u);
+            devices.write(0x1F801800u, 1);
+            devices.write(0x1F801803u, 7);
+            devices.write(0x1F801800u, 0);
+            if (devices.write(0x1F801801u, 0x0cu) != 0) {
+                throw std::runtime_error("CD demute command failed");
+            }
             if (devices.mix_spu(left, right, 735u) == 0u ||
                 left[0] == 0 || right[0] == 0) {
                 throw std::runtime_error("native CD/SPU audio did not mix");

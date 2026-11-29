@@ -21,22 +21,19 @@
   output remained zero in the 20-second smoke.
 - [ ] Restore Castlevania startup past live PC `0x80015BF4` and B0 vector
   `0x15`; the game emitted frame/DMA counters but no GPU counter.
-- [ ] Trace FFVII disc 1 before its first started DMA2 transfer. A 20-second
-  Windows smoke with the corrected path reached PC `0x8003CF00`, with last
-  CHCR `0x401` (start clear), MADR/BCR zero, zero words transferred, and zero
-  VRAM writes. Repeated host presentations are not game-produced frames:
+- [ ] Implement MDEC table loading: FFVII disc 1 on Windows now passes the
+  MDEC busy wait and stops on `0x40000001` (load luminance and color
+  quantization tables). No VRAM writes or changed frames preceded the stop.
+  Repeated host presentations are not game-produced frames:
   compare `runtime_changed_frames` and `runtime_viewport_checksum` rather
   than `runtime_steps` or `runtime_frame` alone. Discs 2-3 remain unverified.
 - [x] Deliver the CD `Getstat` response through the indexed status port.
   `relinked_cd_status_viewport` checks FIFO readiness, INT3 and I_STAT.CDROM
   before drawing its first pixel on both Linux and Windows.
-- [ ] Resolve the pre-draw CD interrupt wait. In FFVII disc 1 the caller at
-  `0x8003F14C` queries the VBlank count while waiting for CD completion.
-  In a 20-second Windows smoke `Getstat` now produced INT3; the CD interrupt
-  enable remained zero even though the CPU interrupt mask reached `0x0D`.
-  The pending response was not serviced and VRAM stayed zero. Verify the
-  expected post-boot CD enable state and delivery to the registered native
-  interrupt handler; do not bypass the wait or force gameplay state.
+- [x] Resolve the Windows pre-draw CD interrupt wait. FFVII disc 1 services
+  interrupts and advances through `Getstat`, `Init` and `Demute`.
+  `relinked_irq_hook_viewport` checks hook entry and interrupted-code resumption.
+- [ ] Implement and verify equivalent native interrupt-hook delivery on Linux.
 - [x] Verify direct GP0 and GPU DMA delivery through relinked Linux and
   Windows executables. `relinked_gpu_viewport` checks a known two-color
   scanout, including opcode-like upload data, a DMA2 source at zero, and a

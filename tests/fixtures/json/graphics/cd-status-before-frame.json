@@ -1,13 +1,13 @@
 {
   "kind": "psx_exe",
-  "description": "Enable CD interrupts, send Getstat, and check response FIFO ready, idle response, INT3 and I_STAT.CDROM. On a failed check exit without drawing. Otherwise upload a single red texel and wait for scanout.",
+  "description": "Send Getstat without reprogramming the firmware CD interrupt mask. Check response FIFO ready, idle response, INT3 and I_STAT.CDROM. On a failed check exit without drawing. Otherwise upload a single red texel and wait for scanout.",
   "header": {
     "initial_pc": 2147549184,
     "load_address": 2147549184,
-    "file_size": 164
+    "file_size": 152
   },
   "instructions": [
-    1007165312, 604569601, 2701727744, 604635143, 2701793282, 2701137920,
+    1007165312, 604569601, 2701137920,
     2701727745, 2433357824, 0, 826933280, 289407005, 0, 2433357825, 0,
     356515865, 0, 2701727744, 2433357827, 0, 826933255, 604700675,
     357236754, 0, 2500464752, 0, 826933252, 289406989, 0, 1007263744,

@@ -18,6 +18,7 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
     if (address == 0x1F801074u) return interrupt_mask;
     if (address == 0x1F801810u) return gpu_command_count;
     if (address == 0x1F801814u) return 0x1C000000u;
+    if (address == 0x1F801824u) return mdec.status;
     if (address == 0x1F8010A8u) return dma_chcr;
     if (address == 0x1F8010A0u) return dma_source;
     if (address == 0x1F8010A4u) return dma_bcr;
@@ -26,6 +27,10 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 
 int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value)
 {
+    if (address == 0x1F801824u) {
+        mdec.write_control(value);
+        return 0;
+    }
     if (address >= 0x1F801800u && address <= 0x1F801803u) {
         ++cd_write_count;
         return cd_port.write(address & 3u, value, interrupt_status);
@@ -363,6 +368,7 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 
 int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
+    if (cycles) cd_port.advance(interrupt_status);
     timer_cycles += cycles;
     frame_cycles += cycles;
     while (frame_cycles >= 1024u) {
@@ -456,7 +462,7 @@ std::uint32_t NativeMediaRuntime::mix_spu(
             right_mix += (level *
                 static_cast<std::int32_t>(voice_volume_right[voice])) >> 15;
         }
-        if (frame < cd_audio_frames) {
+        if (!cd_port.muted && frame < cd_audio_frames) {
             left_mix += cd_audio_left[frame] *
                 static_cast<std::int32_t>(spu_cd_volume_left) >> 15;
             right_mix += cd_audio_right[frame] *

@@ -1,5 +1,6 @@
 #pragma once
 #include "host/CdStatusPort.h"
+#include "host/MdecPort.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,7 @@ struct NativeMediaRuntime {
     std::uint32_t spu_write_count = 0;
     std::uint32_t cd_write_count = 0;
     CdStatusPort cd_port;
+    MdecPort mdec;
     std::uint32_t interrupt_status = 0;
     std::uint32_t interrupt_mask = 0;
     std::uint64_t spu_sample_clock = 0;
