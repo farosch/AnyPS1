@@ -348,6 +348,11 @@ int main()
                 devices.gpu_command_count_value() != 1u) {
                 throw std::runtime_error("native GPU work counter failed");
             }
+            devices.gpu_write(0x1F801810u, 0xE1000000u);
+            devices.gpu_write(0x1F801810u, 0x60000010u);
+            if (devices.gpu_vram_write_count_value() < 1u) {
+                throw std::runtime_error("native GPU VRAM write count did not progress");
+            }
             devices.tick(1024u);
         }
         const anyps1::HostServiceMapping audio =

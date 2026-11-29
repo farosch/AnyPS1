@@ -2,10 +2,10 @@
 
 ## Status
 
-- [ ] Verify real gameplay graphics relinking across Tekken, Tony Hawk, Spyro,
-  Castlevania, FFVII, and MGS. The VRAM presentation bridge is implemented,
-  but live GP0/VRAM write counters and rendered gameplay frames need
-  cross-game verification.
+- [ ] Complete cross-game gameplay-frame verification for Tekken, Tony Hawk,
+  Spyro, Castlevania, FFVII, and MGS. GP0/VRAM lowering and SDL presentation
+  bridge pass fixtures; live PS1 GPU command feeds still need cross-game
+  visual verification.
 - [ ] Verify real gameplay audio relinking across the same reference games.
   SDL3 audio and SPU state bridges exist, but XA/CD-DA source writes and
   timing need cross-game verification.
