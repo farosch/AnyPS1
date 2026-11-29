@@ -9,19 +9,22 @@
   smoke.
 - [ ] Restore MGS1/MGS2 startup past COP0 instruction
   `0x42080154` at reachable PC `0x800A2874`; both discs stopped before GPU
-  activity in 10-second smokes.
+  activity in 20-second smokes; live GPU/VRAM output remained zero.
 - [ ] Restore Tony Hawk past JR `0x800AF504`; the native runtime incorrectly
   reaches embedded data at `0x800AF510`. GPU output remains zero.
 - [ ] Restore Tekken startup past the live loop and dynamic JALR target zero;
   the remaining first instruction gap is COP0 `0x42081FBA` at
-  `0x800B999C`, and GPU output remained zero.
+  `0x800B999C`, and 20-second smokes remain at `0x80086280`,
+  `0x8008E574`, `0x8007AAF8`, zero DMA source, and zero GPU/VRAM output.
 - [ ] Restore Spyro startup past runtime PC `0x80062FD4`/`0x8005E4C4`;
-  two remaining COP0 gaps must be closed before reliable GPU feed verification.
+  startup advanced to runtime `0x8005E4C4` with DMA activity, but GPU/VRAM
+  output remained zero in the 20-second smoke.
 - [ ] Restore Castlevania startup past live PC `0x80015BF4` and B0 vector
   `0x15`; the game emitted frame/DMA counters but no GPU counter.
 - [ ] Close FFVII disc 1-3 graphics startup: COP0 inventory is complete and
   live disc 1 advances DMA/GP1 state, but startup CHCR `0x401` is observed
-  without a valid DMA MADR/BCR source and the VRAM checksum remains unchanged.
+  without a valid DMA MADR/BCR source; last live PC `0x8003CF14`, with zero
+  GPU/VRAM writes and an unchanged VRAM checksum.
 - [ ] Implement complete Linux DMA execution and presentation parity:
   Linux lowering now has the DMA execute ABI and GP1 viewport presentation
   bridge. Linked-list/block DMA execution passes the host fixture; live Linux
