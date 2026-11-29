@@ -388,6 +388,14 @@ int main()
                 devices.gpu_display_height != 240u) {
                 throw std::runtime_error("native GP1 display mode failed");
             }
+            devices.write(0x1F8010A0u, 0x00100000u);
+            devices.write(0x1F8010A4u, 0x00000401u);
+            devices.write(0x1F8010A8u, 0x00000401u);
+            if (devices.dma_source != 0x100000u ||
+                devices.dma_destination != 0x401u ||
+                devices.dma_count != 0x401u) {
+                throw std::runtime_error("native DMA2 setup state failed");
+            }
             devices.gpu_write(0x1F801810u, 0xA0000000u);
             devices.gpu_write(0x1F801810u, 0x00000010u);
             devices.gpu_write(0x1F801810u, 0x00010001u);

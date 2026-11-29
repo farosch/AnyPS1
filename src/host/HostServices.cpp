@@ -727,7 +727,16 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
         ++impl_->headless_frames;
         ++impl_->frame_count;
         ++impl_->presented_frames;
-        if (impl_->headless_frames >= 1u) {
+        const bool press_cross =
+            impl_->headless &&
+            environment_value("ANYPS1_TEST_PRESS_CROSS").empty() == false;
+        if (press_cross && impl_->headless_frames < 300u) {
+            impl_->input_state.buttons &= ~(1u << 14u);
+        } else {
+            impl_->input_state.buttons |= (1u << 14u);
+        }
+        if (impl_->headless_frames >=
+            (press_cross ? 600u : 1u)) {
             impl_->headless_closed = true;
         }
         error.clear();
