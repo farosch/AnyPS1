@@ -378,6 +378,16 @@ int main()
                 0x1C000000u) {
                 throw std::runtime_error("native GPU ready status failed");
             }
+            devices.gpu_write(0x1F801814u, 0x05010040u);
+            if (devices.gpu_display_x != 64u ||
+                devices.gpu_display_y != 64u) {
+                throw std::runtime_error("native GP1 display area failed");
+            }
+            devices.gpu_write(0x1F801814u, 0x08000001u);
+            if (devices.gpu_display_width != 640u ||
+                devices.gpu_display_height != 240u) {
+                throw std::runtime_error("native GP1 display mode failed");
+            }
             devices.gpu_write(0x1F801810u, 0xA0000000u);
             devices.gpu_write(0x1F801810u, 0x00000010u);
             devices.gpu_write(0x1F801810u, 0x00010001u);

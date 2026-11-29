@@ -365,6 +365,7 @@ int main(int argc, char** argv)
             source_text.find("gpu_frame_native") == std::string::npos ||
             source_text.find("gpu_vram_native") == std::string::npos ||
             source_text.find("gpu_fill_rect") == std::string::npos ||
+            source_text.find("gpu_dma_linked_list") == std::string::npos ||
             source_text.find("unsupported_bios_vector") == std::string::npos ||
             source_text.find("unsupported_mmio_load_address") == std::string::npos ||
             source_text.find("unsupported_mmio_store_address") == std::string::npos ||

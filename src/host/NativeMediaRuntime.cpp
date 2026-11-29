@@ -113,6 +113,27 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
     if (address == 0x1F801810u || address == 0x1F801814u) {
         ++gpu_command_count;
         const std::uint32_t command = (value >> 24) & 0xFFu;
+        if (address == 0x1F801814u) {
+            const std::uint32_t parameter = value & 0x00FFFFFFu;
+            if (command == 0x05u) {
+                gpu_display_x = parameter & 0x3FFu;
+                gpu_display_y = (parameter >> 10) & 0x1FFu;
+            } else if (command == 0x06u) {
+                const std::uint32_t x1 = parameter & 0xFFFu;
+                const std::uint32_t x2 = (parameter >> 12) & 0xFFFu;
+                gpu_display_width =
+                    x2 >= x1 ? x2 - x1 + 1u : 320u;
+            } else if (command == 0x07u) {
+                const std::uint32_t y1 = parameter & 0x3FFu;
+                const std::uint32_t y2 = (parameter >> 10) & 0x3FFu;
+                gpu_display_height =
+                    y2 >= y1 ? y2 - y1 + 1u : 240u;
+            } else if (command == 0x08u) {
+                gpu_display_width = (parameter & 1u) ? 640u : 320u;
+                gpu_display_height = (parameter & 0x18u) ? 480u : 240u;
+            }
+            return 0;
+        }
         if (command == 0xA0u) {
             gpu_gp0_mode = 4u;
             gpu_polygon_step = 0u;

@@ -58,6 +58,8 @@ struct NativeMediaRuntime {
     std::uint32_t dma_count = 0u;
     std::uint32_t gpu_display_x = 0u;
     std::uint32_t gpu_display_y = 0u;
+    std::uint32_t gpu_display_width = 320u;
+    std::uint32_t gpu_display_height = 240u;
     std::uint32_t presented_vblank_count = 0;
     std::vector<std::uint16_t> gpu_vram;
 
