@@ -276,6 +276,11 @@ int main()
                 throw std::runtime_error(
                     "native GPU/SPU activity counters did not progress");
             }
+            if (runtime.frame_count() == 0u ||
+                runtime.vblank_count() == 0u) {
+                throw std::runtime_error(
+                    "native frame/DMA/VBlank live-loop state did not progress");
+            }
             const std::filesystem::path disc =
                 std::filesystem::current_path() /
                 "fixtures" / "disc" / "sector.bin";
