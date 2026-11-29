@@ -18,9 +18,24 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address) const
 
 int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value)
 {
-    (void)value;
     if (address == 0x1F801810u || address == 0x1F801814u) {
         ++gpu_command_count;
+        return 0;
+    }
+    if (address >= 0x1F801080u && address < 0x1F801100u) {
+        ++gpu_dma_count;
+        if (address == 0x1F8010A0u || address == 0x1F8010ACu ||
+            address == 0x1F8010B0u || address == 0x1F8010C0u) {
+            dma_source = value & 0x1FFFFFu;
+        } else if (address == 0x1F8010A4u ||
+                   address == 0x1F8010B4u ||
+                   address == 0x1F8010C4u) {
+            dma_destination = value;
+        } else if (address == 0x1F8010A8u ||
+                   address == 0x1F8010B8u ||
+                   address == 0x1F8010C8u) {
+            dma_count = value & 0xFFFFFu;
+        }
         return 0;
     }
     return 17;
@@ -97,12 +112,120 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
     if (address == 0x1F801810u || address == 0x1F801814u) {
         ++gpu_command_count;
         const std::uint32_t command = (value >> 24) & 0xFFu;
+        if (command == 0xA0u) {
+            gpu_gp0_mode = 4u;
+            gpu_polygon_step = 0u;
+            return 0;
+        }
+        if (command >= 0x20u && command <= 0x2Du) {
+            gpu_gp0_mode = 3u;
+            gpu_polygon_step = 0u;
+            gpu_gp0_color = value & 0xFFFFu;
+            return 0;
+        }
+        if (gpu_gp0_mode != 0u) {
+            if (gpu_gp0_mode == 1u) {
+                gpu_gp0_x = value & 0xFFFFu;
+                gpu_gp0_y = (value >> 16) & 0xFFFFu;
+                gpu_gp0_mode = 2u;
+            } else if (gpu_gp0_mode == 2u) {
+                gpu_gp0_width = value & 0xFFFFu;
+                gpu_gp0_height = (value >> 16) & 0xFFFFu;
+                const std::uint32_t width =
+                    gpu_gp0_width == 0u ? 1u : gpu_gp0_width;
+                const std::uint32_t height =
+                    gpu_gp0_height == 0u ? 1u : gpu_gp0_height;
+                for (std::uint32_t y = 0u;
+                     y < height && gpu_gp0_y + y < FRAMEBUFFER_HEIGHT;
+                     ++y) {
+                    for (std::uint32_t x = 0u;
+                         x < width && gpu_gp0_x + x < FRAMEBUFFER_WIDTH;
+                         ++x) {
+                        gpu_vram[(gpu_gp0_y + y) * FRAMEBUFFER_WIDTH +
+                                 gpu_gp0_x + x] =
+                            static_cast<std::uint16_t>(gpu_gp0_color);
+                        ++gpu_vram_write_count;
+                    }
+                }
+                gpu_gp0_mode = 0u;
+            } else if (gpu_gp0_mode == 3u) {
+                if (gpu_polygon_step == 0u) {
+                    gpu_polygon_x0 = value & 0xFFFFu;
+                    gpu_polygon_y0 = (value >> 16) & 0xFFFFu;
+                    gpu_polygon_step = 1u;
+                } else if (gpu_polygon_step == 1u) {
+                    gpu_polygon_x1 = value & 0xFFFFu;
+                    gpu_polygon_y1 = (value >> 16) & 0xFFFFu;
+                    gpu_polygon_step = 2u;
+                } else {
+                    const std::uint32_t x2 = value & 0xFFFFu;
+                    const std::uint32_t y2 = (value >> 16) & 0xFFFFu;
+                    const std::uint32_t min_x =
+                        std::min(gpu_polygon_x0, std::min(gpu_polygon_x1, x2));
+                    const std::uint32_t max_x =
+                        std::max(gpu_polygon_x0, std::max(gpu_polygon_x1, x2));
+                    const std::uint32_t min_y =
+                        std::min(gpu_polygon_y0, std::min(gpu_polygon_y1, y2));
+                    const std::uint32_t max_y =
+                        std::max(gpu_polygon_y0, std::max(gpu_polygon_y1, y2));
+                    for (std::uint32_t y = min_y; y <= max_y && y < FRAMEBUFFER_HEIGHT; ++y) {
+                        for (std::uint32_t x = min_x; x <= max_x && x < FRAMEBUFFER_WIDTH; ++x) {
+                            gpu_vram[y * FRAMEBUFFER_WIDTH + x] =
+                                static_cast<std::uint16_t>(gpu_gp0_color);
+                            ++gpu_vram_write_count;
+                        }
+                    }
+                    gpu_gp0_mode = 0u;
+                    gpu_polygon_step = 0u;
+                }
+            } else if (gpu_gp0_mode == 4u) {
+                gpu_vram_x = value & 0xFFFFu;
+                gpu_vram_y = (value >> 16) & 0xFFFFu;
+                gpu_gp0_mode = 5u;
+            } else if (gpu_gp0_mode == 5u) {
+                gpu_vram_remaining =
+                    (value & 0xFFFFu) *
+                    ((value >> 16) & 0xFFFFu);
+                gpu_gp0_mode = 6u;
+            } else if (gpu_gp0_mode == 6u) {
+                gpu_vram[(gpu_vram_y * FRAMEBUFFER_WIDTH +
+                          gpu_vram_x) & (FRAMEBUFFER_WORDS - 1u)] =
+                    static_cast<std::uint16_t>(value & 0xFFFFu);
+                gpu_vram[((gpu_vram_y * FRAMEBUFFER_WIDTH +
+                           gpu_vram_x + 1u) & (FRAMEBUFFER_WORDS - 1u))] =
+                    static_cast<std::uint16_t>((value >> 16) & 0xFFFFu);
+                gpu_vram_write_count += 2u;
+                gpu_vram_x += 2u;
+                if (gpu_vram_x >= FRAMEBUFFER_WIDTH) {
+                    gpu_vram_x &= (FRAMEBUFFER_WIDTH - 1u);
+                    ++gpu_vram_y;
+                    gpu_vram_y &= (FRAMEBUFFER_HEIGHT - 1u);
+                }
+                if (gpu_vram_remaining == 0u) gpu_gp0_mode = 0u;
+                if (gpu_vram_remaining > 0u) {
+                    gpu_vram_remaining =
+                        gpu_vram_remaining > 2u
+                            ? gpu_vram_remaining - 2u
+                            : 0u;
+                }
+                if (gpu_vram_remaining == 0u) gpu_gp0_mode = 0u;
+            }
+            return 0;
+        }
         if (command >= 0x60u && command <= 0x7Fu) {
-            ++gpu_vram_write_count;
+            gpu_gp0_mode = 1u;
+            gpu_gp0_color = value & 0xFFFFu;
         } else if (command >= 0x20u && command <= 0x2Du) {
-            gpu_vram_write_count += 16u;
+            gpu_gp0_mode = 3u;
+            gpu_gp0_color = value & 0xFFFFu;
         } else if (command == 0xA0u) {
-            gpu_vram_write_count += 2u;
+            gpu_gp0_mode = 4u;
+        } else if (command == 0xE1u) {
+            gpu_vram_x = value & 0xFFFFu;
+        } else if (command == 0xE5u) {
+            gpu_display_x = value & 0xFFFFu;
+        } else if (command == 0xE6u) {
+            gpu_display_y = (value >> 10) & 0xFFFFu;
         }
         return 0;
     }

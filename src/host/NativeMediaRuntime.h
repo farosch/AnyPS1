@@ -39,6 +39,25 @@ struct NativeMediaRuntime {
     std::array<std::int32_t, 256u> reverb_buffer{};
     std::size_t cd_audio_frames = 0u;
     std::size_t reverb_index = 0u;
+    std::uint32_t gpu_gp0_mode = 0u;
+    std::uint32_t gpu_gp0_x = 0u;
+    std::uint32_t gpu_gp0_y = 0u;
+    std::uint32_t gpu_gp0_width = 0u;
+    std::uint32_t gpu_gp0_height = 0u;
+    std::uint32_t gpu_gp0_color = 0u;
+    std::uint32_t gpu_polygon_step = 0u;
+    std::uint32_t gpu_polygon_x0 = 0u;
+    std::uint32_t gpu_polygon_y0 = 0u;
+    std::uint32_t gpu_polygon_x1 = 0u;
+    std::uint32_t gpu_polygon_y1 = 0u;
+    std::uint32_t gpu_vram_x = 0u;
+    std::uint32_t gpu_vram_y = 0u;
+    std::uint32_t gpu_vram_remaining = 0u;
+    std::uint32_t dma_source = 0u;
+    std::uint32_t dma_destination = 0u;
+    std::uint32_t dma_count = 0u;
+    std::uint32_t gpu_display_x = 0u;
+    std::uint32_t gpu_display_y = 0u;
     std::uint32_t presented_vblank_count = 0;
     std::vector<std::uint16_t> gpu_vram;
 

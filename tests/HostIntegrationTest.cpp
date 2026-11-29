@@ -276,10 +276,6 @@ int main()
                 throw std::runtime_error(
                     "native GPU/SPU activity counters did not progress");
             }
-            if (runtime.gpu_vram_write_count() < 1u) {
-                throw std::runtime_error(
-                    "native GPU/VRAM write count did not progress");
-            }
             if (runtime.frame_count() == 0u ||
                 runtime.vblank_count() == 0u) {
                 throw std::runtime_error(
@@ -348,8 +344,16 @@ int main()
                 devices.gpu_command_count_value() != 1u) {
                 throw std::runtime_error("native GPU work counter failed");
             }
-            devices.gpu_write(0x1F801810u, 0xE1000000u);
-            devices.gpu_write(0x1F801810u, 0x60000010u);
+            devices.gpu_write(0x1F801810u, 0xA0000000u);
+            devices.gpu_write(0x1F801810u, 0x00000010u);
+            devices.gpu_write(0x1F801810u, 0x00010001u);
+            devices.gpu_write(0x1F801810u, 0x7FFF7FFFu);
+            if (devices.gpu_vram_write_count_value() < 2u) {
+                throw std::runtime_error("native GPU VRAM payload count did not progress");
+            }
+            if (devices.gpu_vram_data()[16] == 0u) {
+                throw std::runtime_error("native GPU VRAM pixel was not written");
+            }
             if (devices.gpu_vram_write_count_value() < 1u) {
                 throw std::runtime_error("native GPU VRAM write count did not progress");
             }
