@@ -750,13 +750,30 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
     if (!impl_->input.poll(input, error)) return false;
     impl_->input_state = input;
     const std::uint16_t* gpu_vram = impl_->devices.gpu_vram_data();
-    for (std::size_t index = 0u; index < impl_->gpu_vram.size(); ++index) {
-        const std::uint16_t texel = gpu_vram[index];
-        const std::uint32_t red = ((texel & 31u) * 255u + 15u) / 31u;
-        const std::uint32_t green = (((texel >> 5u) & 31u) * 255u + 15u) / 31u;
-        const std::uint32_t blue = (((texel >> 10u) & 31u) * 255u + 15u) / 31u;
-        impl_->gpu_vram[index] =
-            (0xFFu << 24u) | (blue << 16u) | (green << 8u) | red;
+    impl_->gpu_vram.assign(1024u * 512u, 0u);
+    const std::uint32_t display_x = impl_->devices.gpu_display_x;
+    const std::uint32_t display_y = impl_->devices.gpu_display_y;
+    const std::uint32_t display_width =
+        impl_->devices.gpu_display_width == 0u
+            ? 320u : impl_->devices.gpu_display_width;
+    const std::uint32_t display_height =
+        impl_->devices.gpu_display_height == 0u
+            ? 240u : impl_->devices.gpu_display_height;
+    for (std::uint32_t y = 0u; y < 512u; ++y) {
+        for (std::uint32_t x = 0u; x < 1024u; ++x) {
+            const std::uint32_t source_x =
+                display_x + (x * display_width / 1024u);
+            const std::uint32_t source_y =
+                display_y + (y * display_height / 512u);
+            const std::uint32_t source =
+                (source_y & 511u) * 1024u + (source_x & 1023u);
+            const std::uint16_t texel = gpu_vram[source];
+            const std::uint32_t red = ((texel & 31u) * 255u + 15u) / 31u;
+            const std::uint32_t green = (((texel >> 5u) & 31u) * 255u + 15u) / 31u;
+            const std::uint32_t blue = (((texel >> 10u) & 31u) * 255u + 15u) / 31u;
+            impl_->gpu_vram[y * 1024u + x] =
+                (0xFFu << 24u) | (blue << 16u) | (green << 8u) | red;
+        }
     }
     const auto now = std::chrono::steady_clock::now();
     const auto elapsed =
@@ -993,21 +1010,36 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         }
     }
     const std::uint16_t* gpu_vram = impl_->devices.gpu_vram_data();
-    for (std::size_t index = 0u;
-         index < impl_->gpu_vram.size();
-         ++index) {
-        const std::uint16_t texel = gpu_vram[index];
-        const std::uint32_t red =
-            ((texel & 31u) * 255u + 15u) / 31u;
-        const std::uint32_t green =
-            (((texel >> 5u) & 31u) * 255u + 15u) / 31u;
-        const std::uint32_t blue =
-            (((texel >> 10u) & 31u) * 255u + 15u) / 31u;
-        impl_->gpu_vram[index] =
-            (0xFFu << 24u) |
-            (blue << 16u) |
-            (green << 8u) |
-            red;
+    impl_->gpu_vram.assign(1024u * 512u, 0u);
+    const std::uint32_t display_x = impl_->devices.gpu_display_x;
+    const std::uint32_t display_y = impl_->devices.gpu_display_y;
+    const std::uint32_t display_width =
+        impl_->devices.gpu_display_width == 0u
+            ? 320u : impl_->devices.gpu_display_width;
+    const std::uint32_t display_height =
+        impl_->devices.gpu_display_height == 0u
+            ? 240u : impl_->devices.gpu_display_height;
+    for (std::uint32_t y = 0u; y < 512u; ++y) {
+        for (std::uint32_t x = 0u; x < 1024u; ++x) {
+            const std::uint32_t source_x =
+                display_x + (x * display_width / 1024u);
+            const std::uint32_t source_y =
+                display_y + (y * display_height / 512u);
+            const std::uint16_t texel =
+                gpu_vram[(source_y & 511u) * 1024u +
+                         (source_x & 1023u)];
+            const std::uint32_t red =
+                ((texel & 31u) * 255u + 15u) / 31u;
+            const std::uint32_t green =
+                (((texel >> 5u) & 31u) * 255u + 15u) / 31u;
+            const std::uint32_t blue =
+                (((texel >> 10u) & 31u) * 255u + 15u) / 31u;
+            impl_->gpu_vram[y * 1024u + x] =
+                (0xFFu << 24u) |
+                (blue << 16u) |
+                (green << 8u) |
+                red;
+        }
     }
     if (impl_->headless) {
         ++impl_->frame_count;

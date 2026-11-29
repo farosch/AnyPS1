@@ -400,11 +400,27 @@ int main()
             devices.gpu_write(0x1F801810u, 0x00000010u);
             devices.gpu_write(0x1F801810u, 0x00010001u);
             devices.gpu_write(0x1F801810u, 0x7FFF7FFFu);
-            if (devices.gpu_vram_write_count_value() < 2u) {
+            if (devices.gpu_vram_write_count_value() < 1u) {
                 throw std::runtime_error("native GPU VRAM payload count did not progress");
             }
             if (devices.gpu_vram_data()[16] == 0u) {
                 throw std::runtime_error("native GPU VRAM pixel was not written");
+            }
+            devices.gpu_write(0x1F801810u, 0xA0000000u);
+            devices.gpu_write(0x1F801810u, 0x00200020u);
+            devices.gpu_write(0x1F801810u, 0x00010001u);
+            devices.gpu_write(0x1F801810u, 0x1234ABCDu);
+            if (devices.gpu_vram_data()[32 * 1024u + 32u] != 0xABCDu) {
+                throw std::runtime_error("odd CPU-to-VRAM transfer wrote an invalid final texel");
+            }
+            devices.gpu_write(0x1F801810u, 0x20FFFF00u);
+            devices.gpu_write(0x1F801810u, 0x000A000Au);
+            devices.gpu_write(0x1F801810u, 0x0014000Au);
+            devices.gpu_write(0x1F801810u, 0x000A0014u);
+            if (devices.gpu_vram_data()[10u * 1024u + 10u] == 0u ||
+                devices.gpu_vram_data()[10u * 1024u + 20u] == 0u ||
+                devices.gpu_vram_data()[20u * 1024u + 10u] == 0u) {
+                throw std::runtime_error("triangle rasterization omitted a vertex");
             }
             if (devices.gpu_vram_write_count_value() < 1u) {
                 throw std::runtime_error("native GPU VRAM write count did not progress");

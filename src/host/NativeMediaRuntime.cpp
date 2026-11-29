@@ -182,19 +182,58 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
                 } else {
                     const std::uint32_t x2 = value & 0xFFFFu;
                     const std::uint32_t y2 = (value >> 16) & 0xFFFFu;
-                    const std::uint32_t min_x =
-                        std::min(gpu_polygon_x0, std::min(gpu_polygon_x1, x2));
-                    const std::uint32_t max_x =
-                        std::max(gpu_polygon_x0, std::max(gpu_polygon_x1, x2));
                     const std::uint32_t min_y =
                         std::min(gpu_polygon_y0, std::min(gpu_polygon_y1, y2));
                     const std::uint32_t max_y =
                         std::max(gpu_polygon_y0, std::max(gpu_polygon_y1, y2));
-                    for (std::uint32_t y = min_y; y <= max_y && y < FRAMEBUFFER_HEIGHT; ++y) {
-                        for (std::uint32_t x = min_x; x <= max_x && x < FRAMEBUFFER_WIDTH; ++x) {
-                            gpu_vram[y * FRAMEBUFFER_WIDTH + x] =
-                                static_cast<std::uint16_t>(gpu_gp0_color);
-                            ++gpu_vram_write_count;
+                    for (std::uint32_t y = min_y;
+                         y <= max_y && y < FRAMEBUFFER_HEIGHT;
+                         ++y) {
+                        std::array<std::int64_t, 6u> intersections{};
+                        std::size_t intersection_count = 0u;
+                        const std::uint32_t vertices_x[] =
+                            {gpu_polygon_x0, gpu_polygon_x1, x2};
+                        const std::uint32_t vertices_y[] =
+                            {gpu_polygon_y0, gpu_polygon_y1, y2};
+                        for (std::size_t edge = 0u; edge < 3u; ++edge) {
+                            const std::size_t next = (edge + 1u) % 3u;
+                            const std::int64_t edge_y0 =
+                                vertices_y[edge];
+                            const std::int64_t edge_y1 =
+                                vertices_y[next];
+                            if (edge_y0 == edge_y1) continue;
+                            if (y < std::min(vertices_y[edge],
+                                              vertices_y[next]) ||
+                                y > std::max(vertices_y[edge],
+                                              vertices_y[next])) {
+                                continue;
+                            }
+                            const std::int64_t edge_x0 =
+                                vertices_x[edge];
+                            const std::int64_t edge_x1 =
+                                vertices_x[next];
+                            const std::int64_t numerator =
+                                (static_cast<std::int64_t>(y) - edge_y0) *
+                                (edge_x1 - edge_x0);
+                            intersections[intersection_count++] =
+                                edge_x0 +
+                                numerator / (edge_y1 - edge_y0);
+                        }
+                        if (intersection_count < 2u) continue;
+                        std::sort(intersections.begin(),
+                                  intersections.begin() + intersection_count);
+                        std::int64_t left = intersections[0];
+                        std::int64_t right = intersections[1];
+                        for (std::int64_t x = left;
+                             x <= right &&
+                             x < static_cast<std::int64_t>(FRAMEBUFFER_WIDTH);
+                             ++x) {
+                            if (x >= 0) {
+                                gpu_vram[y * FRAMEBUFFER_WIDTH +
+                                         static_cast<std::uint32_t>(x)] =
+                                    static_cast<std::uint16_t>(gpu_gp0_color);
+                                ++gpu_vram_write_count;
+                            }
                         }
                     }
                     gpu_gp0_mode = 0u;
@@ -210,25 +249,35 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
                     ((value >> 16) & 0xFFFFu);
                 gpu_gp0_mode = 6u;
             } else if (gpu_gp0_mode == 6u) {
-                gpu_vram[(gpu_vram_y * FRAMEBUFFER_WIDTH +
-                          gpu_vram_x) & (FRAMEBUFFER_WORDS - 1u)] =
+                const std::uint32_t first =
+                    (gpu_vram_y * FRAMEBUFFER_WIDTH + gpu_vram_x) &
+                    (FRAMEBUFFER_WORDS - 1u);
+                gpu_vram[first] =
                     static_cast<std::uint16_t>(value & 0xFFFFu);
-                gpu_vram[((gpu_vram_y * FRAMEBUFFER_WIDTH +
-                           gpu_vram_x + 1u) & (FRAMEBUFFER_WORDS - 1u))] =
-                    static_cast<std::uint16_t>((value >> 16) & 0xFFFFu);
-                gpu_vram_write_count += 2u;
-                gpu_vram_x += 2u;
+                ++gpu_vram_write_count;
+                ++gpu_vram_x;
+                if (gpu_vram_remaining > 1u) {
+                    gpu_vram_remaining -= 1u;
+                } else {
+                    gpu_vram_remaining = 0u;
+                }
+                if (gpu_vram_remaining > 0u) {
+                    const std::uint32_t second =
+                        (gpu_vram_y * FRAMEBUFFER_WIDTH + gpu_vram_x) &
+                        (FRAMEBUFFER_WORDS - 1u);
+                    gpu_vram[second] =
+                        static_cast<std::uint16_t>((value >> 16) & 0xFFFFu);
+                    ++gpu_vram_write_count;
+                    ++gpu_vram_x;
+                    gpu_vram_remaining =
+                        gpu_vram_remaining > 1u
+                            ? gpu_vram_remaining - 1u
+                            : 0u;
+                }
                 if (gpu_vram_x >= FRAMEBUFFER_WIDTH) {
-                    gpu_vram_x &= (FRAMEBUFFER_WIDTH - 1u);
+                    gpu_vram_x = 0u;
                     ++gpu_vram_y;
                     gpu_vram_y &= (FRAMEBUFFER_HEIGHT - 1u);
-                }
-                if (gpu_vram_remaining == 0u) gpu_gp0_mode = 0u;
-                if (gpu_vram_remaining > 0u) {
-                    gpu_vram_remaining =
-                        gpu_vram_remaining > 2u
-                            ? gpu_vram_remaining - 2u
-                            : 0u;
                 }
                 if (gpu_vram_remaining == 0u) gpu_gp0_mode = 0u;
             }

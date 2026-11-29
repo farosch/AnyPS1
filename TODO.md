@@ -22,6 +22,13 @@
 - [ ] Close FFVII disc 1-3 graphics startup: COP0 inventory is complete and
   live disc 1 advances DMA/GP1 state, but startup CHCR `0x401` is observed
   without a valid DMA MADR/BCR source and the VRAM checksum remains unchanged.
+- [ ] Implement complete Linux DMA execution and presentation parity:
+  Linux currently lowers DMA register writes but does not transfer RAM payloads
+  or linked-list entries into VRAM, and presentation must honor GP1 display
+  origin and dimensions.
+- [ ] Correct host and Windows GP0 odd-size transfers and triangle rasterization;
+  audit fixtures cover both, but live FFVII verification remains blocked before
+  any payload-bearing DMA chain.
 - [ ] Verify real gameplay audio relinking across the same reference games.
   SDL3 audio and SPU state bridges exist, but XA/CD-DA source writes and
   timing need cross-game verification.
