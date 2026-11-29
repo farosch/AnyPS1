@@ -9,4 +9,3 @@
 - [ ] Record Spyro's first concrete post-marker runtime PC or host-device
   blocker. The current 10-second smoke times out without emitting a PC.
 ## Required implementation gaps
-
