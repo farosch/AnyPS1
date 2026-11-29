@@ -91,7 +91,7 @@ struct NativeMediaRuntime {
 
     void set_controller_state(std::uint32_t buttons);
     std::uint32_t read(std::uint32_t address);
-    int write(std::uint32_t address, std::uint32_t value);
+    int write(std::uint32_t address, std::uint32_t value, const std::uint32_t* ram = nullptr);
     int spu_write(std::uint32_t address, std::uint32_t value);
     std::uint32_t spu_read(std::uint32_t address) const;
     int gpu_write(std::uint32_t address, std::uint32_t value);

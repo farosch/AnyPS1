@@ -182,6 +182,7 @@ void MipsWindowsLowerer::lower(
     source << "if(address>=0x1F801040u&&address<=0x1F80104Cu)return controller_state_native;\n";
     source << "if(address==0x1F801810u)return gpu_counter_native;\n";
     source << "if(address==0x1F801824u)return mdec.status;\n";
+    source << "if(address==0x1F801080u)return mdec.dma_address;if(address==0x1F801084u)return mdec.dma_blocks;if(address==0x1F801088u)return mdec.dma_control;\n";
     source << "if(address==0x1F801814u)return 0x1C000000u|gpu_counter_native;\n";
     source << "if(address>=0x1F801800u&&address<=0x1F801803u)return cd_port.read(address&3u);\n";
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u)return mmio_state[(offset>>2u)];\n";
@@ -197,7 +198,7 @@ void MipsWindowsLowerer::lower(
     source << gpu_dma_source << "\n";
     source << "static int host_mmio_write(uint32_t address,uint32_t value){\n";
     source << "if(address==0x1F801824u){mdec.write_control(value);return 0;}\n";
-    source << "if(address==0x1F801820u){write_windows_trace(\"unsupported_mdec_word=\",value);return 17;}\n";
+    source << "if(address==0x1F801820u){int error=mdec.write_word(value);if(error)write_windows_trace(\"unsupported_mdec_word=\",value);return error;}\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(address==0x1F801814u){uint32_t command=(value>>24)&255u;uint32_t parameter=value&0x00ffffffu;if(command==0x05u){gpu_display_x_native=parameter&0x3ffu;gpu_display_y_native=(parameter>>10)&0x1ffu;}else if(command==0x06u){uint32_t x1=parameter&0xfffu;uint32_t x2=(parameter>>12)&0xfffu;gpu_display_width_native=x2>=x1?x2-x1+1u:320u;}else if(command==0x07u){uint32_t y1=parameter&0x3ffu;uint32_t y2=(parameter>>10)&0x3ffu;gpu_display_height_native=y2>=y1?y2-y1+1u:240u;}else if(command==0x08u){gpu_display_width_native=(parameter&1u)?640u:320u;gpu_display_height_native=(parameter&0x18u)?480u:240u;}return 0;}\n";
     source << R"(if(address==0x1F801810u){
@@ -244,6 +245,13 @@ void MipsWindowsLowerer::lower(
     source << R"(if(address>=0x1F801080u&&address<0x1F801100u){
         ++dma_counter_native;
         mmio_state[offset>>2]=value;
+        if(address==0x1F801080u)mdec.dma_address=value&0xfffffcu;
+        if(address==0x1F801084u)mdec.dma_blocks=value;
+        if(address==0x1F801088u){
+            int error=mdec.start_dma(value,ram);
+            if(error)write_windows_trace("unsupported_mdec_dma=",value);
+            return error;
+        }
         if(address==0x1F8010A0u)dma_source_native=value&0x1fffffu;
         if(address==0x1F8010A4u)dma_bcr_native=value;
         if(address==0x1F8010A8u){

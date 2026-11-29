@@ -310,7 +310,7 @@ public:
     std::uint32_t spu_read(std::uint32_t address);
     int gpu_write(std::uint32_t address, std::uint32_t value);
     std::uint32_t mmio_read(std::uint32_t address);
-    int mmio_write(std::uint32_t address, std::uint32_t value);
+    int mmio_write(std::uint32_t address, std::uint32_t value, const std::uint32_t* ram = nullptr);
     int dma_execute(const std::uint32_t* ram);
     int tick(std::uint32_t cycles);
     std::uint32_t frame_count() const;

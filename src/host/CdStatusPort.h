@@ -11,6 +11,9 @@ struct CdStatusPort {
     unsigned enable = 0;
     unsigned flags = 0;
     unsigned parameters = 0;
+    unsigned parameter_fifo[16]{};
+    unsigned location_frames = 0;
+    unsigned mode = 0;
     unsigned last_command = 0;
     unsigned drive_status = 0;
     unsigned response = 0;
@@ -22,6 +25,7 @@ struct CdStatusPort {
     {
         if (!init_completing || flags || response_pending) return;
         init_completing = false;
+        mode = 0x20u;
         drive_status = 2u; // Motor on; neither seeking nor reading.
         response = drive_status;
         response_pending = true;
@@ -50,7 +54,7 @@ struct CdStatusPort {
             index = value & 3u;
         } else if (index == 0 && port == 2) {
             if (parameters >= 16) return 17;
-            ++parameters;
+            parameter_fifo[parameters++] = value;
         } else if (index == 1 && port == 2) {
             enable = value & 31u;
         } else if (index == 1 && port == 3) {
@@ -58,8 +62,24 @@ struct CdStatusPort {
             if (value & 64u) parameters = 0;
         } else if (index == 0 && port == 1) {
             last_command = value;
-            if ((value != 1u && value != 0x0au && value != 0x0bu && value != 0x0cu) || parameters ||
-                flags || response_pending || init_completing) return 17;
+            if (flags || response_pending || init_completing) return 17;
+            if (value == 2u) {
+                if (parameters != 3u) return 17;
+                unsigned msf[3]{};
+                for (unsigned i = 0; i < 3; ++i) {
+                    const unsigned bcd = parameter_fifo[i];
+                    if ((bcd >> 4) > 9 || (bcd & 15u) > 9) return 17;
+                    msf[i] = (bcd >> 4) * 10u + (bcd & 15u);
+                }
+                if (msf[1] >= 60 || msf[2] >= 75) return 17;
+                location_frames = (msf[0] * 60u + msf[1]) * 75u + msf[2];
+                parameters = 0;
+            } else if (value == 0x0eu) {
+                if (parameters != 1u) return 17;
+                mode = parameter_fifo[0];
+                parameters = 0;
+            } else if ((value != 1u && value != 0x0au && value != 0x0bu && value != 0x0cu) ||
+                       parameters) return 17;
             init_completing = value == 0x0au;
             if (value == 0x0bu || value == 0x0cu) muted = value == 0x0bu;
             response = drive_status;

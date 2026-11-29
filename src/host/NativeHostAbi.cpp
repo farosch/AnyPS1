@@ -111,7 +111,7 @@ int anyps1_host_loop_mmio_write(
     const std::uint32_t* ram)
 {
     if (!native_host_loop) return host_runtime_error();
-    const int status = native_host_loop->mmio_write(address, value);
+    const int status = native_host_loop->mmio_write(address, value, ram);
     if (status || address != 0x1F8010A8u) return status;
     return native_host_loop->dma_execute(ram);
 }

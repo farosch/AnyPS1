@@ -2,6 +2,7 @@
 #include "host/HostServices.h"
 #include "input/Input.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -248,12 +249,43 @@ int main()
         }
         {
             anyps1::NativeMediaRuntime devices;
+            if (!devices.write(0x1F801801u, 0x0eu) ||
+                devices.write(0x1F801802u, 0x80u) ||
+                devices.write(0x1F801801u, 0x0eu) ||
+                devices.cd_port.mode != 0x80u || devices.cd_port.flags != 3u ||
+                (devices.read(0x1F801800u) & 0x38u) != 0x38u) {
+                throw std::runtime_error("CD Setmode did not consume exactly one parameter and acknowledge");
+            }
+            devices.read(0x1F801801u);
+            devices.write(0x1F801800u, 1);
+            devices.write(0x1F801803u, 7);
+            devices.write(0x1F801800u, 0);
+            for (const unsigned bcd : {0x01u, 0x23u, 0x45u}) devices.write(0x1F801802u, bcd);
+            if (devices.write(0x1F801801u, 2u) || devices.cd_port.location_frames != 6270u ||
+                devices.cd_port.flags != 3 || devices.cd_port.parameters != 0) {
+                throw std::runtime_error("CD Setloc did not latch the BCD disc location");
+            }
             if (devices.write(0x1F801824u, 0x80000000u) ||
                 devices.read(0x1F801824u) != 0x80040000u ||
                 devices.write(0x1F801824u, 0x60000000u) ||
                 devices.read(0x1F801824u) != 0x90040000u ||
-                devices.write(0x1F801820u, 0x40000001u) == 0) {
+                devices.write(0x1F801820u, 0x20000001u) == 0) {
                 throw std::runtime_error("MDEC control was echoed as status or a command was dropped");
+            }
+            std::array<unsigned, 32> table{};
+            for (unsigned i = 0; i < table.size(); ++i) table[i] = 0x60000000u + i;
+            for (const unsigned command : {0x40000001u, 0x60000000u}) {
+                if (devices.write(0x1F801820u, command) ||
+                    devices.read(0x1F801824u) != 0xb004001fu ||
+                    devices.write(0x1F801080u, 0) ||
+                    devices.write(0x1F801084u, 0x00020010u) ||
+                    devices.write(0x1F801088u, 0x01000201u, table.data()) ||
+                    devices.read(0x1F801088u) != 0x201u ||
+                    devices.read(0x1F801824u) != 0x9004ffffu ||
+                    !std::equal(table.begin(), table.end(),
+                        command == 0x40000001u ? devices.mdec.quantization : devices.mdec.scale)) {
+                    throw std::runtime_error("MDEC DMA did not load the complete table");
+                }
             }
             devices.set_controller_state(0x5F7Fu);
             if (devices.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0 ||

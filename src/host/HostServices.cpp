@@ -1000,7 +1000,8 @@ std::uint32_t NativeHostLoopRuntime::mmio_read(std::uint32_t address)
 
 int NativeHostLoopRuntime::mmio_write(
     std::uint32_t address,
-    std::uint32_t value)
+    std::uint32_t value,
+    const std::uint32_t* ram)
 {
     if (address == 0x1F801801u && impl_->devices.cd_port.index == 0u) {
         const std::uint32_t command = value & 0xFFu;
@@ -1016,7 +1017,7 @@ int NativeHostLoopRuntime::mmio_write(
             return 0;
         }
     }
-    return impl_->devices.write(address, value);
+    return impl_->devices.write(address, value, ram);
 }
 
 int NativeHostLoopRuntime::dma_execute(

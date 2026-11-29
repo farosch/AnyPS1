@@ -19,14 +19,18 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
     if (address == 0x1F801810u) return gpu_command_count;
     if (address == 0x1F801814u) return 0x1C000000u;
     if (address == 0x1F801824u) return mdec.status;
+    if (address == 0x1F801080u) return mdec.dma_address;
+    if (address == 0x1F801084u) return mdec.dma_blocks;
+    if (address == 0x1F801088u) return mdec.dma_control;
     if (address == 0x1F8010A8u) return dma_chcr;
     if (address == 0x1F8010A0u) return dma_source;
     if (address == 0x1F8010A4u) return dma_bcr;
     return 0u;
 }
 
-int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value)
+int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const std::uint32_t* ram)
 {
+    if (address == 0x1F801820u) return mdec.write_word(value);
     if (address == 0x1F801824u) {
         mdec.write_control(value);
         return 0;
@@ -48,6 +52,9 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value)
     }
     if (address >= 0x1F801080u && address < 0x1F801100u) {
         ++gpu_dma_count;
+        if (address == 0x1F801080u) mdec.dma_address = value & 0xfffffcu;
+        if (address == 0x1F801084u) mdec.dma_blocks = value;
+        if (address == 0x1F801088u) return mdec.start_dma(value, ram);
         if (address == 0x1F8010A0u) {
             dma_source = value & 0x1FFFFFu;
         } else if (address == 0x1F8010A4u) {
