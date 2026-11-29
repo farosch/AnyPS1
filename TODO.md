@@ -2,10 +2,12 @@
 
 ## Current runtime blockers
 
-- [ ] Advance Tekken 3 beyond B0 BIOS function `0x7F48`.
-- [ ] Advance Tony Hawk's Pro Skater 2 beyond B0 BIOS function `0x2A`.
-- [ ] Record Spyro's first concrete post-marker runtime blocker. The current
-  10-second smoke times out without emitting a diagnostic exit or PC.
+- [ ] Record Tekken 3's first concrete post-`0x17` runtime PC or host-device
+  blocker. The current 10-second smoke times out without emitting a PC.
+- [ ] Record Tony Hawk's first concrete post-`0x17` runtime PC or host-device
+  blocker. The current 10-second smoke times out without emitting a PC.
+- [ ] Record Spyro's first concrete post-marker runtime PC or host-device
+  blocker. The current 10-second smoke times out without emitting a PC.
 
 ## Required implementation gaps
 

@@ -124,6 +124,8 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t native_call_ra[256];\n";
     source << "uint32_t native_call_sp[256];\n";
     source << "uint32_t native_call_depth;\n";
+    source << "static uint32_t payload_load_address_native=0x" << std::hex
+           << plan.load_address << std::dec << "u;\n";
     source << "static uint32_t payload[] = {";
     bool payload_first = true;
     for (std::uint32_t offset = 0; offset < plan.file_size; offset += 4u) {
@@ -154,10 +156,11 @@ void MipsWindowsLowerer::lower(
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u){spu_counter_native+=1u;mmio_state[offset>>2u]=value;return 0;}\n";
     source << "if(offset<4096u){mmio_state[offset>>2u]=value;return 0;}return 17;}\n";
     source << "static int host_bios_supported(uint32_t vector,uint32_t function){\n";
-    source << "if(vector==0xB0u){if(function==0u||function==1u||function==2u||(function>=7u&&function<=20u)||function==25u||(function>=50u&&function<=55u)||(function>=64u&&function<=67u)||function==69u||function==80u||function==81u||function==83u||function==84u||function==85u||function==87u||function==112u||function==114u||function==159u||function==161u||function==63u)return 1;} \n";
+    source << "if(vector==0xB0u){if(function==0u||function==1u||function==2u||(function>=7u&&function<=20u)||function==23u||function==24u||function==25u||function==42u||function==91u||(function>=50u&&function<=55u)||(function>=64u&&function<=67u)||function==69u||function==80u||function==81u||function==83u||function==84u||function==85u||function==87u||function==112u||function==114u||function==159u||function==161u||function==63u)return 1;} \n";
     source << "if(vector==0xC0u&&((function<=3u)||function==8u||function==9u||function==10u||function==11u||function==16u||function==13u||function==19u||function==57u))return 1;\n";
     source << "return 0;}\n";
     source << "extern \"C\" void native_execute_ir(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);\n";
+    source << "extern \"C\" void execute_windows_delay_slot(uint32_t);\n";
     source << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special){\n";
     source << "switch(kind){\n";
     source << "case 1:return;\n";
@@ -233,11 +236,11 @@ void MipsWindowsLowerer::lower(
     source << "return;\n";
     source << "case 16:\n";
     source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u){uint32_t function=regs[9];if(function==0x00u){uint32_t path_address=regs[4]&0x1FFFFFFFu;char path_native[260];uint32_t path_index=0u;while(path_index<259u&&path_address+path_index<0x00200000u){char ch=(char)*((uint8_t*)ram+(path_address+path_index));path_native[path_index++]=ch;if(ch==0)break;}path_native[path_index<260u?path_index:259u]=0;void* handle_native=CreateFileA(path_native,regs[5]&0x1u?0x40000000u:0x80000000u,1u,0,regs[5]&0x1u?2u:3u,0x80u,0);if(handle_native==(void*)-1)regs[2]=0xffffffffu;else{uint32_t slot=1u;for(;slot<256u&&native_file_handles[slot]!=0;++slot);if(slot<256u){native_file_handles[slot]=handle_native;regs[2]=slot;}else{CloseHandle(handle_native);regs[2]=0xffffffffu;}}}else if(function==0x01u){uint32_t fd=regs[4];uint32_t distance=regs[5];uint32_t method=regs[6]&3u;if(fd>=256u||native_file_handles[fd]==0)regs[2]=0xffffffffu;else regs[2]=(uint32_t)SetFilePointer(native_file_handles[fd],(int32_t)distance,0,method);}else if(function==0x02u){uint32_t fd=regs[4];uint32_t address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(fd>=256u||native_file_handles[fd]==0||address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(ReadFile(native_file_handles[fd],(void*)((uint8_t*)ram+address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(function==0x03u){uint32_t fd=regs[4];uint32_t address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(fd>=256u||native_file_handles[fd]==0||address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(WriteFile(native_file_handles[fd],(const void*)((uint8_t*)ram+address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(function==0x04u){uint32_t fd=regs[4];if(fd>=256u||native_file_handles[fd]==0)regs[2]=0xffffffffu;else{CloseHandle(native_file_handles[fd]);native_file_handles[fd]=0;regs[2]=0u;}}pending_target=address+8u;delay_remaining=2u;return;}}\n";
-    source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;}else{write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}else if(vector==0xA0u){write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);ExitProcess(17u);}else{pending_target=target;delay_remaining=2u;}return;}\n";
+    source << "{uint32_t target=regs[rs];execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;}else{write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}else if(vector==0xA0u){write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);ExitProcess(17u);}else{pending_target=target;next_pc=target;delay_remaining=0u;}return;}\n";
     source << "return;\n";
     source << "case 17:\n";
-    source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[rd]=address+8u;regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}\n";
-    source << "if(native_call_depth<256u){native_call_ra[native_call_depth]=address+8u;native_call_sp[native_call_depth]=regs[29];++native_call_depth;}regs[rd]=address+8u;pending_target=regs[rs];delay_remaining=2u;\n";
+    source << "{uint32_t target=regs[rs];execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[rd]=address+8u;regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}\n";
+    source << "if(native_call_depth<256u){native_call_ra[native_call_depth]=address+8u;native_call_sp[native_call_depth]=regs[29];++native_call_depth;}regs[rd]=address+8u;pending_target=regs[rs];next_pc=regs[rs];delay_remaining=0u;\n";
     source << "return;\n";
     source << "case 18:\n";
     source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(ea>=0x1F801000u&&ea<0x1F802000u){regs[rt]=host_mmio_read(ea);return;}}\n";
@@ -261,6 +264,19 @@ void MipsWindowsLowerer::lower(
     source << "return;\n";
     source << "default:ExitProcess(16u);\n";
     source << "}\n}\n";
+    source << "extern \"C\" void execute_windows_delay_slot(uint32_t address){\n";
+    source << "if(address<payload_load_address_native)return;\n";
+    source << "uint32_t offset=address-payload_load_address_native;\n";
+    source << "if(offset+4u>sizeof(payload))return;\n";
+    source << "uint32_t word=payload[offset>>2u];\n";
+    source << "uint32_t opcode=word>>26;uint32_t rs=(word>>21)&31u;uint32_t rt=(word>>16)&31u;uint32_t rd=(word>>11)&31u;uint32_t shamt=(word>>6)&31u;uint32_t immediate=word&0xffffu;uint32_t special=word&63u;\n";
+    source << "uint32_t kind=1u;\n";
+    source << "if(opcode==0u)kind=(special==12u||special==13u)?22u:(special>=24u&&special<=27u)?6u:(special>=32u&&special<=43u)?((special==36u||special==37u||special==38u||special==39u)?4u:(special>=42u&&special<=43u)?5u:3u):(special>=16u&&special<=19u)?8u:2u;\n";
+    source << "else if(opcode>=8u&&opcode<=15u)kind=13u;\n";
+    source << "else if(opcode>=32u&&opcode<=37u)kind=18u;\n";
+    source << "else if(opcode==40u||opcode==41u||opcode==43u||opcode==46u)kind=19u;\n";
+    source << "native_execute_ir(kind,address,word,rs,rt,rd,shamt,immediate,0u,4u,special);\n";
+    source << "regs[0]=0u;}\n";
     for (std::size_t chunk_index = 0; chunk_index < plan.leader_chunks.size(); ++chunk_index) {
         source << "extern \"C\" bool native_chunk_" << chunk_index << "(void);\n";
     }

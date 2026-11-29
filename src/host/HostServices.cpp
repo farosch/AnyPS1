@@ -130,6 +130,8 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x57u: return {Ps1BiosCallKind::B0GetB0Table, vector, function};
         case 0x70u: return {Ps1BiosCallKind::B0BuInit, vector, function};
         case 0x3Fu: return {Ps1BiosCallKind::B0Puts, vector, function};
+        case 0x2Au: return {Ps1BiosCallKind::B0Unknown2A, vector, function};
+        case 0x5Bu: return {Ps1BiosCallKind::B0Unknown5B, vector, function};
         case 0x9Fu: return {Ps1BiosCallKind::B0Unknown9F, vector, function};
         case 0xA1u: return {Ps1BiosCallKind::B0UnknownA1, vector, function};
         case 0x72u: return {Ps1BiosCallKind::B0CdInit, vector, function};

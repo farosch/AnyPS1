@@ -111,10 +111,27 @@ int main()
         if (b0_unknown_a1.kind != anyps1::Ps1BiosCallKind::B0UnknownA1) {
             throw std::runtime_error("B0 0xA1 BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan b0_unknown_2a =
+            anyps1::map_ps1_bios_call(0xB0u, 0x2Au);
+        if (b0_unknown_2a.kind != anyps1::Ps1BiosCallKind::B0Unknown2A) {
+            throw std::runtime_error("B0 0x2A BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan b0_unknown_5b =
+            anyps1::map_ps1_bios_call(0xB0u, 0x5Bu);
+        if (b0_unknown_5b.kind != anyps1::Ps1BiosCallKind::B0Unknown5B) {
+            throw std::runtime_error("B0 0x5B BIOS call mapping failed");
+        }
         const anyps1::Ps1BiosCallPlan b0_change_pad =
             anyps1::map_ps1_bios_call(0xB0u, 0x19u);
         if (b0_change_pad.kind != anyps1::Ps1BiosCallKind::B0ChangeClearPad) {
             throw std::runtime_error("B0 ChangeClearPAD BIOS call mapping failed");
+        }
+        for (const std::uint32_t function : {0x17u, 0x18u}) {
+            const anyps1::Ps1BiosCallPlan exception_call =
+                anyps1::map_ps1_bios_call(0xB0u, function);
+            if (exception_call.kind == anyps1::Ps1BiosCallKind::Unsupported) {
+                throw std::runtime_error("B0 exception BIOS call mapping failed");
+            }
         }
         const anyps1::Ps1BiosCallPlan c0_timer =
             anyps1::map_ps1_bios_call(0xC0u, 0x00u);
