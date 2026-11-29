@@ -238,7 +238,7 @@ void MipsWindowsLowerer::lower(
     source << "else if((word>>26)==15)regs[rt]=immediate<<16;\n";
     source << "return;\n";
     source << "case 14:\n";
-    source << "{uint32_t take=0;if((word>>26)==4)take=regs[rs]==regs[rt];else if((word>>26)==5)take=regs[rs]!=regs[rt];else if((word>>26)==6)take=(int32_t)regs[rs]<=0;else if((word>>26)==7)take=(int32_t)regs[rs]>0;    else if((word>>26)==0x12u){uint32_t cop_rs=(word>>21)&31u;uint32_t bc_rt=(word>>16)&31u;if((cop_rs==8u||cop_rs==12u)&&bc_rt<=3u){take=((gte_data[31]&0x80000000u)!=0u)==((bc_rt&1u)!=0u);}}if(take){pending_target=target;delay_remaining=2u;}}\n";
+    source << "{uint32_t take=0;if((word>>26)==4)take=regs[rs]==regs[rt];else if((word>>26)==5)take=regs[rs]!=regs[rt];else if((word>>26)==6)take=(int32_t)regs[rs]<=0;else if((word>>26)==7)take=(int32_t)regs[rs]>0;else if((word>>26)==1u){uint32_t rt=(word>>16)&31u;if(rt==0u)take=(int32_t)regs[rs]<0;else if(rt==1u)take=(int32_t)regs[rs]>=0;else if(rt==16u){regs[31]=address+8u;take=(int32_t)regs[rs]<0;}else if(rt==17u){regs[31]=address+8u;take=(int32_t)regs[rs]>=0;}}else if((word>>26)==0x12u){uint32_t cop_rs=(word>>21)&31u;uint32_t bc_rt=(word>>16)&31u;if((cop_rs==8u||cop_rs==12u)&&bc_rt<=3u){take=((gte_data[31]&0x80000000u)!=0u)==((bc_rt&1u)!=0u);}}if(take){pending_target=target;delay_remaining=2u;}}\n";
     source << "return;\n";
     source << "case 15:\n";
     source << "{uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}\n";

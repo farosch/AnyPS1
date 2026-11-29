@@ -56,6 +56,9 @@ add_test(NAME relinker_native_comprehensive COMMAND anyps1_relinker_test ${FIXTU
 add_test(NAME relinker_native_partial COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-unsupported.ps-exe)
 add_test(NAME relinker_invalid_fixture COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/invalid.ps-exe)
 add_test(NAME relinker_truncated_fixture COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/truncated.ps-exe)
+add_test(NAME relinker_native_regimm_branches
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-regimm-branches.ps-exe)
 add_test(NAME relinker_native_bios_next_blockers
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-next-blockers.ps-exe)
@@ -243,6 +246,10 @@ add_test(NAME pe_dynamic_jalr
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-dynamic-jalr.ps-exe)
+add_test(NAME pe_regimm_branches
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-regimm-branches.ps-exe)
 
 add_test(NAME relinker_native_cop1
     COMMAND anyps1_relinker_test
