@@ -276,6 +276,10 @@ int main()
                 throw std::runtime_error(
                     "native GPU/SPU activity counters did not progress");
             }
+            if (runtime.gpu_vram_write_count() < 1u) {
+                throw std::runtime_error(
+                    "native GPU/VRAM write count did not progress");
+            }
             if (runtime.frame_count() == 0u ||
                 runtime.vblank_count() == 0u) {
                 throw std::runtime_error(

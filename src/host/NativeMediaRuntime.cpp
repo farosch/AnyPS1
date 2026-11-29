@@ -94,9 +94,16 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
 
 int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 {
-    (void)value;
     if (address == 0x1F801810u || address == 0x1F801814u) {
         ++gpu_command_count;
+        const std::uint32_t command = (value >> 24) & 0xFFu;
+        if (command >= 0x60u && command <= 0x7Fu) {
+            ++gpu_vram_write_count;
+        } else if (command >= 0x20u && command <= 0x2Du) {
+            gpu_vram_write_count += 16u;
+        } else if (command == 0xA0u) {
+            gpu_vram_write_count += 2u;
+        }
         return 0;
     }
     return 17;

@@ -2,9 +2,13 @@
 
 ## Status
 
-- [ ] Complete real graphics relinking for the live startup loops:
-  Spyro/THPS/Tekken currently progress frames but GP0/VRAM write counters
-  remain at or near zero.
+- [ ] Verify real gameplay graphics relinking across Tekken, Tony Hawk, Spyro,
+  Castlevania, FFVII, and MGS. The VRAM presentation bridge is implemented,
+  but live GP0/VRAM write counters and rendered gameplay frames need
+  cross-game verification.
+- [ ] Verify real gameplay audio relinking across the same reference games.
+  SDL3 audio and SPU state bridges exist, but XA/CD-DA source writes and
+  timing need cross-game verification.
 
 ## Real gameplay output
 
