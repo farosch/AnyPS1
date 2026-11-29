@@ -1,2 +1,3 @@
 #pragma once
 constexpr char gpu_dma_source[] = R"gpu(@GPU_DMA_SOURCE@)gpu";
+constexpr char cd_status_source[] = R"cd(@CD_STATUS_SOURCE@)cd";

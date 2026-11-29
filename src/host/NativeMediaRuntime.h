@@ -1,4 +1,5 @@
 #pragma once
+#include "host/CdStatusPort.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,9 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_vram_write_count = 0;
     std::uint32_t spu_write_count = 0;
     std::uint32_t cd_write_count = 0;
+    CdStatusPort cd_port;
+    std::uint32_t interrupt_status = 0;
+    std::uint32_t interrupt_mask = 0;
     std::uint64_t spu_sample_clock = 0;
     std::uint32_t spu_control = 0;
     std::uint32_t spu_status = 0;
@@ -84,7 +88,7 @@ struct NativeMediaRuntime {
     }
 
     void set_controller_state(std::uint32_t buttons);
-    std::uint32_t read(std::uint32_t address) const;
+    std::uint32_t read(std::uint32_t address);
     int write(std::uint32_t address, std::uint32_t value);
     int spu_write(std::uint32_t address, std::uint32_t value);
     std::uint32_t spu_read(std::uint32_t address) const;

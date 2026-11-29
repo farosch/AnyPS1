@@ -1,5 +1,5 @@
 #include "MipsWindowsLowerer.h"
-#include "GpuDmaSource.h"
+#include "NativeDeviceSources.h"
 #include "MipsLowerer.h"
 #include "executable/PeWriter.h"
 #include "format/PsExe.h"
@@ -175,12 +175,13 @@ void MipsWindowsLowerer::lower(
     source << "};\n";
     source << "static void write_windows_trace(const char* prefix,uint32_t value){\n";
     source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
+    source << cd_status_source << "\nstatic anyps1::CdStatusPort cd_port;\n";
     source << "static uint32_t host_mmio_read(uint32_t address){\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(address>=0x1F801040u&&address<=0x1F80104Cu)return controller_state_native;\n";
     source << "if(address==0x1F801810u)return gpu_counter_native;\n";
     source << "if(address==0x1F801814u)return 0x1C000000u|gpu_counter_native;\n";
-    source << "if(address>=0x1F801800u&&address<=0x1F801803u)return cd_counter_native;\n";
+    source << "if(address>=0x1F801800u&&address<=0x1F801803u)return cd_port.read(address&3u);\n";
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u)return mmio_state[(offset>>2u)];\n";
     source << "if(offset<4096u)return mmio_state[offset>>2u];\n";
     source << "return 0u;}\n";
@@ -234,7 +235,8 @@ void MipsWindowsLowerer::lower(
         return 0;
     }
 )";
-    source << "if(address>=0x1F801800u&&address<=0x1F801803u){cd_counter_native+=1u;mmio_state[offset>>2u]=value;return 0;}\n";
+    source << "if(address>=0x1F801800u&&address<=0x1F801803u){++cd_counter_native;int status=cd_port.write(address&3u,value,mmio_state[0x70u>>2]);if(status){write_windows_trace(\"unsupported_cd_register=\",address);write_windows_trace(\"unsupported_cd_value=\",value);}return status;}\n";
+    source << "if(address==0x1F801070u){mmio_state[offset>>2]&=value;return 0;}\n";
     source << R"(if(address>=0x1F801080u&&address<0x1F801100u){
         ++dma_counter_native;
         mmio_state[offset>>2]=value;
@@ -457,6 +459,7 @@ void MipsWindowsLowerer::lower(
     source << "runtime_vram_nonzero_native=0u;runtime_vram_checksum_native=2166136261u;for(uint32_t vram_index=0u;vram_index<524288u;++vram_index){uint16_t texel=gpu_vram_native[vram_index];if(texel!=0u){++runtime_vram_nonzero_native;runtime_vram_checksum_native^=(uint32_t)texel;runtime_vram_checksum_native*=16777619u;}}\n";
     source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_steps=\",(uint32_t)(steps+1));write_windows_trace(\"runtime_dma=\",dma_counter_native);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_bcr=\",dma_bcr_native);write_windows_trace(\"runtime_dma_chcr=\",dma_chcr_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";
     source << "mmio_state[(0x1100u-0x1000u)>>2u]+=1024u;\n";
+    source << "write_windows_trace(\"runtime_cd_command=\",cd_port.last_command);write_windows_trace(\"runtime_cd_flags=\",cd_port.flags);write_windows_trace(\"runtime_cd_enable=\",cd_port.enable);write_windows_trace(\"runtime_irq_status=\",mmio_state[0x70u>>2]);write_windows_trace(\"runtime_irq_mask=\",mmio_state[0x74u>>2]);\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
     source << "if(anyps1_host_loop_poll()!=0)ExitProcess(0u);\n";
     source << "if(anyps1_host_loop_tick(1024u)!=0)ExitProcess(18u);\n";

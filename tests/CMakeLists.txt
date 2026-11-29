@@ -19,8 +19,14 @@ add_custom_target(generate_test_fixtures DEPENDS ${FIXTURE_MANIFEST})
 add_test(NAME relinked_gpu_viewport COMMAND "${CMAKE_COMMAND}"
     "-DRELINKER=$<TARGET_FILE:anyps1>"
     "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/direct-and-dma-frame.ps-exe"
+    -DCHECKSUM=57731f57 -DEND_PC=8001007c
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
-set_tests_properties(relinked_gpu_viewport PROPERTIES ENVIRONMENT
+add_test(NAME relinked_cd_status_viewport COMMAND "${CMAKE_COMMAND}"
+    "-DRELINKER=$<TARGET_FILE:anyps1>"
+    "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/cd-status-before-frame.ps-exe"
+    -DCHECKSUM=f47b2657 -DEND_PC=800100a4
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
+set_tests_properties(relinked_gpu_viewport relinked_cd_status_viewport PROPERTIES ENVIRONMENT
     "ANYPS1_TEST_HEADLESS=1;ANYPS1_TRACE_VIEWPORT=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 
 add_test(NAME layout COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tests/check_layout.py)

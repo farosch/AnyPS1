@@ -26,10 +26,17 @@
   CHCR `0x401` (start clear), MADR/BCR zero, zero words transferred, and zero
   VRAM writes. Repeated host presentations are not game-produced frames:
   compare `runtime_changed_frames` and `runtime_viewport_checksum` rather
-  than `runtime_steps` or `runtime_frame` alone. The sampled routine loads
-  through pointers initially set to GPUSTAT and timer 1 (`0x1F801110`);
-  trace those reads and their caller before attributing the stall to DMA.
-  Discs 2-3 remain unverified.
+  than `runtime_steps` or `runtime_frame` alone. Discs 2-3 remain unverified.
+- [x] Deliver the CD `Getstat` response through the indexed status port.
+  `relinked_cd_status_viewport` checks FIFO readiness, INT3 and I_STAT.CDROM
+  before drawing its first pixel on both Linux and Windows.
+- [ ] Resolve the pre-draw CD interrupt wait. In FFVII disc 1 the caller at
+  `0x8003F14C` queries the VBlank count while waiting for CD completion.
+  In a 20-second Windows smoke `Getstat` now produced INT3; the CD interrupt
+  enable remained zero even though the CPU interrupt mask reached `0x0D`.
+  The pending response was not serviced and VRAM stayed zero. Verify the
+  expected post-boot CD enable state and delivery to the registered native
+  interrupt handler; do not bypass the wait or force gameplay state.
 - [x] Verify direct GP0 and GPU DMA delivery through relinked Linux and
   Windows executables. `relinked_gpu_viewport` checks a known two-color
   scanout, including opcode-like upload data, a DMA2 source at zero, and a

@@ -383,6 +383,25 @@ int main()
                 devices.cd_write_count_value() != 2u) {
                 throw std::runtime_error("native CD register write failed");
             }
+            devices.write(0x1F801800u, 0);
+            devices.write(0x1F801801u, 1);
+            if (devices.read(0x1F801070u) != 0 ||
+                !(devices.read(0x1F801800u) & 32u) ||
+                devices.read(0x1F801801u) != 0 ||
+                (devices.read(0x1F801800u) & 32u)) {
+                throw std::runtime_error("masked CD response or FIFO drain failed");
+            }
+            devices.write(0x1F801800u, 1);
+            devices.write(0x1F801802u, 7);
+            devices.write(0x1F801803u, 7);
+            if ((devices.read(0x1F801803u) & 7u) ||
+                devices.read(0x1F801070u) != 4u) {
+                throw std::runtime_error("CD acknowledgement lost the latched CPU interrupt");
+            }
+            devices.write(0x1F801070u, ~4u);
+            if (devices.read(0x1F801070u) != 0) {
+                throw std::runtime_error("CD CPU interrupt remained pending after acknowledgement");
+            }
             devices.spu_write(0x1F801DAAu, 0xC001u);
             devices.spu_write(0x1F801DB4u, 0x4000u);
             devices.spu_write(0x1F801DB6u, 0x4000u);

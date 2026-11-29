@@ -1001,12 +1001,18 @@ int NativeHostLoopRuntime::mmio_write(
     std::uint32_t address,
     std::uint32_t value)
 {
-    if (address == 0x1F801801u) {
+    if (address == 0x1F801801u && impl_->devices.cd_port.index == 0u) {
         const std::uint32_t command = value & 0xFFu;
-        if (command == 0x06u || command == 0x15u) {
-            impl_->cd_read_active = true;
-        } else if (command == 0x08u || command == 0x09u) {
-            impl_->cd_read_active = false;
+        if (command == 0x06u || command == 0x15u ||
+            command == 0x08u || command == 0x09u) {
+            impl_->cd_read_active = command == 0x06u || command == 0x15u;
+            auto& devices = impl_->devices;
+            ++devices.cd_write_count;
+            devices.cd_port.last_command = command;
+            devices.cd_port.parameters = 0;
+            devices.cd_port.drive_status = impl_->cd_read_active ? 0x22u :
+                                          command == 0x09u ? 2u : 0u;
+            return 0;
         }
     }
     return impl_->devices.write(address, value);

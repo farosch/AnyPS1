@@ -11,8 +11,11 @@ void NativeMediaRuntime::set_controller_state(std::uint32_t buttons)
     controller_buttons = buttons;
 }
 
-std::uint32_t NativeMediaRuntime::read(std::uint32_t address) const
+std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 {
+    if (address >= 0x1F801800u && address <= 0x1F801803u) return cd_port.read(address & 3u);
+    if (address == 0x1F801070u) return interrupt_status;
+    if (address == 0x1F801074u) return interrupt_mask;
     if (address == 0x1F801810u) return gpu_command_count;
     if (address == 0x1F801814u) return 0x1C000000u;
     if (address == 0x1F8010A8u) return dma_chcr;
@@ -25,6 +28,14 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value)
 {
     if (address >= 0x1F801800u && address <= 0x1F801803u) {
         ++cd_write_count;
+        return cd_port.write(address & 3u, value, interrupt_status);
+    }
+    if (address == 0x1F801070u) {
+        interrupt_status &= value;
+        return 0;
+    }
+    if (address == 0x1F801074u) {
+        interrupt_mask = value & 0x7ffu;
         return 0;
     }
     if (address == 0x1F801810u || address == 0x1F801814u) {
