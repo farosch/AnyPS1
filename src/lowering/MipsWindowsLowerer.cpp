@@ -124,6 +124,10 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t native_call_ra[256];\n";
     source << "uint32_t native_call_sp[256];\n";
     source << "uint32_t native_call_depth;\n";
+    source << "uint32_t trace_source_pc;\n";
+    source << "uint32_t trace_target_register;\n";
+    source << "uint32_t trace_target_value;\n";
+    source << "uint32_t trace_stack_depth;\n";
     source << "static uint32_t payload_load_address_native=0x" << std::hex
            << plan.load_address << std::dec << "u;\n";
     source << "static uint32_t payload[] = {";
@@ -195,6 +199,13 @@ void MipsWindowsLowerer::lower(
     source << "case 8:\n";
     source << "if(special==16)regs[rd]=hi_value;else if(special==17)hi_value=regs[rs];else if(special==18)regs[rd]=lo_value;else lo_value=regs[rs];\n";
     source << "return;\n";
+    source << "case 9:\n";
+    source << "{uint32_t cop_rs=(word>>21)&31u;uint32_t cop_rd=(word>>11)&31u;uint32_t function=word&63u;\n";
+    source << "if(cop_rs==0u||cop_rs==2u)regs[rt]=cop0[cop_rd];\n";
+    source << "else if(cop_rs==4u||cop_rs==6u)cop0[cop_rd]=regs[rt];\n";
+    source << "else if(cop_rs==16u&&function==0x10u)cop0[12]&=~3u;\n";
+    source << "else{write_windows_trace(\"unsupported_cop0_word=\",word);ExitProcess(16u);}}\n";
+    source << "return;\n";
     source << "case 11:\n";
     source << "{uint32_t cop_rs=(word>>21)&31u;uint32_t cop_rd=(word>>11)&31u;uint32_t function=word&63u;\n";
     source << "if(cop_rs==0)regs[rt]=gte_data[cop_rd];\n";
@@ -236,10 +247,10 @@ void MipsWindowsLowerer::lower(
     source << "return;\n";
     source << "case 16:\n";
     source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u){uint32_t function=regs[9];if(function==0x00u){uint32_t path_address=regs[4]&0x1FFFFFFFu;char path_native[260];uint32_t path_index=0u;while(path_index<259u&&path_address+path_index<0x00200000u){char ch=(char)*((uint8_t*)ram+(path_address+path_index));path_native[path_index++]=ch;if(ch==0)break;}path_native[path_index<260u?path_index:259u]=0;void* handle_native=CreateFileA(path_native,regs[5]&0x1u?0x40000000u:0x80000000u,1u,0,regs[5]&0x1u?2u:3u,0x80u,0);if(handle_native==(void*)-1)regs[2]=0xffffffffu;else{uint32_t slot=1u;for(;slot<256u&&native_file_handles[slot]!=0;++slot);if(slot<256u){native_file_handles[slot]=handle_native;regs[2]=slot;}else{CloseHandle(handle_native);regs[2]=0xffffffffu;}}}else if(function==0x01u){uint32_t fd=regs[4];uint32_t distance=regs[5];uint32_t method=regs[6]&3u;if(fd>=256u||native_file_handles[fd]==0)regs[2]=0xffffffffu;else regs[2]=(uint32_t)SetFilePointer(native_file_handles[fd],(int32_t)distance,0,method);}else if(function==0x02u){uint32_t fd=regs[4];uint32_t address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(fd>=256u||native_file_handles[fd]==0||address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(ReadFile(native_file_handles[fd],(void*)((uint8_t*)ram+address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(function==0x03u){uint32_t fd=regs[4];uint32_t address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(fd>=256u||native_file_handles[fd]==0||address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(WriteFile(native_file_handles[fd],(const void*)((uint8_t*)ram+address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(function==0x04u){uint32_t fd=regs[4];if(fd>=256u||native_file_handles[fd]==0)regs[2]=0xffffffffu;else{CloseHandle(native_file_handles[fd]);native_file_handles[fd]=0;regs[2]=0u;}}pending_target=address+8u;delay_remaining=2u;return;}}\n";
-    source << "{uint32_t target=regs[rs];execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;}else{write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}else if(vector==0xA0u){write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);ExitProcess(17u);}else{pending_target=target;next_pc=target;delay_remaining=0u;}return;}\n";
+    source << "{uint32_t target=regs[rs];trace_source_pc=address;trace_target_register=rs;trace_target_value=target;trace_stack_depth=native_call_depth;execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(target==0u||(target>=0x00200000u&&target<0x80010000u)){write_windows_trace(\"jr_source_pc=\",address);write_windows_trace(\"jr_target_register=\",rs);write_windows_trace(\"jr_target_value=\",target);write_windows_trace(\"jr_stack_depth=\",native_call_depth);ExitProcess(17u);}if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;}else{write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}else if(vector==0xA0u){write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);ExitProcess(17u);}else{pending_target=target;next_pc=target;delay_remaining=0u;}return;}\n";
     source << "return;\n";
     source << "case 17:\n";
-    source << "{uint32_t target=regs[rs];execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[rd]=address+8u;regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}\n";
+    source << "{uint32_t target=regs[rs];trace_source_pc=address;trace_target_register=rs;trace_target_value=target;trace_stack_depth=native_call_depth;execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(target==0u||(target>=0x00200000u&&target<0x80010000u)){write_windows_trace(\"jalr_source_pc=\",address);write_windows_trace(\"jalr_target_register=\",rs);write_windows_trace(\"jalr_target_value=\",target);write_windows_trace(\"jalr_stack_depth=\",native_call_depth);ExitProcess(17u);}if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[rd]=address+8u;regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}\n";
     source << "if(native_call_depth<256u){native_call_ra[native_call_depth]=address+8u;native_call_sp[native_call_depth]=regs[29];++native_call_depth;}regs[rd]=address+8u;pending_target=regs[rs];next_pc=regs[rs];delay_remaining=0u;\n";
     source << "return;\n";
     source << "case 18:\n";

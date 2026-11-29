@@ -368,6 +368,8 @@ int main(int argc, char** argv)
             source_text.find("unsupported_mmio_store_address") == std::string::npos ||
             source_text.find("host_mmio_read") == std::string::npos ||
             source_text.find("host_mmio_write") == std::string::npos ||
+            source_text.find("jr_source_pc") == std::string::npos ||
+            source_text.find("jalr_source_pc") == std::string::npos ||
             source_text.find("undispatched_pc") == std::string::npos) {
             throw std::runtime_error(
                 "Windows PE native source lacks MMIO/frame-tick/host-loop state");

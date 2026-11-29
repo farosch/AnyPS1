@@ -50,7 +50,9 @@ bool is_shared_runtime_symbol(const std::string& line)
         "pending_load_valid:", "pending_load_register:",
         "pending_load_value:", "previous_load_valid:",
         "previous_load_register:", "previous_load_value:",
-        "host_frame_counter:",
+        "host_frame_counter:", "native_call_depth:",
+        "trace_source_pc:", "trace_target_register:",
+        "trace_target_value:", "trace_stack_depth:",
         "overflow_exit:", "divide_zero_exit:", "memory_fault_exit:",
         "mmio_exit:", "unsupported_jump_exit:",
         "unsupported_bios_exit:", "unsupported_instruction_exit:",
@@ -429,6 +431,11 @@ void MipsLinuxLowerer::lower(
     source << "previous_load_valid:\n.skip 1\nprevious_load_register:\n.skip 1\n";
     source << "previous_load_value:\n.skip 4\n";
     source << "host_frame_counter:\n.skip 4\n";
+    source << "native_call_depth:\n.skip 4\n";
+    source << "trace_source_pc:\n.skip 4\n";
+    source << "trace_target_register:\n.skip 4\n";
+    source << "trace_target_value:\n.skip 4\n";
+    source << "trace_stack_depth:\n.skip 4\n";
     source << ".section .rodata\n";
     source << "diag_banner:.asciz \"" << escape_assembly_string(banner) << "\"\n";
     source << "diag_target:.asciz \"" << escape_assembly_string(target) << "\"\n";
@@ -618,6 +625,12 @@ void MipsLinuxLowerer::lower(
                 if (special == 0x08) {
                     source << "movl " << rs * 4 << "(%r12), %eax\n";
                 } else {
+                    source << "movl $" << address << ", trace_source_pc(%rip)\n";
+                    source << "movl $" << rs << ", trace_target_register(%rip)\n";
+                    source << "movl " << rs * 4 << "(%r12), %eax\n";
+                    source << "movl %eax, trace_target_value(%rip)\n";
+                    source << "movl native_call_depth(%rip), %eax\n";
+                    source << "movl %eax, trace_stack_depth(%rip)\n";
                     source << "movl " << rs * 4 << "(%r12), %eax\n";
                     source << "movl $" << address + 8 << ", " << rd * 4 << "(%r12)\n";
                 }
@@ -1673,6 +1686,14 @@ void MipsLinuxLowerer::lower(
                         source << "cmpl $0x9F, %eax\n";
                         source << "je 1f\n";
                         source << "cmpl $0xA1, %eax\n";
+                        source << "je 1f\n";
+                        source << "cmpl $0x2A, %eax\n";
+                        source << "je 1f\n";
+                        source << "cmpl $0x5B, %eax\n";
+                        source << "je 1f\n";
+                        source << "cmpl $0x17, %eax\n";
+                        source << "je 1f\n";
+                        source << "cmpl $0x18, %eax\n";
                         source << "jne unsupported_bios_exit\n";
                     } else {
                         source << "cmpl $0x39, %eax\n";
@@ -1718,6 +1739,12 @@ void MipsLinuxLowerer::lower(
             if (rs == 31) {
                 source << "ret\n";
             } else {
+                source << "movl $" << address << ", trace_source_pc(%rip)\n";
+                source << "movl $" << rs << ", trace_target_register(%rip)\n";
+                source << "movl " << rs * 4 << "(%r12), %eax\n";
+                source << "movl %eax, trace_target_value(%rip)\n";
+                source << "movl native_call_depth(%rip), %eax\n";
+                source << "movl %eax, trace_stack_depth(%rip)\n";
                 source << "movl " << rs * 4 << "(%r12), %eax\n";
                 source << "pushq %rax\n";
                 if (address + 4u >= load_address &&
@@ -1753,6 +1780,14 @@ void MipsLinuxLowerer::lower(
                 source << "cmpl $0x9F, %ecx\n";
                 source << "je bios_dynamic_return\n";
                 source << "cmpl $0xA1, %ecx\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0x2A, %ecx\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0x5B, %ecx\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0x17, %ecx\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0x18, %ecx\n";
                 source << "jne unsupported_bios_exit\n";
                 source << "bios_c0_dynamic:\n";
                 source << "cmpl $0x39, 36(%r12)\n";
@@ -1799,6 +1834,14 @@ void MipsLinuxLowerer::lower(
             source << "cmpl $0x9F, %ecx\n";
             source << "je bios_jalr_return\n";
             source << "cmpl $0xA1, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0x2A, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0x5B, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0x17, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0x18, %ecx\n";
             source << "jne unsupported_bios_exit\n";
             source << "bios_c0_jalr:\n";
             source << "cmpl $0x39, 36(%r12)\n";
