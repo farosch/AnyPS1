@@ -311,6 +311,29 @@ int main()
                 throw std::runtime_error(
                     "native frame/DMA/VBlank live-loop state did not progress");
             }
+            std::array<std::uint32_t, 1024u * 512u> first_frame{};
+            first_frame[0] = 0xFF0000FFu;
+            if (!runtime.present_framebuffer(
+                    first_frame.data(),
+                    1024u,
+                    512u,
+                    host_error)) {
+                throw std::runtime_error(
+                    "native first frame presentation failed: " + host_error);
+            }
+            const std::uint64_t first_checksum =
+                runtime.presented_frame_checksum();
+            first_frame[0] = 0xFF00FF00u;
+            if (!runtime.present_framebuffer(
+                    first_frame.data(),
+                    1024u,
+                    512u,
+                    host_error) ||
+                runtime.changed_frame_count() == 0u ||
+                runtime.presented_frame_checksum() == first_checksum) {
+                throw std::runtime_error(
+                    "native changed-frame checksum did not progress");
+            }
             const std::filesystem::path disc =
                 std::filesystem::current_path() /
                 "fixtures" / "disc" / "sector.bin";
@@ -354,6 +377,11 @@ int main()
             if (devices.spu_write(0x1F801C00u, 0x4567u) != 0 ||
                 devices.spu_write_count_value() != 1u) {
                 throw std::runtime_error("native SPU write failed");
+            }
+            if (devices.write(0x1F801800u, 0x06u) != 0 ||
+                devices.write(0x1F801801u, 0x06u) != 0 ||
+                devices.cd_write_count_value() != 2u) {
+                throw std::runtime_error("native CD register write failed");
             }
             devices.spu_write(0x1F801DAAu, 0xC001u);
             devices.spu_write(0x1F801DB4u, 0x4000u);

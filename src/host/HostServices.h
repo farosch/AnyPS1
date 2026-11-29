@@ -315,12 +315,15 @@ public:
     int tick(std::uint32_t cycles);
     std::uint32_t frame_count() const;
     std::uint32_t presented_frame_count() const;
+    std::uint32_t changed_frame_count() const;
+    std::uint64_t presented_frame_checksum() const;
     std::uint32_t vblank_count() const;
     std::uint64_t queued_audio_samples() const;
     std::uint32_t gpu_command_count() const;
     std::uint32_t gpu_dma_count() const;
     std::uint32_t gpu_vram_write_count() const;
     std::uint32_t spu_write_count() const;
+    std::uint32_t cd_write_count() const;
     int vulkan_init(
         const std::string& title,
         std::uint32_t width,
@@ -359,12 +362,15 @@ int anyps1_host_loop_mmio_write(
 int anyps1_host_loop_tick(std::uint32_t cycles);
 std::uint32_t anyps1_host_loop_frame_count();
 std::uint32_t anyps1_host_loop_presented_frame_count();
+std::uint32_t anyps1_host_loop_changed_frame_count();
+std::uint64_t anyps1_host_loop_presented_frame_checksum();
 std::uint32_t anyps1_host_loop_vblank_count();
 std::uint64_t anyps1_host_loop_queued_audio_samples();
 std::uint32_t anyps1_host_loop_gpu_command_count();
 std::uint32_t anyps1_host_loop_gpu_dma_count();
 std::uint32_t anyps1_host_loop_gpu_vram_write_count();
 std::uint32_t anyps1_host_loop_spu_write_count();
+std::uint32_t anyps1_host_loop_cd_write_count();
 int anyps1_host_loop_memory_card_open(
     int slot,
     const char* path);

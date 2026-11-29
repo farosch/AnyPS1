@@ -19,6 +19,10 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address) const
 
 int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value)
 {
+    if (address >= 0x1F801800u && address <= 0x1F801803u) {
+        ++cd_write_count;
+        return 0;
+    }
     if (address == 0x1F801810u || address == 0x1F801814u) {
         ++gpu_command_count;
         return 0;
@@ -427,6 +431,11 @@ void NativeMediaRuntime::submit_cd_audio(
 std::uint32_t NativeMediaRuntime::spu_write_count_value() const
 {
     return spu_write_count;
+}
+
+std::uint32_t NativeMediaRuntime::cd_write_count_value() const
+{
+    return cd_write_count;
 }
 
 std::uint32_t NativeMediaRuntime::mix_spu(

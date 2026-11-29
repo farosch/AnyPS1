@@ -11,6 +11,8 @@ namespace anyps1 {
 struct RuntimeCounters {
     std::uint64_t frame_count = 0;
     std::uint64_t presented_frames = 0;
+    std::uint64_t changed_frames = 0;
+    std::uint64_t presented_frame_checksum = 0;
     std::uint64_t vblank_count = 0;
     std::uint64_t queued_audio_samples = 0;
 };

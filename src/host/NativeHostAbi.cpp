@@ -142,6 +142,20 @@ std::uint32_t anyps1_host_loop_presented_frame_count()
         : native_host_loop->presented_frame_count();
 }
 
+std::uint32_t anyps1_host_loop_changed_frame_count()
+{
+    return native_host_loop == nullptr
+        ? 0u
+        : native_host_loop->changed_frame_count();
+}
+
+std::uint64_t anyps1_host_loop_presented_frame_checksum()
+{
+    return native_host_loop == nullptr
+        ? 0u
+        : native_host_loop->presented_frame_checksum();
+}
+
 std::uint32_t anyps1_host_loop_vblank_count()
 {
     return native_host_loop == nullptr
@@ -182,6 +196,13 @@ std::uint32_t anyps1_host_loop_spu_write_count()
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->spu_write_count();
+}
+
+std::uint32_t anyps1_host_loop_cd_write_count()
+{
+    return native_host_loop == nullptr
+        ? 0u
+        : native_host_loop->cd_write_count();
 }
 
 int anyps1_host_loop_vulkan_init(

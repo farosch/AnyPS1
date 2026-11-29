@@ -601,6 +601,9 @@ struct NativeHostLoopRuntime::Impl {
     std::uint32_t headless_frames = 0;
     std::uint32_t frame_count = 0;
     std::uint32_t presented_frames = 0;
+    std::uint32_t changed_frames = 0;
+    std::uint64_t presented_frame_checksum = 2166136261u;
+    std::uint64_t previous_frame_checksum = 2166136261u;
     std::uint32_t vblank_count = 0;
     std::uint64_t queued_audio_samples = 0;
     std::chrono::steady_clock::time_point last_frame_time{};
@@ -610,6 +613,18 @@ struct NativeHostLoopRuntime::Impl {
 
     bool record_presented_frame(std::string& error)
     {
+        std::uint64_t checksum = 1469598103934665603u;
+        for (std::uint32_t pixel : gpu_vram) {
+            checksum ^= pixel;
+            checksum *= 1099511628211u;
+        }
+        presented_frame_checksum = checksum;
+        if (previous_frame_checksum == 0u) {
+            previous_frame_checksum = checksum;
+        } else if (checksum != previous_frame_checksum) {
+            ++changed_frames;
+            previous_frame_checksum = checksum;
+        }
         if (headless) {
             error.clear();
             return true;
@@ -815,10 +830,18 @@ bool NativeHostLoopRuntime::present_framebuffer(
             error = "SDL framebuffer pixels are null";
             return false;
         }
+        const std::size_t pixel_count =
+            std::min<std::size_t>(
+                impl_->gpu_vram.size(),
+                static_cast<std::size_t>(width) *
+                    static_cast<std::size_t>(height));
+        std::copy(
+            pixels,
+            pixels + pixel_count,
+            impl_->gpu_vram.data());
         ++impl_->presented_frames;
         ++impl_->frame_count;
-        error.clear();
-        return true;
+        return impl_->record_presented_frame(error);
     }
     if (!impl_->host.present_framebuffer(
             pixels, width, height, error)) {
@@ -978,6 +1001,14 @@ int NativeHostLoopRuntime::mmio_write(
     std::uint32_t address,
     std::uint32_t value)
 {
+    if (address == 0x1F801801u) {
+        const std::uint32_t command = value & 0xFFu;
+        if (command == 0x06u || command == 0x15u) {
+            impl_->cd_read_active = true;
+        } else if (command == 0x08u || command == 0x09u) {
+            impl_->cd_read_active = false;
+        }
+    }
     return impl_->devices.write(address, value);
 }
 
@@ -993,6 +1024,38 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     impl_->devices.set_controller_state(
         static_cast<std::uint32_t>(impl_->input_state.buttons));
     impl_->devices.tick(cycles);
+    if (impl_->cd_read_active) {
+        std::array<std::uint8_t, 2352u> sector{};
+        std::string disc_error;
+        if (impl_->disc.read_sector(
+                impl_->cd_lba,
+                sector.data(),
+                sector.size(),
+                disc_error)) {
+            std::int16_t left[735]{};
+            std::int16_t right[735]{};
+            const std::size_t frame_count =
+                sector.size() / 4u < 735u
+                    ? sector.size() / 4u
+                    : 735u;
+            for (std::size_t frame = 0u;
+                 frame < frame_count;
+                 ++frame) {
+                const std::size_t offset = frame * 4u;
+                left[frame] = static_cast<std::int16_t>(
+                    sector[offset] |
+                    (sector[offset + 1u] << 8));
+                right[frame] = static_cast<std::int16_t>(
+                    sector[offset + 2u] |
+                    (sector[offset + 3u] << 8));
+            }
+            impl_->devices.submit_cd_audio(
+                left,
+                right,
+                frame_count);
+            ++impl_->cd_lba;
+        }
+    }
     constexpr std::size_t audio_frames = 735u;
     std::array<std::int16_t, audio_frames> left_samples{};
     std::array<std::int16_t, audio_frames> right_samples{};
@@ -1084,6 +1147,16 @@ std::uint32_t NativeHostLoopRuntime::presented_frame_count() const
     return impl_->presented_frames;
 }
 
+std::uint32_t NativeHostLoopRuntime::changed_frame_count() const
+{
+    return impl_->changed_frames;
+}
+
+std::uint64_t NativeHostLoopRuntime::presented_frame_checksum() const
+{
+    return impl_->presented_frame_checksum;
+}
+
 std::uint32_t NativeHostLoopRuntime::vblank_count() const
 {
     return impl_->vblank_count;
@@ -1112,6 +1185,11 @@ std::uint32_t NativeHostLoopRuntime::gpu_vram_write_count() const
 std::uint32_t NativeHostLoopRuntime::spu_write_count() const
 {
     return impl_->devices.spu_write_count_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::cd_write_count() const
+{
+    return impl_->devices.cd_write_count_value();
 }
 
 int NativeHostLoopRuntime::vulkan_init(

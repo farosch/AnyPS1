@@ -63,6 +63,8 @@ std::string format_diagnostic_report(
              << "\"coveragePermille\":" << coverage << ","
              << "\"frames\":" << report.runtime.frame_count << ","
              << "\"presentedFrames\":" << report.runtime.presented_frames << ","
+             << "\"changedFrames\":" << report.runtime.changed_frames << ","
+             << "\"presentedFrameChecksum\":" << report.runtime.presented_frame_checksum << ","
              << "\"vblanks\":" << report.runtime.vblank_count << ","
              << "\"queuedAudioSamples\":" << report.runtime.queued_audio_samples << ","
              << "\"result\":\"" << result << "\"}";
@@ -103,6 +105,8 @@ std::string format_diagnostic_report(
              << "DMA/CD-ROM/SPU  enabled\n"
              << "Frames          " << report.runtime.frame_count << "\n"
              << "Presented       " << report.runtime.presented_frames << "\n"
+             << "Changed frames   " << report.runtime.changed_frames << "\n"
+             << "Frame checksum   " << std::hex << report.runtime.presented_frame_checksum << "\n"
              << "VBlanks         " << report.runtime.vblank_count << "\n"
              << "Audio samples   " << report.runtime.queued_audio_samples << "\n";
     }

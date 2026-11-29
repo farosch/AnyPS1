@@ -20,6 +20,7 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_dma_count = 0;
     std::uint32_t gpu_vram_write_count = 0;
     std::uint32_t spu_write_count = 0;
+    std::uint32_t cd_write_count = 0;
     std::uint64_t spu_sample_clock = 0;
     std::uint32_t spu_control = 0;
     std::uint32_t spu_status = 0;
@@ -83,6 +84,7 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_command_count_value() const;
     std::uint32_t gpu_dma_count_value() const;
     std::uint32_t spu_write_count_value() const;
+    std::uint32_t cd_write_count_value() const;
     void submit_cd_audio(
         const std::int16_t* left,
         const std::int16_t* right,
