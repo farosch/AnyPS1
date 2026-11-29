@@ -60,6 +60,9 @@
   destinations from embedded data reached by runtime control flow.
 - [x] Add semantic fixtures for COP2/GTE operations reached by real executable
   inventories.
+- [ ] Resolve Spyro `0x8005DB48`, Tekken `0x800D4218`, and Tony Hawk's
+  `0x00000000` dynamic-JR runtime leader gaps with generic static CFG
+  reconstruction.
 
 ## Linux executable conversion
 

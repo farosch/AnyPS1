@@ -1664,6 +1664,23 @@ void MipsLinuxLowerer::lower(
                         source << "syscall\n";
                         source << "movl %eax, 8(%r12)\n";
                     }
+                } else if (((jump_target & 0xFF000000u) == 0xB0000000u ||
+                            (jump_target & 0xFF000000u) == 0xC0000000u)) {
+                    source << "movl 36(%r12), %eax\n";
+                    if ((jump_target & 0xFF000000u) == 0xB0000000u) {
+                        source << "cmpl $0x70, %eax\n";
+                        source << "je 1f\n";
+                        source << "cmpl $0x9F, %eax\n";
+                        source << "je 1f\n";
+                        source << "cmpl $0xA1, %eax\n";
+                        source << "jne unsupported_bios_exit\n";
+                    } else {
+                        source << "cmpl $0x39, %eax\n";
+                        source << "jne unsupported_bios_exit\n";
+                    }
+                    source << "1:\n";
+                    source << "movl $0, 8(%r12)\n";
+                    emit_label_jump(address + 8);
                 } else if (emittable_leaders.find(jump_target) !=
                            emittable_leaders.end()) {
                     source << "call p" << std::hex << jump_target << std::dec << "\n";
@@ -1720,7 +1737,30 @@ void MipsLinuxLowerer::lower(
                     }
                 }
                 source << "popq %rax\n";
+                source << "cmpl $0xB0, %eax\n";
+                source << "je bios_b0_dynamic\n";
+                source << "cmpl $0xB0000000, %eax\n";
+                source << "je bios_b0_dynamic\n";
+                source << "cmpl $0xC0, %eax\n";
+                source << "je bios_c0_dynamic\n";
+                source << "cmpl $0xC0000000, %eax\n";
+                source << "je bios_c0_dynamic\n";
                 source << "jmp indirect_jump\n";
+                source << "bios_b0_dynamic:\n";
+                source << "movl 36(%r12), %ecx\n";
+                source << "cmpl $0x70, %ecx\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0x9F, %ecx\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0xA1, %ecx\n";
+                source << "jne unsupported_bios_exit\n";
+                source << "bios_c0_dynamic:\n";
+                source << "cmpl $0x39, 36(%r12)\n";
+                source << "jne unsupported_bios_exit\n";
+                source << "bios_dynamic_return:\n";
+                source << "movl $0, 8(%r12)\n";
+                source << "movl 124(%r12), %eax\n";
+                source << "jmp indirect_leader_dispatch\n";
             }
         } else if (jalr) {
             source << "movl " << rs * 4 << "(%r12), %eax\n";
@@ -1743,6 +1783,30 @@ void MipsLinuxLowerer::lower(
             }
             source << "popq %rax\n";
             source << "movl $" << address + 8 << ", " << rd * 4 << "(%r12)\n";
+            source << "cmpl $0xB0, %eax\n";
+            source << "je bios_b0_jalr\n";
+            source << "cmpl $0xB0000000, %eax\n";
+            source << "je bios_b0_jalr\n";
+            source << "cmpl $0xC0, %eax\n";
+            source << "je bios_c0_jalr\n";
+            source << "cmpl $0xC0000000, %eax\n";
+            source << "je bios_c0_jalr\n";
+            source << "jmp jalr_dispatch\n";
+            source << "bios_b0_jalr:\n";
+            source << "movl 36(%r12), %ecx\n";
+            source << "cmpl $0x70, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0x9F, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0xA1, %ecx\n";
+            source << "jne unsupported_bios_exit\n";
+            source << "bios_c0_jalr:\n";
+            source << "cmpl $0x39, 36(%r12)\n";
+            source << "jne unsupported_bios_exit\n";
+            source << "bios_jalr_return:\n";
+            source << "movl $0, 8(%r12)\n";
+            emit_label_jump(address + 8);
+            source << "jalr_dispatch:\n";
             const std::uint32_t resolved_target =
                 resolve_static_indirect_target(
                     data,

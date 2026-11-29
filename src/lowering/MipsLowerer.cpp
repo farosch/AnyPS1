@@ -67,7 +67,25 @@ MipsExecutablePlan build_mips_executable_plan(
     for (std::uint32_t target : discover_payload_pointer_targets(
              data, plan.load_address, plan.file_size)) {
         plan.leaders.insert(target);
+        if (target >= plan.load_address &&
+            target < plan.load_address + plan.file_size &&
+            (target & 3u) == 0u) {
+            plan.emittable_leaders.insert(target);
+        }
         work.push(target);
+    }
+    const std::uint32_t cop0_word_count = plan.file_size / 4u;
+    for (std::uint32_t index = 0u; index < cop0_word_count; ++index) {
+        const std::uint32_t address = plan.load_address + index * 4u;
+        const std::uint32_t instruction =
+            read_psx32(data, PSX_HEADER_SIZE + index * 4u);
+        const MipsInstructionIr ir =
+            build_mips_instruction_ir(address, instruction);
+        if (ir.kind == MipsInstructionKind::Cop0 && !ir.supported) {
+            plan.leaders.insert(address);
+            plan.emittable_leaders.insert(address);
+            work.push(address);
+        }
     }
 
     while (!work.empty()) {
@@ -104,6 +122,11 @@ MipsExecutablePlan build_mips_executable_plan(
         if (branch) {
             const std::uint32_t target = ir.target;
             plan.leaders.insert(target);
+            if (target >= plan.load_address &&
+                target < plan.load_address + plan.file_size &&
+                (target & 3u) == 0u) {
+                plan.emittable_leaders.insert(target);
+            }
             plan.leaders.insert(address + 8u);
             work.push(target);
             work.push(address + 8u);
@@ -123,6 +146,11 @@ MipsExecutablePlan build_mips_executable_plan(
                 work.push(address + 8u);
             } else {
                 plan.leaders.insert(target);
+                if (target >= plan.load_address &&
+                    target < plan.load_address + plan.file_size &&
+                    (target & 3u) == 0u) {
+                    plan.emittable_leaders.insert(target);
+                }
                 work.push(target);
                 if (target >= plan.load_address &&
                     target < plan.load_address + plan.file_size &&
@@ -160,6 +188,7 @@ MipsExecutablePlan build_mips_executable_plan(
                 resolved_target < plan.load_address + plan.file_size &&
                 (resolved_target & 3u) == 0u) {
                 plan.leaders.insert(resolved_target);
+                plan.emittable_leaders.insert(resolved_target);
                 work.push(resolved_target);
             } else {
                 if ((resolved_target & 0xFF000000u) == 0xA0000000u ||
@@ -190,6 +219,11 @@ MipsExecutablePlan build_mips_executable_plan(
                     } else {
                         for (std::uint32_t target : table_targets) {
                             plan.leaders.insert(target);
+                            if (target >= plan.load_address &&
+                                target < plan.load_address + plan.file_size &&
+                                (target & 3u) == 0u) {
+                                plan.emittable_leaders.insert(target);
+                            }
                             work.push(target);
                         }
                     }
@@ -245,7 +279,14 @@ MipsExecutablePlan build_mips_executable_plan(
             continue;
         }
         if (region == PayloadRegionKind::Instruction ||
-            ir.supported) {
+            ir.supported ||
+            ir.kind == MipsInstructionKind::Cop0 ||
+            ir.kind == MipsInstructionKind::Cop1 ||
+            ir.kind == MipsInstructionKind::Cop2 ||
+            ir.kind == MipsInstructionKind::Cop3 ||
+            ir.kind == MipsInstructionKind::CoprocessorLoad ||
+            ir.kind == MipsInstructionKind::CoprocessorStore ||
+            ir.kind == MipsInstructionKind::Unsupported) {
             plan.emittable_leaders.insert(address);
         }
         if (region == PayloadRegionKind::Unknown) {

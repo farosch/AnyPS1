@@ -234,6 +234,8 @@ int main(int argc, char** argv)
             std::string::npos ||
             std::string(fixture_path).find("native-break-continuation.ps-exe") !=
             std::string::npos ||
+            std::string(fixture_path).find("native-bios-next-blockers.ps-exe") !=
+            std::string::npos ||
             std::string(fixture_path).find("native-startup-loop.ps-exe") !=
             std::string::npos;
         const bool memory_boundary_fixture =
