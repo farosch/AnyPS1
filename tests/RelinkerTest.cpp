@@ -273,7 +273,7 @@ int main(int argc, char** argv)
         }
         if (std::string(fixture_path).find("native-break-continuation.ps-exe") !=
                 std::string::npos &&
-            (exit_status != 15 ||
+            (exit_status != 17 ||
              terminal_output.find("unsupported_instructions=0") == std::string::npos)) {
             throw std::runtime_error(
                 "BREAK continuation fixture did not report its continuation status");
@@ -364,6 +364,8 @@ int main(int argc, char** argv)
             source_text.find("unsupported_bios_vector") == std::string::npos ||
             source_text.find("unsupported_mmio_load_address") == std::string::npos ||
             source_text.find("unsupported_mmio_store_address") == std::string::npos ||
+            source_text.find("host_mmio_read") == std::string::npos ||
+            source_text.find("host_mmio_write") == std::string::npos ||
             source_text.find("undispatched_pc") == std::string::npos) {
             throw std::runtime_error(
                 "Windows PE native source lacks MMIO/frame-tick/host-loop state");
