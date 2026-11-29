@@ -63,6 +63,19 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_display_y = 0u;
     std::uint32_t gpu_display_width = 320u;
     std::uint32_t gpu_display_height = 240u;
+    std::uint32_t gpu_draw_x1 = 0u;
+    std::uint32_t gpu_draw_y1 = 0u;
+    std::uint32_t gpu_draw_x2 = 1023u;
+    std::uint32_t gpu_draw_y2 = 511u;
+    std::int32_t gpu_draw_offset_x = 0;
+    std::int32_t gpu_draw_offset_y = 0;
+    std::uint32_t gpu_copy_source_x = 0u;
+    std::uint32_t gpu_copy_source_y = 0u;
+    std::uint32_t gpu_copy_destination_x = 0u;
+    std::uint32_t gpu_copy_destination_y = 0u;
+    std::uint32_t gpu_copy_width = 0u;
+    std::uint32_t gpu_copy_height = 0u;
+    std::uint32_t gpu_copy_step = 0u;
     std::uint32_t presented_vblank_count = 0;
     std::vector<std::uint16_t> gpu_vram;
 

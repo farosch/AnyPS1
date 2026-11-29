@@ -455,6 +455,15 @@ int main()
                 throw std::runtime_error(
                     "native block DMA GP0 payload did not write VRAM");
             }
+            devices.gpu_vram[70u * 1024u + 70u] = 0x55AAu;
+            devices.gpu_write(0x1F801810u, 0x80000000u);
+            devices.gpu_write(0x1F801810u, 0x00460046u);
+            devices.gpu_write(0x1F801810u, 0x00480048u);
+            devices.gpu_write(0x1F801810u, 0x00010001u);
+            if (devices.gpu_vram_data()[72u * 1024u + 72u] != 0x55AAu) {
+                throw std::runtime_error(
+                    "native VRAM-to-VRAM copy did not progress");
+            }
             devices.gpu_write(0x1F801810u, 0xA0000000u);
             devices.gpu_write(0x1F801810u, 0x00000010u);
             devices.gpu_write(0x1F801810u, 0x00010001u);

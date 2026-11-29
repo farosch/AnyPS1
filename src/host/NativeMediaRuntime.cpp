@@ -196,6 +196,11 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
             gpu_polygon_step = 0u;
             return 0;
         }
+        if (command == 0x80u) {
+            gpu_copy_step = 1u;
+            gpu_gp0_mode = 7u;
+            return 0;
+        }
         if (command >= 0x20u && command <= 0x2Du) {
             gpu_gp0_mode = 3u;
             gpu_polygon_step = 0u;
@@ -203,7 +208,40 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
             return 0;
         }
         if (gpu_gp0_mode != 0u) {
-            if (gpu_gp0_mode == 1u) {
+            if (gpu_gp0_mode == 7u) {
+                if (gpu_copy_step == 1u) {
+                    gpu_copy_source_x = value & 0xFFFFu;
+                    gpu_copy_source_y = (value >> 16) & 0xFFFFu;
+                    gpu_copy_step = 2u;
+                } else if (gpu_copy_step == 2u) {
+                    gpu_copy_destination_x = value & 0xFFFFu;
+                    gpu_copy_destination_y = (value >> 16) & 0xFFFFu;
+                    gpu_copy_step = 3u;
+                } else if (gpu_copy_step == 3u) {
+                    gpu_copy_width = value & 0xFFFFu;
+                    gpu_copy_height = (value >> 16) & 0xFFFFu;
+                    for (std::uint32_t y = 0u;
+                         y < gpu_copy_height;
+                         ++y) {
+                        for (std::uint32_t x = 0u;
+                             x < gpu_copy_width;
+                             ++x) {
+                            const std::uint32_t source =
+                                ((gpu_copy_source_y + y) & 511u) *
+                                FRAMEBUFFER_WIDTH +
+                                ((gpu_copy_source_x + x) & 1023u);
+                            const std::uint32_t destination =
+                                ((gpu_copy_destination_y + y) & 511u) *
+                                FRAMEBUFFER_WIDTH +
+                                ((gpu_copy_destination_x + x) & 1023u);
+                            gpu_vram[destination] = gpu_vram[source];
+                            ++gpu_vram_write_count;
+                        }
+                    }
+                    gpu_copy_step = 0u;
+                    gpu_gp0_mode = 0u;
+                }
+            } else if (gpu_gp0_mode == 1u) {
                 gpu_gp0_x = value & 0xFFFFu;
                 gpu_gp0_y = (value >> 16) & 0xFFFFu;
                 gpu_gp0_mode = 2u;
@@ -350,6 +388,19 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
             gpu_gp0_mode = 4u;
         } else if (command == 0xE1u) {
             gpu_vram_x = value & 0xFFFFu;
+        } else if (command == 0xE2u) {
+            gpu_draw_x1 = value & 0x3FFu;
+            gpu_draw_y1 = (value >> 10) & 0x3FFu;
+        } else if (command == 0xE3u) {
+            gpu_draw_x2 = value & 0x3FFu;
+            gpu_draw_y2 = (value >> 10) & 0x3FFu;
+        } else if (command == 0xE4u) {
+            gpu_draw_offset_x =
+                static_cast<std::int32_t>(
+                    static_cast<std::int16_t>(value & 0x7FFu));
+            gpu_draw_offset_y =
+                static_cast<std::int32_t>(
+                    static_cast<std::int16_t>((value >> 11) & 0x7FFu));
         } else if (command == 0xE5u) {
             gpu_display_x = value & 0xFFFFu;
         } else if (command == 0xE6u) {
