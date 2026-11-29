@@ -112,6 +112,22 @@ int main()
             throw std::runtime_error(
                 "COP2 BC2F branch instruction was classified as unsupported");
         }
+        if (!anyps1::is_supported_mips_instruction(0x41000000u)) {
+            throw std::runtime_error(
+                "COP0 BC0F branch instruction was classified as unsupported");
+        }
+        if (!anyps1::is_supported_mips_instruction(0x41010000u)) {
+            throw std::runtime_error(
+                "COP0 BC0T branch instruction was classified as unsupported");
+        }
+        if (!anyps1::is_supported_mips_instruction(0x41000001u) ||
+            !anyps1::is_supported_mips_instruction(0x41000002u) ||
+            !anyps1::is_supported_mips_instruction(0x41000006u) ||
+            !anyps1::is_supported_mips_instruction(0x41000008u) ||
+            !anyps1::is_supported_mips_instruction(0x41000010u)) {
+            throw std::runtime_error(
+                "generic COP0 system operation was classified as unsupported");
+        }
         const std::uint32_t cop3_load_store_words[] = {
             0x4C000000u,
             0x4C400000u,

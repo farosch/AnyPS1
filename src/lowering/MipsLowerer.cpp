@@ -74,20 +74,6 @@ MipsExecutablePlan build_mips_executable_plan(
         }
         work.push(target);
     }
-    const std::uint32_t cop0_word_count = plan.file_size / 4u;
-    for (std::uint32_t index = 0u; index < cop0_word_count; ++index) {
-        const std::uint32_t address = plan.load_address + index * 4u;
-        const std::uint32_t instruction =
-            read_psx32(data, PSX_HEADER_SIZE + index * 4u);
-        const MipsInstructionIr ir =
-            build_mips_instruction_ir(address, instruction);
-        if (ir.kind == MipsInstructionKind::Cop0 && !ir.supported) {
-            plan.leaders.insert(address);
-            plan.emittable_leaders.insert(address);
-            work.push(address);
-        }
-    }
-
     while (!work.empty()) {
         const std::uint32_t address = work.front();
         work.pop();

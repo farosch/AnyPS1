@@ -116,6 +116,36 @@ int main()
         if (b0_unknown_2a.kind != anyps1::Ps1BiosCallKind::B0Unknown2A) {
             throw std::runtime_error("B0 0x2A BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan b0_unknown_20 =
+            anyps1::map_ps1_bios_call(0xB0u, 0x20u);
+        if (b0_unknown_20.kind !=
+            anyps1::Ps1BiosCallKind::B0Unknown20) {
+            throw std::runtime_error("B0 0x20 BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan b0_unknown_4a =
+            anyps1::map_ps1_bios_call(0xB0u, 0x4Au);
+        if (b0_unknown_4a.kind !=
+            anyps1::Ps1BiosCallKind::B0Unknown4A) {
+            throw std::runtime_error("B0 0x4A BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan a0_unknown_13 =
+            anyps1::map_ps1_bios_call(0xA0u, 0x13u);
+        if (a0_unknown_13.kind !=
+            anyps1::Ps1BiosCallKind::A0Unknown13) {
+            throw std::runtime_error("A0 0x13 BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan a0_unknown_3f =
+            anyps1::map_ps1_bios_call(0xA0u, 0x3Fu);
+        if (a0_unknown_3f.kind !=
+            anyps1::Ps1BiosCallKind::A0Unknown3F) {
+            throw std::runtime_error("A0 0x3F BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan a0_unknown_generic =
+            anyps1::map_ps1_bios_call(0xA0u, 0x49u);
+        if (a0_unknown_generic.kind !=
+            anyps1::Ps1BiosCallKind::A0Unknown) {
+            throw std::runtime_error("generic A0 unknown call mapping failed");
+        }
         const anyps1::Ps1BiosCallPlan b0_unknown_5b =
             anyps1::map_ps1_bios_call(0xB0u, 0x5Bu);
         if (b0_unknown_5b.kind != anyps1::Ps1BiosCallKind::B0Unknown5B) {
@@ -344,6 +374,10 @@ int main()
                 devices.gpu_command_count_value() != 1u) {
                 throw std::runtime_error("native GPU work counter failed");
             }
+            if ((devices.read(0x1F801814u) & 0x1C000000u) !=
+                0x1C000000u) {
+                throw std::runtime_error("native GPU ready status failed");
+            }
             devices.gpu_write(0x1F801810u, 0xA0000000u);
             devices.gpu_write(0x1F801810u, 0x00000010u);
             devices.gpu_write(0x1F801810u, 0x00010001u);
@@ -446,7 +480,7 @@ int main()
         }
         disc_runtime.close_disc();
 
-        if (anyps1::is_supported_bios_vector(0xA0000040u)) {
+        if (anyps1::is_supported_bios_vector(0xE0000040u)) {
             throw std::runtime_error("unsupported BIOS vector was accepted");
         }
         return 0;

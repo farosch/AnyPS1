@@ -90,6 +90,18 @@ Ps1BiosCallPlan map_ps1_bios_call(
     if (vector_id == 0xA0u && function == 0x9Fu) {
         return {Ps1BiosCallKind::A0SetMemSize, vector, function};
     }
+    if (vector_id == 0xA0u && function == 0x44u) {
+        return {Ps1BiosCallKind::A0Unknown44, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x13u) {
+        return {Ps1BiosCallKind::A0Unknown13, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x3Fu) {
+        return {Ps1BiosCallKind::A0Unknown3F, vector, function};
+    }
+    if (vector_id == 0xA0u) {
+        return {Ps1BiosCallKind::A0Unknown, vector, function};
+    }
     if (vector_id == 0xB0u) {
         switch (function) {
         case 0x00u: return {Ps1BiosCallKind::B0Alloc, vector, function};
@@ -130,6 +142,9 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x57u: return {Ps1BiosCallKind::B0GetB0Table, vector, function};
         case 0x70u: return {Ps1BiosCallKind::B0BuInit, vector, function};
         case 0x3Fu: return {Ps1BiosCallKind::B0Puts, vector, function};
+        case 0x44u: return {Ps1BiosCallKind::B0Unknown44, vector, function};
+        case 0x4Au: return {Ps1BiosCallKind::B0Unknown4A, vector, function};
+        case 0x20u: return {Ps1BiosCallKind::B0Unknown20, vector, function};
         case 0x2Au: return {Ps1BiosCallKind::B0Unknown2A, vector, function};
         case 0x5Bu: return {Ps1BiosCallKind::B0Unknown5B, vector, function};
         case 0x9Fu: return {Ps1BiosCallKind::B0Unknown9F, vector, function};

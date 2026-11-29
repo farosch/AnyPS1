@@ -178,9 +178,20 @@ bool is_supported_mips_instruction(std::uint32_t instruction)
         return rs == 0 || rs == 2 || rs == 4 || rs == 6;
     }
     if (opcode == 0x10) {
+        if (rs == 0x08u || rs == 0x0Cu) {
+            return rt <= 3u;
+        }
+        if (rs == 0x10u) {
+            switch (special) {
+            case 0x01u: case 0x02u: case 0x06u:
+            case 0x08u: case 0x10u:
+                return true;
+            default:
+                return false;
+            }
+        }
         return rs == 0x00 || rs == 0x02 || rs == 0x04 ||
-               rs == 0x06 || rs == 0x08 || rs == 0x0Cu ||
-               (rs == 0x10 && special == 0x10);
+               rs == 0x06;
     }
     if (opcode == 0x12) {
         if ((rs == 8u || rs == 12u) && rt <= 3u) {

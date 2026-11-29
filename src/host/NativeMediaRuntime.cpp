@@ -12,7 +12,8 @@ void NativeMediaRuntime::set_controller_state(std::uint32_t buttons)
 
 std::uint32_t NativeMediaRuntime::read(std::uint32_t address) const
 {
-    (void)address;
+    if (address == 0x1F801810u) return gpu_command_count;
+    if (address == 0x1F801814u) return 0x1C000000u;
     return 0u;
 }
 

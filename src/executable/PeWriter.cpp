@@ -56,6 +56,7 @@ bool run_windows_tool(
         !result.timed_out &&
         result.exit_code == 0;
 }
+
 #endif
 
 #ifndef _WIN32
@@ -82,6 +83,21 @@ bool run_posix_tool(
         result.exit_code == 0;
 }
 #endif
+
+void remove_temporary_file(const std::filesystem::path& path)
+{
+#ifdef _WIN32
+    for (int attempt = 0; attempt < 50; ++attempt) {
+        std::error_code remove_error;
+        std::filesystem::remove(path, remove_error);
+        if (!remove_error) return;
+        Sleep(10);
+    }
+#else
+    std::error_code remove_error;
+    std::filesystem::remove(path, remove_error);
+#endif
+}
 
 }
 
@@ -380,45 +396,22 @@ void write_pe_ir(
         keep_environment == nullptr ? "" : keep_environment;
 #endif
     if (keep_value.empty()) {
-        std::error_code remove_error;
         for (const std::filesystem::path& source_path : sources) {
-            std::filesystem::remove(source_path, remove_error);
-            if (remove_error) {
-                throw std::runtime_error(
-                    "cannot remove temporary PE source: " +
-                    source_path.string() + ": " +
-                    remove_error.message());
-            }
+            remove_temporary_file(source_path);
         }
         for (const std::filesystem::path& object_path : objects) {
-            std::filesystem::remove(object_path, remove_error);
-            if (remove_error) {
-                throw std::runtime_error(
-                    "cannot remove temporary PE object: " +
-                    object_path.string() + ": " +
-                    remove_error.message());
-            }
+            remove_temporary_file(object_path);
         }
-        std::filesystem::remove(
-            std::filesystem::path(options.output + ".kernel32.def"),
-            remove_error);
-        if (remove_error) {
-            throw std::runtime_error(
-                "cannot remove temporary kernel32 definition");
-        }
-        std::filesystem::remove(
-            std::filesystem::path(options.output + ".kernel32.lib"),
-            remove_error);
-        if (remove_error) {
-            throw std::runtime_error(
-                "cannot remove temporary kernel32 import library");
-        }
-        std::filesystem::remove(
-            std::filesystem::path(options.output + ".sdl3.def"),
-            remove_error);
-        std::filesystem::remove(
-            std::filesystem::path(options.output + ".sdl3.lib"),
-            remove_error);
+        remove_temporary_file(
+            std::filesystem::path(options.output + ".kernel32.def"));
+        remove_temporary_file(
+            std::filesystem::path(options.output + ".kernel32.lib"));
+        remove_temporary_file(
+            std::filesystem::path(options.output + ".sdl3.def"));
+        remove_temporary_file(
+            std::filesystem::path(options.output + ".sdl3.lib"));
+        remove_temporary_file(combined_source);
+        remove_temporary_file(combined_object);
     }
 }
 

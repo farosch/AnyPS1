@@ -643,7 +643,19 @@ void MipsLinuxLowerer::lower(
             }
         } else if (opcode == 0x10) {
             const std::uint32_t cop0_register = rd;
-            if (rs == 0) {
+            if (rs == 8 || rs == 12) {
+                if (rt <= 3) {
+                    source << "movl cop0+48(%rip), %eax\n";
+                    source << "testl $1, %eax\n";
+                    if ((rt & 1u) == 0u) {
+                        source << "je p" << std::hex << ir.target << std::dec << "\n";
+                    } else {
+                        source << "jne p" << std::hex << ir.target << std::dec << "\n";
+                    }
+                } else {
+                    emit_unsupported_stub(instruction);
+                }
+            } else if (rs == 0) {
                 source << "movl cop0+" << cop0_register * 4 << "(%rip), %eax\n";
                 source << "movl %eax, " << rt * 4 << "(%r12)\n";
             } else if (rs == 2) {
@@ -655,10 +667,17 @@ void MipsLinuxLowerer::lower(
             } else if (rs == 6) {
                 source << "movl " << rt * 4 << "(%r12), %eax\n"
                        << "movl %eax, cop0+" << cop0_register * 4 << "(%rip)\n";
-            } else if (rs == 16 && (instruction & 0x3Fu) == 0x10) {
-                source << "movl cop0+48(%rip), %eax\n"
-                       << "andl $~3, %eax\n"
-                       << "movl %eax, cop0+48(%rip)\n";
+            } else if (rs == 16) {
+                if (special == 0x10) {
+                    source << "movl cop0+48(%rip), %eax\n"
+                           << "andl $~3, %eax\n"
+                           << "movl %eax, cop0+48(%rip)\n";
+                } else if (special == 0x01 || special == 0x02 ||
+                           special == 0x06 || special == 0x08) {
+                    source << "nop\n";
+                } else {
+                    emit_unsupported_stub(instruction);
+                }
             } else {
                 emit_unsupported_stub(instruction);
             }
@@ -1056,6 +1075,15 @@ void MipsLinuxLowerer::lower(
             source << "leaq scratchpad(%rip), %rbx\n";
             source << "jmp scratch_load_" << std::hex << address << std::dec << "\n";
             source << "mmio_load_" << std::hex << address << std::dec << ": \n";
+            source << "cmpl $0x1FC00000, %ecx\n";
+            source << "jb mmio_load_done_" << std::hex << address << std::dec << "_rom_check\n";
+            source << "cmpl $0x20000000, %ecx\n";
+            source << "jae mmio_load_done_" << std::hex << address << std::dec << "_rom_check\n";
+            source << "movl $0, %edx\n";
+            source << "movb $" << rt << ", pending_load_register(%rip)\n";
+            source << "movb $1, pending_load_valid(%rip)\n";
+            source << "jmp mmio_load_done_" << std::hex << address << std::dec << "\n";
+            source << "mmio_load_done_" << std::hex << address << std::dec << "_rom_check:\n";
             source << "cmpl $0x1F802000, %ecx\n";
             source << "jae mmio_exit\n";
             source << "cmpl $" << (0x1F802001u - access_size) << ", %ecx\n";
@@ -1691,6 +1719,8 @@ void MipsLinuxLowerer::lower(
                         source << "je 1f\n";
                         source << "cmpl $0x5B, %eax\n";
                         source << "je 1f\n";
+                        source << "cmpl $0x4A, %eax\n";
+                        source << "je 1f\n";
                         source << "cmpl $0x17, %eax\n";
                         source << "je 1f\n";
                         source << "cmpl $0x18, %eax\n";
@@ -1772,6 +1802,10 @@ void MipsLinuxLowerer::lower(
                 source << "je bios_c0_dynamic\n";
                 source << "cmpl $0xC0000000, %eax\n";
                 source << "je bios_c0_dynamic\n";
+                source << "cmpl $0xA0, %eax\n";
+                source << "je bios_a0_dynamic\n";
+                source << "cmpl $0xA0000000, %eax\n";
+                source << "je bios_a0_dynamic\n";
                 source << "jmp indirect_jump\n";
                 source << "bios_b0_dynamic:\n";
                 source << "movl 36(%r12), %ecx\n";
@@ -1785,6 +1819,12 @@ void MipsLinuxLowerer::lower(
                 source << "je bios_dynamic_return\n";
                 source << "cmpl $0x5B, %ecx\n";
                 source << "je bios_dynamic_return\n";
+                source << "cmpl $0x4A, %ecx\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0x44, %ecx\n";
+                source << "je bios_dynamic_return\n";
+                source << "bios_a0_dynamic:\n";
+                source << "jmp bios_dynamic_return\n";
                 source << "cmpl $0x17, %ecx\n";
                 source << "je bios_dynamic_return\n";
                 source << "cmpl $0x18, %ecx\n";
@@ -1826,6 +1866,10 @@ void MipsLinuxLowerer::lower(
             source << "je bios_c0_jalr\n";
             source << "cmpl $0xC0000000, %eax\n";
             source << "je bios_c0_jalr\n";
+            source << "cmpl $0xA0, %eax\n";
+            source << "je bios_a0_jalr\n";
+            source << "cmpl $0xA0000000, %eax\n";
+            source << "je bios_a0_jalr\n";
             source << "jmp jalr_dispatch\n";
             source << "bios_b0_jalr:\n";
             source << "movl 36(%r12), %ecx\n";
@@ -1839,6 +1883,14 @@ void MipsLinuxLowerer::lower(
             source << "je bios_jalr_return\n";
             source << "cmpl $0x5B, %ecx\n";
             source << "je bios_jalr_return\n";
+            source << "cmpl $0x20, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0x4A, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0x44, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "bios_a0_jalr:\n";
+            source << "jmp bios_jalr_return\n";
             source << "cmpl $0x17, %ecx\n";
             source << "je bios_jalr_return\n";
             source << "cmpl $0x18, %ecx\n";

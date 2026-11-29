@@ -117,9 +117,23 @@ PayloadRegionKind classify_payload_region(
     }
     if (opcode == 0x10u) {
         const std::uint32_t rs = (word >> 21) & 31u;
-        return rs == 0u || rs == 2u || rs == 4u ||
-               rs == 6u || rs == 8u || rs == 12u ||
-               rs == 16u
+        const std::uint32_t rt = (word >> 16) & 31u;
+        if (rs == 8u || rs == 12u) {
+            return rt <= 3u
+                ? PayloadRegionKind::Instruction
+                : PayloadRegionKind::Unknown;
+        }
+        if (rs == 16u) {
+            const std::uint32_t function = word & 63u;
+            switch (function) {
+            case 0x01u: case 0x02u: case 0x06u:
+            case 0x08u: case 0x10u:
+                return PayloadRegionKind::Instruction;
+            default:
+                return PayloadRegionKind::Unknown;
+            }
+        }
+        return rs == 0u || rs == 2u || rs == 4u || rs == 6u
             ? PayloadRegionKind::Instruction
             : PayloadRegionKind::Unknown;
     }
