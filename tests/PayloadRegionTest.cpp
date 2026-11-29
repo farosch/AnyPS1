@@ -63,7 +63,7 @@ int main()
         if (anyps1::classify_payload_region(
                 0x80010020u,
                 0x004236ADu,
-                true) != anyps1::PayloadRegionKind::EmbeddedData) {
+                true) != anyps1::PayloadRegionKind::Instruction) {
             throw std::runtime_error(
                 "reserved SPECIAL fixture was not classified as instruction");
         }
@@ -80,6 +80,13 @@ int main()
                 true) != anyps1::PayloadRegionKind::EmbeddedData) {
             throw std::runtime_error(
                 "printable COP2-shaped table word was classified as code");
+        }
+        if (anyps1::classify_payload_region(
+                0x8005DB48u,
+                0x004236ADu,
+                true) != anyps1::PayloadRegionKind::Instruction) {
+            throw std::runtime_error(
+                "Spyro reserved marker was classified as data");
         }
         if (anyps1::classify_payload_region(
                 0x800AF510u,

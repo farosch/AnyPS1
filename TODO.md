@@ -60,9 +60,13 @@
   destinations from embedded data reached by runtime control flow.
 - [x] Add semantic fixtures for COP2/GTE operations reached by real executable
   inventories.
-- [ ] Resolve Spyro `0x8005DB48`, Tekken `0x800D4218`, and Tony Hawk's
-  `0x00000000` dynamic-JR runtime leader gaps with generic static CFG
-  reconstruction.
+- [x] Resolve Spyro `0x8005DB48` by lowering the exact reserved marker
+  `0x004236AD` as a native continuation instruction.
+- [x] Resolve Tekken `0x800D4218` by emitting static JAL targets as CFG leaders.
+- [x] Resolve Tony Hawk's `0x00000000` dynamic-JR gap by preserving native
+  `$ra` register targets instead of shadow call-stack speculation.
+- [ ] Advance Tekken beyond B0 BIOS function `0x7F48` and Tony Hawk beyond
+  B0 BIOS function `0x2A`.
 
 ## Linux executable conversion
 

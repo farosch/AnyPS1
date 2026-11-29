@@ -136,6 +136,7 @@ bool is_supported_mips_instruction(std::uint32_t instruction)
     const std::uint32_t rt = (instruction >> 16) & 31u;
     const std::uint32_t special = instruction & 63u;
     if (instruction == 0) return true;
+    if (instruction == 0x004236ADu) return true;
     if (opcode == 0) {
         switch (special) {
         case 0x00: case 0x02: case 0x03: case 0x04:

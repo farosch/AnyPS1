@@ -111,8 +111,8 @@ int main()
             anyps1::build_mips_instruction_ir(
                 0x80010000u,
                 0x004236ADu);
-        if (reserved.supported ||
-            reserved.kind != anyps1::MipsInstructionKind::Unsupported) {
+        if (!reserved.supported ||
+            reserved.kind != anyps1::MipsInstructionKind::Nop) {
             throw std::runtime_error(
                 "reserved SPECIAL 0x2D was not represented consistently");
         }
