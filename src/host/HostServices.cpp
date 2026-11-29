@@ -981,6 +981,12 @@ int NativeHostLoopRuntime::mmio_write(
     return impl_->devices.write(address, value);
 }
 
+int NativeHostLoopRuntime::dma_execute(
+    const std::uint32_t* ram)
+{
+    return impl_->devices.execute_dma_from_ram(ram);
+}
+
 int NativeHostLoopRuntime::tick(std::uint32_t cycles)
 {
     if (!impl_->initialized) return 18;

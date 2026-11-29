@@ -23,9 +23,9 @@
   live disc 1 advances DMA/GP1 state, but startup CHCR `0x401` is observed
   without a valid DMA MADR/BCR source and the VRAM checksum remains unchanged.
 - [ ] Implement complete Linux DMA execution and presentation parity:
-  Linux currently lowers DMA register writes but does not transfer RAM payloads
-  or linked-list entries into VRAM, and presentation must honor GP1 display
-  origin and dimensions.
+  Linux lowering now has the DMA execute ABI and GP1 viewport presentation
+  bridge. Linked-list/block DMA execution passes the host fixture; live Linux
+  cross-game verification remains outstanding.
 - [ ] Correct host and Windows GP0 odd-size transfers and triangle rasterization;
   audit fixtures cover both, but live FFVII verification remains blocked before
   any payload-bearing DMA chain.

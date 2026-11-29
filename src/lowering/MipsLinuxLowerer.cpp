@@ -1174,6 +1174,12 @@ void MipsLinuxLowerer::lower(
             source << "call anyps1_host_loop_mmio_write\n";
             source << "cmpl $0, %eax\n";
             source << "jne host_runtime_exit\n";
+            source << "cmpl $0xA8, %ecx\n";
+            source << "jne mmio_store_done_" << std::hex << address << std::dec << "\n";
+            source << "leaq ram(%rip), %rdi\n";
+            source << "call anyps1_host_loop_dma_execute\n";
+            source << "cmpl $0, %eax\n";
+            source << "jne host_runtime_exit\n";
             source << "jmp mmio_store_done_" << std::hex << address << std::dec << "\n";
             source << "leaq mmio_state(%rip), %rbx\n";
             source << "andl $0x1FFF, %ecx\n";

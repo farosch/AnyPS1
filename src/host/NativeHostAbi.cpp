@@ -114,6 +114,14 @@ int anyps1_host_loop_mmio_write(
         : native_host_loop->mmio_write(address, value);
 }
 
+int anyps1_host_loop_dma_execute(
+    const std::uint32_t* ram)
+{
+    return native_host_loop == nullptr
+        ? host_runtime_error()
+        : native_host_loop->dma_execute(ram);
+}
+
 int anyps1_host_loop_tick(std::uint32_t cycles)
 {
     if (native_host_loop == nullptr) return host_runtime_error();

@@ -56,6 +56,8 @@ struct NativeMediaRuntime {
     std::uint32_t dma_source = 0u;
     std::uint32_t dma_destination = 0u;
     std::uint32_t dma_count = 0u;
+    std::uint32_t dma_bcr = 0u;
+    std::uint32_t dma_chcr = 0u;
     std::uint32_t gpu_display_x = 0u;
     std::uint32_t gpu_display_y = 0u;
     std::uint32_t gpu_display_width = 320u;
@@ -74,6 +76,7 @@ struct NativeMediaRuntime {
     int spu_write(std::uint32_t address, std::uint32_t value);
     std::uint32_t spu_read(std::uint32_t address) const;
     int gpu_write(std::uint32_t address, std::uint32_t value);
+    int execute_dma_from_ram(const std::uint32_t* ram);
     int tick(std::uint32_t cycles);
     const std::uint16_t* gpu_vram_data() const;
     std::uint32_t gpu_vram_write_count_value() const;

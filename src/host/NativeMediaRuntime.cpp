@@ -32,10 +32,12 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value)
                    address == 0x1F8010B4u ||
                    address == 0x1F8010C4u) {
             dma_destination = value;
+            dma_bcr = value;
         } else if (address == 0x1F8010A8u ||
                    address == 0x1F8010B8u ||
                    address == 0x1F8010C8u) {
             dma_count = value & 0xFFFFFu;
+            dma_chcr = value;
         }
         return 0;
     }
@@ -106,6 +108,76 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
     if (address == 0x1F801DB4u) return spu_cd_volume_left;
     if (address == 0x1F801DB6u) return spu_cd_volume_right;
     return 0u;
+}
+
+int NativeMediaRuntime::execute_dma_from_ram(
+    const std::uint32_t* ram)
+{
+    if (ram == nullptr) return 17;
+    ++gpu_dma_count;
+
+    std::uint32_t source = dma_source & 0x001FFFFFu;
+    const std::uint32_t sync_mode = (dma_chcr >> 9) & 3u;
+
+    if (sync_mode == 2u) {
+        for (std::uint32_t chain = 0u; chain < 4096u; ++chain) {
+            if (source >= 2097152u) return 0;
+            const std::uint32_t header = ram[source >> 2u];
+            const std::uint32_t word_count = (header >> 24) & 0xFFu;
+            const std::uint32_t next =
+                (header & 0x00FFFFFFu) & 0x001FFFFFu;
+            for (std::uint32_t index = 1u;
+                 index <= word_count && index < 256u;
+                 ++index) {
+                const std::uint32_t payload_address =
+                    (source + index * 4u) & 0x001FFFFFu;
+                if (payload_address >= 2097152u) break;
+                gpu_write(
+                    0x1F801810u,
+                    ram[payload_address >> 2u]);
+            }
+            if (next == 0x001FFFFFu || next == 0u) break;
+            source = next;
+        }
+        return 0;
+    }
+
+    if (sync_mode == 0u) {
+        const std::uint32_t block_words = dma_bcr & 0xFFFFu;
+        const std::uint32_t block_count =
+            (dma_bcr >> 16) & 0xFFFFu;
+        const std::uint32_t word_count =
+            block_words * (block_count == 0u ? 1u : block_count);
+        for (std::uint32_t index = 0u; index < word_count; ++index) {
+            const std::uint32_t payload_address =
+                (source + index * 4u) & 0x001FFFFFu;
+            if (payload_address >= 2097152u) break;
+            const std::uint32_t value = ram[payload_address >> 2u];
+            gpu_vram[(gpu_vram_y * FRAMEBUFFER_WIDTH +
+                      gpu_vram_x) & (FRAMEBUFFER_WORDS - 1u)] =
+                static_cast<std::uint16_t>(value & 0xFFFFu);
+            ++gpu_vram_write_count;
+            ++gpu_vram_x;
+            if (gpu_vram_x >= FRAMEBUFFER_WIDTH) {
+                gpu_vram_x = 0u;
+                ++gpu_vram_y;
+                gpu_vram_y &= (FRAMEBUFFER_HEIGHT - 1u);
+            }
+            gpu_vram[(gpu_vram_y * FRAMEBUFFER_WIDTH +
+                      gpu_vram_x) & (FRAMEBUFFER_WORDS - 1u)] =
+                static_cast<std::uint16_t>((value >> 16) & 0xFFFFu);
+            ++gpu_vram_write_count;
+            ++gpu_vram_x;
+            if (gpu_vram_x >= FRAMEBUFFER_WIDTH) {
+                gpu_vram_x = 0u;
+                ++gpu_vram_y;
+                gpu_vram_y &= (FRAMEBUFFER_HEIGHT - 1u);
+            }
+        }
+        return 0;
+    }
+
+    return 0;
 }
 
 int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)

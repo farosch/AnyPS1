@@ -311,6 +311,7 @@ public:
     int gpu_write(std::uint32_t address, std::uint32_t value);
     std::uint32_t mmio_read(std::uint32_t address);
     int mmio_write(std::uint32_t address, std::uint32_t value);
+    int dma_execute(const std::uint32_t* ram);
     int tick(std::uint32_t cycles);
     std::uint32_t frame_count() const;
     std::uint32_t presented_frame_count() const;
