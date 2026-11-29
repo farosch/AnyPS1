@@ -77,6 +77,11 @@ UnsupportedInstruction classify_unsupported_instruction(
         }
     }
     if (opcode == 0x10) {
+        const std::uint32_t rs =
+            (instruction >> 21) & 31u;
+        if ((rs == 16u) && (instruction & 63u) == 0x10u) {
+            return {UnsupportedInstructionKind::Cop0, "cop0_rfe"};
+        }
         return {UnsupportedInstructionKind::Cop0, "cop0"};
     }
     if (opcode == 0x11) {
@@ -174,7 +179,8 @@ bool is_supported_mips_instruction(std::uint32_t instruction)
     }
     if (opcode == 0x10) {
         return rs == 0x00 || rs == 0x02 || rs == 0x04 ||
-               rs == 0x06 || (rs == 0x10 && special == 0x10);
+               rs == 0x06 || rs == 0x08 || rs == 0x0Cu ||
+               (rs == 0x10 && special == 0x10);
     }
     if (opcode == 0x12) {
         if ((rs == 8u || rs == 12u) && rt <= 3u) {
