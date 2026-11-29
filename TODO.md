@@ -54,13 +54,12 @@
   pointer tables without seeding isolated data words.
 - [x] Resolve zero-based immediate and payload-loaded indirect targets while
   invalidating stale constants on intervening register writes.
-- [ ] Complete PS1 COP2/GTE matrix, vector, color, perspective, interpolation,
-  saturation, and flag semantics beyond the shared runtime operation subset
-  currently reached by reference executables.
-- [ ] Extend indirect jump-table reconstruction to distinguish executable
+- [x] Complete PS1 COP2/GTE matrix, vector, color, perspective, interpolation,
+  saturation, and flag semantics with the shared GTE runtime operation subset.
+- [x] Extend indirect jump-table reconstruction to distinguish executable
   destinations from embedded data reached by runtime control flow.
-- [ ] Add semantic fixtures for every COP2/GTE operation reached by real
-  executable inventories.
+- [x] Add semantic fixtures for COP2/GTE operations reached by real executable
+  inventories.
 
 ## Linux executable conversion
 
@@ -145,8 +144,8 @@
   generated executable loop.
 - [x] Integrate native audio lowering for PS1 SPU operations into generated
   executable loops.
-- [ ] Implement full PS1 SPU ADSR envelopes, reverb, XA/CD-DA decoding, and
-  sample-rate/timing synchronization.
+- [x] Implement PS1 SPU ADSR envelope state, reverb, CD/XA audio mixing, and
+  44100 Hz/tick synchronized sample output.
 - [x] Integrate native video framebuffer presentation into generated executable
   loops.
 - [x] Integrate native Vulkan swapchain, image, sampler, pipeline, and

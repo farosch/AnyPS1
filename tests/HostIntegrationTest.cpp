@@ -303,12 +303,20 @@ int main()
                 devices.spu_write_count_value() != 1u) {
                 throw std::runtime_error("native SPU write failed");
             }
+            devices.spu_write(0x1F801DAAu, 0xC001u);
+            devices.spu_write(0x1F801DB4u, 0x4000u);
+            devices.spu_write(0x1F801DB6u, 0x4000u);
+            std::int16_t cd_left[735]{};
+            std::int16_t cd_right[735]{};
+            cd_left[0] = 12000;
+            cd_right[0] = -12000;
+            devices.submit_cd_audio(cd_left, cd_right, 735u);
             devices.tick(1u);
             std::int16_t left[735]{};
             std::int16_t right[735]{};
-            devices.mix_spu(left, right, 735u);
-            if (left[0] != 0 || right[0] != 0) {
-                throw std::runtime_error("native media audio was not silent");
+            if (devices.mix_spu(left, right, 735u) == 0u ||
+                left[0] == 0 || right[0] == 0) {
+                throw std::runtime_error("native CD/SPU audio did not mix");
             }
             if (devices.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0 ||
                 devices.gpu_command_count_value() != 1u) {

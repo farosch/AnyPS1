@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <vector>
 
 namespace anyps1 {
@@ -19,6 +20,25 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_dma_count = 0;
     std::uint32_t gpu_vram_write_count = 0;
     std::uint32_t spu_write_count = 0;
+    std::uint64_t spu_sample_clock = 0;
+    std::uint32_t spu_control = 0;
+    std::uint32_t spu_status = 0;
+    std::uint32_t spu_cd_volume_left = 0;
+    std::uint32_t spu_cd_volume_right = 0;
+    std::uint32_t spu_main_volume_left = 0;
+    std::uint32_t spu_main_volume_right = 0;
+    std::array<std::uint32_t, 24u> voice_volume_left{};
+    std::array<std::uint32_t, 24u> voice_volume_right{};
+    std::array<std::uint32_t, 24u> voice_pitch{};
+    std::array<std::uint32_t, 24u> voice_adsr_lo{};
+    std::array<std::uint32_t, 24u> voice_adsr_hi{};
+    std::array<std::uint32_t, 24u> voice_env{};
+    std::array<std::uint32_t, 24u> voice_phase{};
+    std::array<std::int16_t, 735u> cd_audio_left{};
+    std::array<std::int16_t, 735u> cd_audio_right{};
+    std::array<std::int32_t, 256u> reverb_buffer{};
+    std::size_t cd_audio_frames = 0u;
+    std::size_t reverb_index = 0u;
     std::uint32_t presented_vblank_count = 0;
     std::vector<std::uint16_t> gpu_vram;
 
@@ -39,6 +59,10 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_command_count_value() const;
     std::uint32_t gpu_dma_count_value() const;
     std::uint32_t spu_write_count_value() const;
+    void submit_cd_audio(
+        const std::int16_t* left,
+        const std::int16_t* right,
+        std::size_t frame_count);
     std::uint32_t mix_spu(
         std::int16_t* left,
         std::int16_t* right,

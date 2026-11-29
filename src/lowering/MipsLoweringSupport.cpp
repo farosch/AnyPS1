@@ -308,7 +308,8 @@ std::vector<std::uint32_t> discover_indirect_table_targets(
         return {};
     }
     std::set<std::uint32_t> targets;
-    for (std::uint32_t index = 0; index < 1024u; ++index) {
+    std::uint32_t valid_entries = 0u;
+    for (std::uint32_t index = 0; index < 256u; ++index) {
         const std::uint64_t address =
             static_cast<std::uint64_t>(table_base) + index * 4u;
         if (address + 4 >
@@ -336,8 +337,10 @@ std::vector<std::uint32_t> discover_indirect_table_targets(
         if (!is_supported_mips_instruction(target_instruction)) {
             continue;
         }
+        ++valid_entries;
         targets.insert(target);
     }
+    if (valid_entries < 2u) return {};
     return {targets.begin(), targets.end()};
 }
 

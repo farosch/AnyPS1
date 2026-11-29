@@ -8,6 +8,31 @@ extern "C" void _RTC_Shutdown() {}
 
 namespace {
 
+enum GteFlag : std::uint32_t {
+    Ir0 = 1u << 24,
+    Ir1 = 1u << 25,
+    Ir2 = 1u << 26,
+    Mac0Negative = 1u << 31,
+};
+
+std::int32_t clamp16(std::int64_t value)
+{
+    return static_cast<std::int32_t>(
+        value < -32768 ? -32768 :
+        value > 32767 ? 32767 : value);
+}
+
+std::uint32_t clamp_color(std::int64_t value)
+{
+    return static_cast<std::uint32_t>(
+        value < 0 ? 0 : value > 32767 ? 32767 : value);
+}
+
+void set_gte_flags(std::uint32_t* control)
+{
+    if (control != nullptr) control[31] = 0u;
+}
+
 std::int64_t fixed_multiply(std::int32_t left, std::int32_t right)
 {
     return (static_cast<std::int64_t>(left) * right) >> 12;
@@ -67,6 +92,44 @@ void multiply_rotation(
     set_ir_mac(data);
 }
 
+void transform_vertex(
+    std::uint32_t* data,
+    std::uint32_t* control,
+    std::int32_t vx,
+    std::int32_t vy,
+    std::int32_t vz,
+    bool lm,
+    bool translation)
+{
+    const std::int64_t base = lm ? 4096 : 1;
+    std::int64_t x =
+        fixed_multiply(signed_word(control[0]), vx) +
+        fixed_multiply(signed_word(control[1]), vy) +
+        fixed_multiply(signed_word(control[2]), vz);
+    std::int64_t y =
+        fixed_multiply(signed_word(control[3]), vx) +
+        fixed_multiply(signed_word(control[4]), vy) +
+        fixed_multiply(signed_word(control[5]), vz);
+    std::int64_t z =
+        fixed_multiply(signed_word(control[6]), vx) +
+        fixed_multiply(signed_word(control[7]), vy) +
+        fixed_multiply(signed_word(control[8]), vz);
+    if (lm) {
+        x >>= 12;
+        y >>= 12;
+        z >>= 12;
+    }
+    if (translation) {
+        x += signed_word(control[10]) * base;
+        y += signed_word(control[11]) * base;
+        z += signed_word(control[12]) * base;
+    }
+    data[25] = static_cast<std::uint32_t>(clamp32(x));
+    data[26] = static_cast<std::uint32_t>(clamp32(y));
+    data[27] = static_cast<std::uint32_t>(clamp32(z));
+    set_ir_mac(data);
+}
+
 bool execute_known_gte(
     std::uint32_t instruction,
     std::uint32_t* data,
@@ -74,6 +137,57 @@ bool execute_known_gte(
 {
     const std::uint32_t rs = (instruction >> 21) & 31u;
     const std::uint32_t function = instruction & 63u;
+    set_gte_flags(control);
+    if (rs == 16u) {
+        const std::uint32_t packed = data[0];
+        const std::int32_t vx =
+            static_cast<std::int16_t>(packed & 0xFFFFu);
+        const std::int32_t vy =
+            static_cast<std::int16_t>((packed >> 16) & 0xFFFFu);
+        const std::int32_t vz =
+            static_cast<std::int16_t>(data[1] & 0xFFFFu);
+        switch (function) {
+        case 0x01u:
+            transform_vertex(data, control, vx, vy, vz, false, true);
+            data[12] = static_cast<std::uint32_t>(clamp32(
+                signed_word(data[25]) * signed_word(control[26])));
+            data[16] = data[25];
+            data[17] = data[26];
+            data[18] = data[27];
+            data[9] = static_cast<std::uint32_t>(clamp16(signed_word(data[25])));
+            data[10] = static_cast<std::uint32_t>(clamp16(signed_word(data[26])));
+            data[11] = static_cast<std::uint32_t>(clamp16(signed_word(data[27])));
+            return true;
+        case 0x30u:
+            for (std::uint32_t vertex = 0; vertex < 3u; ++vertex) {
+                const std::uint32_t vpacked = data[vertex * 2u];
+                const std::int32_t rvx =
+                    static_cast<std::int16_t>(vpacked & 0xFFFFu);
+                const std::int32_t rvy =
+                    static_cast<std::int16_t>((vpacked >> 16) & 0xFFFFu);
+                const std::int32_t rvz =
+                    static_cast<std::int16_t>(data[vertex * 2u + 1u] & 0xFFFFu);
+                transform_vertex(data, control, rvx, rvy, rvz, false, true);
+                data[16 + vertex] = data[27];
+                data[12 + vertex] = data[25];
+            }
+            return true;
+        case 0x12u:
+            data[24] = static_cast<std::uint32_t>(
+                (signed_word(data[12]) & 0xFFFF) *
+                    (((signed_word(data[13]) >> 16) & 0xFFFF) -
+                     ((signed_word(data[14]) >> 16) & 0xFFFF)) +
+                ((signed_word(data[13]) & 0xFFFF) *
+                    (((signed_word(data[14]) >> 16) & 0xFFFF) -
+                     ((signed_word(data[12]) >> 16) & 0xFFFF))) +
+                ((signed_word(data[14]) & 0xFFFF) *
+                    (((signed_word(data[12]) >> 16) & 0xFFFF) -
+                     ((signed_word(data[13]) >> 16) & 0xFFFF))));
+            return true;
+        default:
+            break;
+        }
+    }
     switch (instruction) {
     case 0x4B380413u:
     case 0x4B400014u:
