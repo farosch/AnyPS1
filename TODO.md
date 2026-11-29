@@ -38,7 +38,9 @@
 - [ ] Implement real game graphics through relinking: lower PS1 VRAM/framebuffer
   writes and GP0/GP1 drawing commands into native framebuffer presentation,
   preserve no emulator-style MIPS or BIOS runtime, and verify gameplay frames
-  for the available reference games.
+  for the available reference games. GP0 rectangles/polygons/transfers, GP1
+  display state, DMA block/linked-list fixtures, and changed-frame checksums
+  pass; live FFVII still needs payload-bearing DMA startup.
 - [ ] Implement real game audio through relinking: lower PS1 SPU/XA/CD-DA state
   into native SDL3 audio output, preserve no emulator-style runtime loop, and
   verify audio generation for the available reference games.

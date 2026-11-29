@@ -1113,6 +1113,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     if (impl_->headless) {
         ++impl_->frame_count;
         ++impl_->presented_frames;
+        std::string presentation_error;
+        if (!impl_->record_presented_frame(presentation_error)) return 18;
     } else {
         std::string host_error;
         if (!impl_->host.poll_events(host_error)) return 18;

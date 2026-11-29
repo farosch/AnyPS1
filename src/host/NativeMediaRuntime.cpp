@@ -157,26 +157,7 @@ int NativeMediaRuntime::execute_dma_from_ram(
                 (source + index * 4u) & 0x001FFFFFu;
             if (payload_address >= 2097152u) break;
             const std::uint32_t value = ram[payload_address >> 2u];
-            gpu_vram[(gpu_vram_y * FRAMEBUFFER_WIDTH +
-                      gpu_vram_x) & (FRAMEBUFFER_WORDS - 1u)] =
-                static_cast<std::uint16_t>(value & 0xFFFFu);
-            ++gpu_vram_write_count;
-            ++gpu_vram_x;
-            if (gpu_vram_x >= FRAMEBUFFER_WIDTH) {
-                gpu_vram_x = 0u;
-                ++gpu_vram_y;
-                gpu_vram_y &= (FRAMEBUFFER_HEIGHT - 1u);
-            }
-            gpu_vram[(gpu_vram_y * FRAMEBUFFER_WIDTH +
-                      gpu_vram_x) & (FRAMEBUFFER_WORDS - 1u)] =
-                static_cast<std::uint16_t>((value >> 16) & 0xFFFFu);
-            ++gpu_vram_write_count;
-            ++gpu_vram_x;
-            if (gpu_vram_x >= FRAMEBUFFER_WIDTH) {
-                gpu_vram_x = 0u;
-                ++gpu_vram_y;
-                gpu_vram_y &= (FRAMEBUFFER_HEIGHT - 1u);
-            }
+            gpu_write(0x1F801810u, value);
         }
         return 0;
     }

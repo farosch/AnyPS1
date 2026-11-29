@@ -441,24 +441,19 @@ int main()
             devices.gpu_vram_x = 64u;
             devices.gpu_vram_y = 64u;
             std::array<std::uint32_t, 524288u> block_ram{};
-            block_ram[0x200u >> 2u] = 0x12345678u;
-            block_ram[0x204u >> 2u] = 0x9ABCDEF0u;
+            block_ram[0x200u >> 2u] = 0xA0000000u;
+            block_ram[0x204u >> 2u] = 0x00400040u;
+            block_ram[0x208u >> 2u] = 0x00010001u;
+            block_ram[0x20Cu >> 2u] = 0x1234ABCDu;
             devices.write(0x1F8010A0u, 0x00000200u);
-            devices.write(0x1F8010A4u, 0x00010002u);
+            devices.write(0x1F8010A4u, 0x00010004u);
             devices.write(0x1F8010A8u, 0x00000100u);
             if (devices.execute_dma_from_ram(block_ram.data()) != 0) {
                 throw std::runtime_error("native block DMA execution failed");
             }
-            if (devices.gpu_vram_data()[64u * 1024u + 64u] != 0x5678u ||
-                devices.gpu_vram_data()[64u * 1024u + 65u] != 0x1234u ||
-                devices.gpu_vram_data()[64u * 1024u + 66u] != 0xDEF0u ||
-                devices.gpu_vram_data()[64u * 1024u + 67u] != 0x9ABCu) {
+            if (devices.gpu_vram_data()[64u * 1024u + 64u] != 0xABCDu) {
                 throw std::runtime_error(
-                    "native block DMA did not write VRAM: " +
-                    std::to_string(devices.gpu_vram_data()[64u * 1024u + 64u]) + "," +
-                    std::to_string(devices.gpu_vram_data()[64u * 1024u + 65u]) + "," +
-                    std::to_string(devices.gpu_vram_data()[64u * 1024u + 66u]) + "," +
-                    std::to_string(devices.gpu_vram_data()[64u * 1024u + 67u]));
+                    "native block DMA GP0 payload did not write VRAM");
             }
             devices.gpu_write(0x1F801810u, 0xA0000000u);
             devices.gpu_write(0x1F801810u, 0x00000010u);
