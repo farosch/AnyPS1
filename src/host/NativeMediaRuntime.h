@@ -55,7 +55,6 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_vram_y = 0u;
     std::uint32_t gpu_vram_remaining = 0u;
     std::uint32_t dma_source = 0u;
-    std::uint32_t dma_destination = 0u;
     std::uint32_t dma_count = 0u;
     std::uint32_t dma_bcr = 0u;
     std::uint32_t dma_chcr = 0u;

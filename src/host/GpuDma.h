@@ -1,0 +1,53 @@
+#ifndef ANYPS1_GPU_DMA_H
+#define ANYPS1_GPU_DMA_H
+
+namespace anyps1 {
+
+// Also embedded in freestanding PE output; do not depend on host libraries.
+template<class WriteGp0>
+int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
+                     unsigned& control, unsigned& transferred, WriteGp0 write_gp0)
+{
+    const unsigned mode = (control >> 9) & 3u;
+    transferred = 0;
+    if (!(control & (1u << 24)) || (mode == 0 && !(control & (1u << 28)))) return 0;
+    if (!ram || !(control & 1u) || mode == 3u) return 17;
+
+    constexpr unsigned ram_mask = 0x1ffffcu;
+    if (mode == 2u) {
+        // A terminating chain cannot visit more headers than there are RAM words.
+        for (unsigned nodes = 0; nodes < 524288u; ++nodes) {
+            const unsigned header = ram[(address & ram_mask) >> 2];
+            if ((header >> 24) > 0x100000u - transferred) return 17;
+            for (unsigned i = 1; i <= (header >> 24); ++i) {
+                if (write_gp0(ram[((address + 4u * i) & ram_mask) >> 2]) != 0) return 17;
+                ++transferred;
+            }
+            if (header & 0x800000u) {
+                control &= ~0x11000000u;
+                return 0;
+            }
+            address = header & ram_mask;
+        }
+        return 17;
+    }
+
+    unsigned words = bcr & 0xffffu;
+    if (!words) words = 65536u;
+    unsigned blocks = mode == 1u ? bcr >> 16 : 1u;
+    if (!blocks) blocks = 65536u;
+    // Keep synchronous host work bounded; never report a truncated transfer as complete.
+    if (blocks > 0x100000u / words) return 17;
+    const unsigned step = control & 2u ? -4u : 4u;
+    for (unsigned block = 0; block < blocks; ++block) {
+        for (unsigned i = 0; i < words; ++i, address += step) {
+            if (write_gp0(ram[(address & ram_mask) >> 2]) != 0) return 17;
+            ++transferred;
+        }
+    }
+    control &= ~0x11000000u;
+    return 0;
+}
+
+}
+#endif

@@ -398,7 +398,7 @@ int main()
                 left[0] == 0 || right[0] == 0) {
                 throw std::runtime_error("native CD/SPU audio did not mix");
             }
-            if (devices.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0 ||
+            if (devices.gpu_write(0x1F801810u, 0u) != 0 ||
                 devices.gpu_command_count_value() != 1u) {
                 throw std::runtime_error("native GPU work counter failed");
             }
@@ -420,8 +420,8 @@ int main()
             devices.write(0x1F8010A4u, 0x00000401u);
             devices.write(0x1F8010A8u, 0x00000401u);
             if (devices.dma_source != 0x100000u ||
-                devices.dma_destination != 0x401u ||
-                devices.dma_count != 0x401u) {
+                devices.dma_bcr != 0x401u ||
+                devices.dma_chcr != 0x401u) {
                 throw std::runtime_error("native DMA2 setup state failed");
             }
             std::array<std::uint32_t, 524288u> dma_ram{};
@@ -432,7 +432,11 @@ int main()
             dma_ram[(0x10Cu >> 2u)] = 0x00010001u;
             dma_ram[(0x110u >> 2u)] = 0x1234ABCDu;
             devices.write(0x1F8010A0u, 0x00000100u);
-            devices.write(0x1F8010A8u, 0x00000400u);
+            if (devices.execute_dma_from_ram(dma_ram.data()) != 0 ||
+                devices.dma_count != 0u || devices.gpu_vram_write_count_value() != 0u) {
+                throw std::runtime_error("DMA started with CHCR start bit clear");
+            }
+            devices.write(0x1F8010A8u, 0x01000401u);
             if (devices.execute_dma_from_ram(dma_ram.data()) != 0 ||
                 devices.gpu_vram_write_count_value() < 1u ||
                 devices.gpu_vram_data()[32u * 1024u + 32u] != 0xABCDu) {
@@ -447,7 +451,7 @@ int main()
             block_ram[0x20Cu >> 2u] = 0x1234ABCDu;
             devices.write(0x1F8010A0u, 0x00000200u);
             devices.write(0x1F8010A4u, 0x00010004u);
-            devices.write(0x1F8010A8u, 0x00000100u);
+            devices.write(0x1F8010A8u, 0x11000001u);
             if (devices.execute_dma_from_ram(block_ram.data()) != 0) {
                 throw std::runtime_error("native block DMA execution failed");
             }

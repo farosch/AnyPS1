@@ -597,13 +597,13 @@ struct NativeHostLoopRuntime::Impl {
     bool cd_read_active = false;
     bool initialized = false;
     bool headless = false;
+    bool trace_viewport = false;
     bool headless_closed = false;
     std::uint32_t headless_frames = 0;
     std::uint32_t frame_count = 0;
     std::uint32_t presented_frames = 0;
     std::uint32_t changed_frames = 0;
     std::uint64_t presented_frame_checksum = 2166136261u;
-    std::uint64_t previous_frame_checksum = 2166136261u;
     std::uint32_t vblank_count = 0;
     std::uint64_t queued_audio_samples = 0;
     std::chrono::steady_clock::time_point last_frame_time{};
@@ -618,12 +618,11 @@ struct NativeHostLoopRuntime::Impl {
             checksum ^= pixel;
             checksum *= 1099511628211u;
         }
+        if (presented_frames > 1u && checksum != presented_frame_checksum) ++changed_frames;
         presented_frame_checksum = checksum;
-        if (previous_frame_checksum == 0u) {
-            previous_frame_checksum = checksum;
-        } else if (checksum != previous_frame_checksum) {
-            ++changed_frames;
-            previous_frame_checksum = checksum;
+        if (trace_viewport) {
+            std::fprintf(stderr, "runtime_viewport_checksum=0x%08x\n",
+                         static_cast<unsigned>(checksum));
         }
         if (headless) {
             error.clear();
@@ -671,6 +670,7 @@ bool NativeHostLoopRuntime::initialize(
         error.clear();
         return true;
     }
+    impl_->trace_viewport = !environment_value("ANYPS1_TRACE_VIEWPORT").empty();
     if (!environment_value("ANYPS1_TEST_HEADLESS").empty()) {
         impl_->headless = true;
         impl_->initialized = true;

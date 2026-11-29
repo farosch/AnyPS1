@@ -21,13 +21,21 @@
   output remained zero in the 20-second smoke.
 - [ ] Restore Castlevania startup past live PC `0x80015BF4` and B0 vector
   `0x15`; the game emitted frame/DMA counters but no GPU counter.
-- [ ] Close FFVII disc 1-3 graphics startup: COP0 inventory is complete and
-  live disc 1 advances DMA/GP1 state, but startup CHCR `0x401` is observed
-  without a valid DMA MADR/BCR source; last live PC `0x8003CF14`, with zero
-  GPU/VRAM writes and an unchanged VRAM checksum.
-- [x] Implement complete Linux DMA execution and presentation parity:
-  Linux lowering now has the DMA execute ABI and GP1 viewport presentation
-  bridge. Linked-list/block DMA execution passes the host fixture.
+- [ ] Trace FFVII disc 1 before its first started DMA2 transfer. A 20-second
+  Windows smoke with the corrected path reached PC `0x8003CF00`, with last
+  CHCR `0x401` (start clear), MADR/BCR zero, zero words transferred, and zero
+  VRAM writes. Repeated host presentations are not game-produced frames:
+  compare `runtime_changed_frames` and `runtime_viewport_checksum` rather
+  than `runtime_steps` or `runtime_frame` alone. The sampled routine loads
+  through pointers initially set to GPUSTAT and timer 1 (`0x1F801110`);
+  trace those reads and their caller before attributing the stall to DMA.
+  Discs 2-3 remain unverified.
+- [x] Verify direct GP0 and GPU DMA delivery through relinked Linux and
+  Windows executables. `relinked_gpu_viewport` checks a known two-color
+  scanout, including opcode-like upload data, a DMA2 source at zero, and a
+  multi-block request interleaved with other channels' register writes.
+  VRAM-to-RAM DMA and transfers over the synchronous 1M-word limit are
+  unsupported. Cross-game gameplay verification remains outstanding.
 - [x] Correct host and Windows GP0 odd-size transfers and triangle rasterization;
   audit fixtures cover both, but live FFVII verification remains blocked before
   any payload-bearing DMA chain.

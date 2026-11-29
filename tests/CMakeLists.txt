@@ -16,6 +16,12 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(generate_test_fixtures DEPENDS ${FIXTURE_MANIFEST})
+add_test(NAME relinked_gpu_viewport COMMAND "${CMAKE_COMMAND}"
+    "-DRELINKER=$<TARGET_FILE:anyps1>"
+    "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/direct-and-dma-frame.ps-exe"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
+set_tests_properties(relinked_gpu_viewport PROPERTIES ENVIRONMENT
+    "ANYPS1_TEST_HEADLESS=1;ANYPS1_TRACE_VIEWPORT=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 
 add_test(NAME layout COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tests/check_layout.py)
 add_test(NAME psx_exe_header COMMAND "${PYTHON_EXECUTABLE}" -m unittest discover -s ${CMAKE_SOURCE_DIR}/tests -p "test_*.py")

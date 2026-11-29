@@ -1167,48 +1167,13 @@ void MipsLinuxLowerer::lower(
             source << "jae mmio_exit\n";
             source << "cmpl $" << (0x1F802001u - access_size) << ", %ecx\n";
             source << "jae mmio_exit\n";
-            source << "subl $0x1F800000, %ecx\n";
             source << "movl %ecx, %edi\n";
-            source << "addl $0x1F800000, %edi\n";
             source << "movl " << rt * 4 << "(%r12), %esi\n";
+            source << "leaq ram(%rip), %rdx\n";
             source << "call anyps1_host_loop_mmio_write\n";
             source << "cmpl $0, %eax\n";
             source << "jne host_runtime_exit\n";
-            source << "cmpl $0xA8, %ecx\n";
-            source << "jne mmio_store_done_" << std::hex << address << std::dec << "\n";
-            source << "leaq ram(%rip), %rdi\n";
-            source << "call anyps1_host_loop_dma_execute\n";
-            source << "cmpl $0, %eax\n";
-            source << "jne host_runtime_exit\n";
             source << "jmp mmio_store_done_" << std::hex << address << std::dec << "\n";
-            source << "leaq mmio_state(%rip), %rbx\n";
-            source << "andl $0x1FFF, %ecx\n";
-            source << "movl " << rt * 4 << "(%r12), %edx\n";
-            if (opcode == 0x2B) {
-                source << "cmpl $0x810, %ecx\n";
-                source << "jb mmio_native_spu_" << std::hex << address << std::dec << "\n";
-                source << "cmpl $0x815, %ecx\n";
-                source << "jae mmio_native_spu_" << std::hex << address << std::dec << "\n";
-                source << "movl %ecx, %edi\n";
-                source << "addl $0x1F800000, %edi\n";
-                source << "movl %edx, %esi\n";
-                source << "call anyps1_host_loop_gpu_write\n";
-                source << "jmp mmio_native_done_" << std::hex << address << std::dec << "\n";
-                source << "mmio_native_spu_" << std::hex << address << std::dec << ": \n";
-                source << "cmpl $0xC00, %ecx\n";
-                source << "jb mmio_native_done_" << std::hex << address << std::dec << "\n";
-                source << "cmpl $0xD80, %ecx\n";
-                source << "jae mmio_native_done_" << std::hex << address << std::dec << "\n";
-                source << "movl %ecx, %edi\n";
-                source << "addl $0x1F800000, %edi\n";
-                source << "movl %edx, %esi\n";
-                source << "call anyps1_host_loop_spu_write\n";
-                source << "mmio_native_done_" << std::hex << address << std::dec << ": \n";
-            }
-            if (opcode == 0x28) source << "movb %dl, (%rbx,%rcx)\n";
-            else if (opcode == 0x29) source << "movw %dx, (%rbx,%rcx)\n";
-            else source << "movl %edx, (%rbx,%rcx)\n";
-            source << "mmio_store_done_" << std::hex << address << std::dec << ": \n";
             source << "ram_store_" << std::hex << address << std::dec << ": \n";
             source << "cmpl $0x800000, %ecx\n";
             source << "jae memory_fault_exit\n";
@@ -1221,6 +1186,7 @@ void MipsLinuxLowerer::lower(
             if (opcode == 0x28) source << "movb %dl, (%rbx,%rcx)\n";
             else if (opcode == 0x29) source << "movw %dx, (%rbx,%rcx)\n";
             else source << "movl %edx, (%rbx,%rcx)\n";
+            source << "mmio_store_done_" << std::hex << address << std::dec << ": \n";
         } else if (opcode == 0x32 || opcode == 0x3A) {
             source << "movl " << rs * 4 << "(%r12), %eax\n";
             source << "addl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\n";

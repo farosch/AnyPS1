@@ -358,7 +358,8 @@ int anyps1_host_loop_gpu_write(
 std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address);
 int anyps1_host_loop_mmio_write(
     std::uint32_t address,
-    std::uint32_t value);
+    std::uint32_t value,
+    const std::uint32_t* ram);
 int anyps1_host_loop_tick(std::uint32_t cycles);
 std::uint32_t anyps1_host_loop_frame_count();
 std::uint32_t anyps1_host_loop_presented_frame_count();

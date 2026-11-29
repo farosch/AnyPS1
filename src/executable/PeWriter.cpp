@@ -250,6 +250,7 @@ void write_pe_ir(
         def_output << "LIBRARY kernel32.dll\n";
         def_output << "EXPORTS\n";
         def_output << "GetStdHandle\n";
+        def_output << "CreateFileA\nCloseHandle\nReadFile\nSetFilePointer\n";
         def_output << "WriteFile\n";
         def_output << "ExitProcess\n";
         def_output.close();
@@ -286,6 +287,7 @@ void write_pe_ir(
         def_output << "SDL_CreateTexture\nSDL_UpdateTexture\n";
         def_output << "SDL_RenderClear\nSDL_RenderTexture\n";
         def_output << "SDL_RenderPresent\nSDL_PollEvent\n";
+        def_output << "SDL_Delay\nSDL_GetTicks\nSDL_SetWindowTitle\n";
         def_output << "SDL_Quit\nSDL_DestroyTexture\n";
         def_output << "SDL_DestroyRenderer\nSDL_DestroyWindow\n";
         def_output << "SDL_OpenAudioDeviceStream\n";
@@ -410,8 +412,10 @@ void write_pe_ir(
             std::filesystem::path(options.output + ".sdl3.def"));
         remove_temporary_file(
             std::filesystem::path(options.output + ".sdl3.lib"));
+#ifdef _WIN32
         remove_temporary_file(combined_source);
         remove_temporary_file(combined_object);
+#endif
     }
 }
 

@@ -107,11 +107,13 @@ std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address)
 
 int anyps1_host_loop_mmio_write(
     std::uint32_t address,
-    std::uint32_t value)
+    std::uint32_t value,
+    const std::uint32_t* ram)
 {
-    return native_host_loop == nullptr
-        ? host_runtime_error()
-        : native_host_loop->mmio_write(address, value);
+    if (!native_host_loop) return host_runtime_error();
+    const int status = native_host_loop->mmio_write(address, value);
+    if (status || address != 0x1F8010A8u) return status;
+    return native_host_loop->dma_execute(ram);
 }
 
 int anyps1_host_loop_dma_execute(

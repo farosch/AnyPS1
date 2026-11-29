@@ -1,4 +1,5 @@
 #include "MipsWindowsLowerer.h"
+#include "GpuDmaSource.h"
 #include "MipsLowerer.h"
 #include "executable/PeWriter.h"
 #include "format/PsExe.h"
@@ -119,6 +120,7 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t hi_value;\n";
     source << "uint32_t lo_value;\n";
     source << "uint32_t native_frame_counter;\n";
+    source << "uint32_t native_changed_frames, native_previous_checksum;\n";
     source << "uint32_t gpu_frame_native[524288];\n";
     source << "uint16_t gpu_vram_native[524288];\n";
     source << "uint32_t gpu_draw_x1_native;\n";
@@ -144,7 +146,6 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t gpu_vram_pending_y_native;\n";
     source << "uint32_t gpu_vram_pending_remaining_native;\n";
     source << "uint32_t dma_source_native;\n";
-    source << "uint32_t dma_destination_native;\n";
     source << "uint32_t dma_count_native;\n";
     source << "uint32_t dma_bcr_native;\n";
     source << "uint32_t dma_chcr_native;\n";
@@ -190,13 +191,63 @@ void MipsWindowsLowerer::lower(
     source << "static void gpu_copy_ram_to_vram(uint32_t source,uint32_t destination,uint32_t count){uint32_t x=destination&1023u;uint32_t y=(destination>>10)&511u;for(uint32_t i=0;i<count&&i<0x100000u;i+=1u){uint32_t src=source+i*4u;if(src>=0x00200000u)break;uint32_t value=ram[src>>2u];uint32_t dx=(x+(i*2u))&1023u;uint32_t dy=y+((i*2u)/1024u);if(dy<512u){gpu_vram_native[dy*1024u+dx]=(uint16_t)(value&0xffffu);if(dx+1u<1024u)gpu_vram_native[dy*1024u+dx+1u]=(uint16_t)((value>>16)&0xffffu);}}gpu_counter_native+=1u;gpu_vram_write_count_native+=count*2u;}\n";
     source << "static void gpu_vram_to_vram(uint32_t source,uint32_t destination,uint32_t size){uint32_t sx=source&1023u,sy=(source>>10)&511u,dx=destination&1023u,dy=(destination>>10)&511u,w=size&1023u,h=(size>>10)&511u;if(w==0u)w=1u;if(h==0u)h=1u;for(uint32_t y=0;y<h&&y<512u;++y)for(uint32_t x=0;x<w&&x<1024u;++x){uint32_t from=((sy+y)&511u)*1024u+((sx+x)&1023u);uint32_t to=((dy+y)&511u)*1024u+((dx+x)&1023u);gpu_vram_native[to]=gpu_vram_native[from];++gpu_vram_write_count_native;}}\n";
     source << "static int host_mmio_write(uint32_t address,uint32_t value);\n";
-    source << "static uint32_t gpu_dma_linked_list(uint32_t source){uint32_t processed=0u;for(uint32_t chain=0u;chain<4096u&&processed<0x100000u;++chain){uint32_t address=(source&0x00ffffffu);if(address>=0x00200000u)break;uint32_t header=ram[address>>2u];uint32_t word_count=(header>>24)&0xffu;source=header&0x00ffffffu;if(word_count==0u)continue;for(uint32_t index=1u;index<=word_count&&index<256u;++index){uint32_t payload_address=(address+(index<<2u))&0x1fffffu;if(payload_address>=0x00200000u)break;host_mmio_write(0x1F801810u,ram[payload_address>>2u]);++processed;}if(source==0x00ffffffu)break;}gpu_counter_native+=1u;return processed;}\n";
+    source << gpu_dma_source << "\n";
     source << "static int host_mmio_write(uint32_t address,uint32_t value){\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(address==0x1F801814u){uint32_t command=(value>>24)&255u;uint32_t parameter=value&0x00ffffffu;if(command==0x05u){gpu_display_x_native=parameter&0x3ffu;gpu_display_y_native=(parameter>>10)&0x1ffu;}else if(command==0x06u){uint32_t x1=parameter&0xfffu;uint32_t x2=(parameter>>12)&0xfffu;gpu_display_width_native=x2>=x1?x2-x1+1u:320u;}else if(command==0x07u){uint32_t y1=parameter&0x3ffu;uint32_t y2=(parameter>>10)&0x3ffu;gpu_display_height_native=y2>=y1?y2-y1+1u:240u;}else if(command==0x08u){gpu_display_width_native=(parameter&1u)?640u:320u;gpu_display_height_native=(parameter&0x18u)?480u:240u;}return 0;}\n";
-    source << "if(address==0x1F801810u){uint32_t command=(value>>24)&255u;uint32_t color=value&0xffffu;if(command==0xa0u){gpu_counter_native+=1u;gpu_gp0_mode_native=4u;gpu_polygon_step_native=0u;return 0;}if(command==0x80u){gpu_counter_native+=1u;gpu_gp0_mode_native=8u;gpu_polygon_step_native=0u;return 0;}if(command>=0x20u&&command<=0x2du){gpu_counter_native+=1u;gpu_gp0_mode_native=3u;gpu_polygon_step_native=0u;gpu_gp0_color_native=color;return 0;}if(gpu_gp0_mode_native!=0u){if(gpu_gp0_mode_native==1u){gpu_gp0_x_native=value&0xffffu;gpu_gp0_y_native=(value>>16)&0xffffu;gpu_gp0_mode_native=2u;}else if(gpu_gp0_mode_native==2u){gpu_gp0_width_native=value&0xffffu;gpu_gp0_height_native=(value>>16)&0xffffu;gpu_fill_rect(gpu_gp0_x_native,gpu_gp0_y_native,gpu_gp0_width_native,gpu_gp0_height_native,(uint16_t)gpu_gp0_color_native);gpu_gp0_mode_native=0u;gpu_vram_write_count_native+=gpu_gp0_width_native*gpu_gp0_height_native;}else if(gpu_gp0_mode_native==3u){if(gpu_polygon_step_native==0u){gpu_polygon_x0_native=value&0xffffu;gpu_polygon_y0_native=(value>>16)&0xffffu;gpu_polygon_step_native=1u;}else if(gpu_polygon_step_native==1u){gpu_polygon_x1_native=value&0xffffu;gpu_polygon_y1_native=(value>>16)&0xffffu;gpu_polygon_step_native=2u;}else{uint32_t x2=value&0xffffu,y2=(value>>16)&0xffffu;gpu_draw_triangle(gpu_polygon_x0_native,gpu_polygon_y0_native,gpu_polygon_x1_native,gpu_polygon_y1_native,x2,y2,(uint16_t)gpu_gp0_color_native);gpu_gp0_mode_native=0u;gpu_polygon_step_native=0u;}}else if(gpu_gp0_mode_native==4u){gpu_vram_pending_x_native=value&0xffffu;gpu_vram_pending_y_native=(value>>16)&0xffffu;gpu_gp0_mode_native=5u;}else if(gpu_gp0_mode_native==5u){gpu_vram_pending_remaining_native=(value&0xffffu)*(value>>16&0xffffu);gpu_gp0_mode_native=6u;}else if(gpu_gp0_mode_native==6u){gpu_copy_cpu_vram((gpu_vram_pending_y_native<<16u)|gpu_vram_pending_x_native,value);}else if(gpu_gp0_mode_native==8u){if(gpu_polygon_step_native==0u){gpu_vram_pending_x_native=value&0xffffu;gpu_vram_pending_y_native=(value>>16)&0xffffu;gpu_polygon_step_native=1u;}else if(gpu_polygon_step_native==1u){gpu_polygon_x0_native=value&0xffffu;gpu_polygon_y0_native=(value>>16)&0xffffu;gpu_polygon_step_native=2u;}else{uint32_t size=value;gpu_vram_to_vram((gpu_vram_pending_y_native<<16u)|gpu_vram_pending_x_native,(gpu_polygon_y0_native<<16u)|gpu_polygon_x0_native,size);gpu_gp0_mode_native=0u;gpu_polygon_step_native=0u;}}return 0;}if(command>=0x60u&&command<=0x7fu){gpu_counter_native+=1u;gpu_gp0_mode_native=1u;gpu_gp0_color_native=color;}else if(command==0xe1u){gpu_draw_x1_native=value&1023u;}else if(command==0xe2u){gpu_draw_y1_native=value&511u;}else if(command==0xe3u){gpu_draw_x2_native=value&1023u;}else if(command==0xe4u){gpu_draw_y2_native=value&511u;}else if(command==0xe5u){gpu_display_x_native=value&1023u;}else if(command==0xe6u){gpu_display_y_native=(value>>10)&511u;}return 0;}\n";
+    source << R"(if(address==0x1F801810u){
+        uint32_t command=value>>24;
+        switch(gpu_gp0_mode_native){
+        case 1:
+            gpu_gp0_x_native=value&0xffffu; gpu_gp0_y_native=value>>16; gpu_gp0_mode_native=2; return 0;
+        case 2:
+            gpu_gp0_width_native=value&0xffffu; gpu_gp0_height_native=value>>16;
+            gpu_fill_rect(gpu_gp0_x_native,gpu_gp0_y_native,gpu_gp0_width_native,gpu_gp0_height_native,(uint16_t)gpu_gp0_color_native);
+            gpu_vram_write_count_native+=gpu_gp0_width_native*gpu_gp0_height_native; gpu_gp0_mode_native=0; return 0;
+        case 3:
+            if(gpu_polygon_step_native==0){gpu_polygon_x0_native=value&0xffffu;gpu_polygon_y0_native=value>>16;++gpu_polygon_step_native;}
+            else if(gpu_polygon_step_native==1){gpu_polygon_x1_native=value&0xffffu;gpu_polygon_y1_native=value>>16;++gpu_polygon_step_native;}
+            else {gpu_draw_triangle(gpu_polygon_x0_native,gpu_polygon_y0_native,gpu_polygon_x1_native,gpu_polygon_y1_native,value&0xffffu,value>>16,(uint16_t)gpu_gp0_color_native);gpu_gp0_mode_native=0;}
+            return 0;
+        case 4:
+            gpu_vram_pending_x_native=value&0xffffu; gpu_vram_pending_y_native=value>>16; gpu_gp0_mode_native=5; return 0;
+        case 5:
+            gpu_vram_pending_remaining_native=(value&0xffffu)*(value>>16); gpu_gp0_mode_native=6; return 0;
+        case 6:
+            gpu_copy_cpu_vram((gpu_vram_pending_y_native<<16)|gpu_vram_pending_x_native,value); return 0;
+        case 8:
+            if(gpu_polygon_step_native==0){gpu_vram_pending_x_native=value&0xffffu;gpu_vram_pending_y_native=value>>16;++gpu_polygon_step_native;}
+            else if(gpu_polygon_step_native==1){gpu_polygon_x0_native=value&0xffffu;gpu_polygon_y0_native=value>>16;++gpu_polygon_step_native;}
+            else {gpu_vram_to_vram((gpu_vram_pending_y_native<<16)|gpu_vram_pending_x_native,(gpu_polygon_y0_native<<16)|gpu_polygon_x0_native,value);gpu_gp0_mode_native=0;}
+            return 0;
+        }
+        if(command==0xa0u){++gpu_counter_native;gpu_gp0_mode_native=4;}
+        else if(command==0x80u){++gpu_counter_native;gpu_gp0_mode_native=8;gpu_polygon_step_native=0;}
+        else if(command>=0x20u&&command<=0x2du){++gpu_counter_native;gpu_gp0_mode_native=3;gpu_polygon_step_native=0;gpu_gp0_color_native=value&0xffffu;}
+        else if(command>=0x60u&&command<=0x7fu){++gpu_counter_native;gpu_gp0_mode_native=1;gpu_gp0_color_native=value&0xffffu;}
+        else if(command==0xe1u)gpu_draw_x1_native=value&1023u;
+        else if(command==0xe2u)gpu_draw_y1_native=value&511u;
+        else if(command==0xe3u)gpu_draw_x2_native=value&1023u;
+        else if(command==0xe4u)gpu_draw_y2_native=value&511u;
+        else if(command==0xe5u)gpu_display_x_native=value&1023u;
+        else if(command==0xe6u)gpu_display_y_native=(value>>10)&511u;
+        return 0;
+    }
+)";
     source << "if(address>=0x1F801800u&&address<=0x1F801803u){cd_counter_native+=1u;mmio_state[offset>>2u]=value;return 0;}\n";
-    source << "if(address>=0x1F801080u&&address<0x1F801100u){dma_counter_native+=1u;mmio_state[offset>>2u]=value;if(address==0x1F8010F4u){}else if(address==0x1F8010F0u){}else if(address==0x1F8010A0u||address==0x1F8010ACu||address==0x1F8010B0u||address==0x1F8010C0u)dma_source_native=value&0x1fffffu;else if(address==0x1F8010A4u||address==0x1F8010B4u||address==0x1F8010C4u)dma_bcr_native=value;else if(address==0x1F8010A8u||address==0x1F8010B8u||address==0x1F8010C8u){dma_chcr_native=value;uint32_t sync_mode=(value>>9)&3u;if(address==0x1F8010A8u){if(dma_source_native!=0u&&sync_mode==2u)gpu_dma_linked_list(dma_source_native);else if(dma_source_native!=0u&&sync_mode==0u){dma_count_native=(dma_bcr_native&0xffffu)*((dma_bcr_native>>16)&0xffffu);for(uint32_t i=0;i<dma_count_native&&i<0x100000u;i+=1u){uint32_t src=dma_source_native+i*4u;if(src>=0x00200000u)break;host_mmio_write(0x1F801810u,ram[src>>2u]);}}else if(dma_source_native!=0u&&dma_bcr_native!=0u){dma_count_native=dma_bcr_native&0xffffu;for(uint32_t i=0;i<dma_count_native&&i<0x100000u;i+=1u){uint32_t src=dma_source_native+i*4u;if(src>=0x00200000u)break;host_mmio_write(0x1F801810u,ram[src>>2u]);}}}}return 0;}\n";
+    source << R"(if(address>=0x1F801080u&&address<0x1F801100u){
+        ++dma_counter_native;
+        mmio_state[offset>>2]=value;
+        if(address==0x1F8010A0u)dma_source_native=value&0x1fffffu;
+        if(address==0x1F8010A4u)dma_bcr_native=value;
+        if(address==0x1F8010A8u){
+            dma_chcr_native=value;
+            return anyps1::transfer_gpu_dma(ram,dma_source_native,dma_bcr_native,mmio_state[offset>>2],dma_count_native,
+                [](unsigned word){return host_mmio_write(0x1F801810u,word);});
+        }
+        return 0;
+    }
+)";
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u){spu_counter_native+=1u;mmio_state[offset>>2u]=value;return 0;}\n";
     source << "if(offset<4096u){mmio_state[offset>>2u]=value;return 0;}return 17;}\n";
     source << "static int host_bios_supported(uint32_t vector,uint32_t function){\n";
@@ -401,16 +452,18 @@ void MipsWindowsLowerer::lower(
     source << "gpu_display_width_native=320u;\n";
     source << "gpu_display_height_native=240u;\n";
     source << "for(uint64_t steps=0;steps<1000000000u;++steps){\n";
-    source << "++native_frame_counter;\n";
     source << "#ifdef _WIN32\n";
-    source << "if((native_frame_counter&1023u)==0u){\n";
+    source << "if(((steps+1u)&1023u)==0u){\n";
     source << "runtime_vram_nonzero_native=0u;runtime_vram_checksum_native=2166136261u;for(uint32_t vram_index=0u;vram_index<524288u;++vram_index){uint16_t texel=gpu_vram_native[vram_index];if(texel!=0u){++runtime_vram_nonzero_native;runtime_vram_checksum_native^=(uint32_t)texel;runtime_vram_checksum_native*=16777619u;}}\n";
-    source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_frame=\",native_frame_counter);write_windows_trace(\"runtime_dma=\",dma_counter_native);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_destination=\",dma_destination_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";
+    source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_steps=\",(uint32_t)(steps+1));write_windows_trace(\"runtime_dma=\",dma_counter_native);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_bcr=\",dma_bcr_native);write_windows_trace(\"runtime_dma_chcr=\",dma_chcr_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";
     source << "mmio_state[(0x1100u-0x1000u)>>2u]+=1024u;\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
     source << "if(anyps1_host_loop_poll()!=0)ExitProcess(0u);\n";
     source << "if(anyps1_host_loop_tick(1024u)!=0)ExitProcess(18u);\n";
     source << "if(anyps1_host_loop_present(gpu_frame_native,1024u,512u)!=0)ExitProcess(18u);\n";
+    source << "write_windows_trace(\"runtime_frame=\",++native_frame_counter);\n";
+    source << "uint32_t checksum=(uint32_t)1469598103934665603ull;for(uint32_t pixel:gpu_frame_native)checksum=(checksum^pixel)*(uint32_t)1099511628211ull;write_windows_trace(\"runtime_viewport_checksum=\",checksum);\n";
+    source << "if(native_frame_counter>1u&&checksum!=native_previous_checksum)++native_changed_frames;native_previous_checksum=checksum;write_windows_trace(\"runtime_changed_frames=\",native_changed_frames);\n";
     source << "}\n";
     source << "#endif\n";
     source << "if(delay_remaining==1u){pc=pending_target;delay_remaining=0u;}\n";

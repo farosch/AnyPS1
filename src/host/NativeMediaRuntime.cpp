@@ -1,4 +1,5 @@
 #include "host/NativeMediaRuntime.h"
+#include "host/GpuDma.h"
 
 #include <algorithm>
 #include <cstring>
@@ -14,6 +15,9 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address) const
 {
     if (address == 0x1F801810u) return gpu_command_count;
     if (address == 0x1F801814u) return 0x1C000000u;
+    if (address == 0x1F8010A8u) return dma_chcr;
+    if (address == 0x1F8010A0u) return dma_source;
+    if (address == 0x1F8010A4u) return dma_bcr;
     return 0u;
 }
 
@@ -24,23 +28,15 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value)
         return 0;
     }
     if (address == 0x1F801810u || address == 0x1F801814u) {
-        ++gpu_command_count;
-        return 0;
+        return gpu_write(address, value);
     }
     if (address >= 0x1F801080u && address < 0x1F801100u) {
         ++gpu_dma_count;
-        if (address == 0x1F8010A0u || address == 0x1F8010ACu ||
-            address == 0x1F8010B0u || address == 0x1F8010C0u) {
+        if (address == 0x1F8010A0u) {
             dma_source = value & 0x1FFFFFu;
-        } else if (address == 0x1F8010A4u ||
-                   address == 0x1F8010B4u ||
-                   address == 0x1F8010C4u) {
-            dma_destination = value;
+        } else if (address == 0x1F8010A4u) {
             dma_bcr = value;
-        } else if (address == 0x1F8010A8u ||
-                   address == 0x1F8010B8u ||
-                   address == 0x1F8010C8u) {
-            dma_count = value & 0xFFFFFu;
+        } else if (address == 0x1F8010A8u) {
             dma_chcr = value;
         }
         return 0;
@@ -117,52 +113,8 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
 int NativeMediaRuntime::execute_dma_from_ram(
     const std::uint32_t* ram)
 {
-    if (ram == nullptr) return 17;
-    ++gpu_dma_count;
-
-    std::uint32_t source = dma_source & 0x001FFFFFu;
-    const std::uint32_t sync_mode = (dma_chcr >> 9) & 3u;
-
-    if (sync_mode == 2u) {
-        for (std::uint32_t chain = 0u; chain < 4096u; ++chain) {
-            if (source >= 2097152u) return 0;
-            const std::uint32_t header = ram[source >> 2u];
-            const std::uint32_t word_count = (header >> 24) & 0xFFu;
-            const std::uint32_t next =
-                (header & 0x00FFFFFFu) & 0x001FFFFFu;
-            for (std::uint32_t index = 1u;
-                 index <= word_count && index < 256u;
-                 ++index) {
-                const std::uint32_t payload_address =
-                    (source + index * 4u) & 0x001FFFFFu;
-                if (payload_address >= 2097152u) break;
-                gpu_write(
-                    0x1F801810u,
-                    ram[payload_address >> 2u]);
-            }
-            if (next == 0x001FFFFFu || next == 0u) break;
-            source = next;
-        }
-        return 0;
-    }
-
-    if (sync_mode == 0u) {
-        const std::uint32_t block_words = dma_bcr & 0xFFFFu;
-        const std::uint32_t block_count =
-            (dma_bcr >> 16) & 0xFFFFu;
-        const std::uint32_t word_count =
-            block_words * (block_count == 0u ? 1u : block_count);
-        for (std::uint32_t index = 0u; index < word_count; ++index) {
-            const std::uint32_t payload_address =
-                (source + index * 4u) & 0x001FFFFFu;
-            if (payload_address >= 2097152u) break;
-            const std::uint32_t value = ram[payload_address >> 2u];
-            gpu_write(0x1F801810u, value);
-        }
-        return 0;
-    }
-
-    return 0;
+    return transfer_gpu_dma(ram, dma_source, dma_bcr, dma_chcr,
+        dma_count, [this](unsigned word) { return gpu_write(0x1F801810u, word); });
 }
 
 int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
@@ -189,22 +141,6 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
                 gpu_display_width = (parameter & 1u) ? 640u : 320u;
                 gpu_display_height = (parameter & 0x18u) ? 480u : 240u;
             }
-            return 0;
-        }
-        if (command == 0xA0u) {
-            gpu_gp0_mode = 4u;
-            gpu_polygon_step = 0u;
-            return 0;
-        }
-        if (command == 0x80u) {
-            gpu_copy_step = 1u;
-            gpu_gp0_mode = 7u;
-            return 0;
-        }
-        if (command >= 0x20u && command <= 0x2Du) {
-            gpu_gp0_mode = 3u;
-            gpu_polygon_step = 0u;
-            gpu_gp0_color = value & 0xFFFFu;
             return 0;
         }
         if (gpu_gp0_mode != 0u) {
@@ -386,6 +322,9 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
             gpu_gp0_color = value & 0xFFFFu;
         } else if (command == 0xA0u) {
             gpu_gp0_mode = 4u;
+        } else if (command == 0x80u) {
+            gpu_copy_step = 1u;
+            gpu_gp0_mode = 7u;
         } else if (command == 0xE1u) {
             gpu_vram_x = value & 0xFFFFu;
         } else if (command == 0xE2u) {
