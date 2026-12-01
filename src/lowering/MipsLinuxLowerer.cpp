@@ -1835,33 +1835,22 @@ void MipsLinuxLowerer::lower(
                             (jump_target & 0xFF000000u) == 0xC0000000u)) {
                     source << "movl 36(%r12), %eax\n";
                     if ((jump_target & 0xFF000000u) == 0xB0000000u) {
-                        source << "cmpl $0x70, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x13, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x38, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x4B, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x9F, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0xA1, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x2A, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x5B, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x4A, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x17, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x18, %eax\n";
-                        source << "je 1f\n";
-                        source << "cmpl $0x19, %eax\n";
-                        source << "je 1f\n";
+                        for (std::uint32_t function = 0u;
+                             function <= 0xFFu; ++function) {
+                            if (!is_supported_ps1_bios_call(0xB0u, function))
+                                continue;
+                            source << "cmpl $0x" << std::hex << function
+                                   << std::dec << ", %eax\nje 1f\n";
+                        }
                         source << "jne unsupported_bios_exit\n";
                     } else {
-                        source << "cmpl $0x39, %eax\n";
+                        for (std::uint32_t function = 0u;
+                             function <= 0xFFu; ++function) {
+                            if (!is_supported_ps1_bios_call(0xC0u, function))
+                                continue;
+                            source << "cmpl $0x" << std::hex << function
+                                   << std::dec << ", %eax\nje 1f\n";
+                        }
                         source << "jne unsupported_bios_exit\n";
                     }
                     source << "1:\n";
@@ -1946,49 +1935,41 @@ void MipsLinuxLowerer::lower(
                     emitted_dynamic_bios_labels = true;
                 source << "bios_b0_dynamic:\n";
                 source << "movl 36(%r12), %ecx\n";
-                source << "cmpl $0x70, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x9F, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0xA1, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x2A, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x5B, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x4A, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x44, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x4B, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x38, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x13, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x15, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x17, %ecx\n";
-                source << "je bios_irq_return\n";
-                source << "cmpl $0x18, %ecx\n";
-                source << "je bios_irq_reset\n";
-                source << "cmpl $0x19, %ecx\n";
-                source << "je bios_irq_hook\n";
+                for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+                    if (!is_supported_ps1_bios_call(0xB0u, function)) continue;
+                    source << "cmpl $0x" << std::hex << function << std::dec
+                           << ", %ecx\n";
+                    if (function == 0x17u) {
+                        source << "je bios_irq_return\n";
+                    } else if (function == 0x18u) {
+                        source << "je bios_irq_reset\n";
+                    } else if (function == 0x19u) {
+                        source << "je bios_irq_hook\n";
+                    } else {
+                        source << "je bios_dynamic_return\n";
+                    }
+                }
                 source << "jmp unsupported_bios_exit\n";
                 source << "bios_a0_dynamic:\n";
-                source << "cmpl $0x00, %ecx\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x13, 36(%r12)\n";
-                source << "je bios_save_regs\n";
+                source << "movl 36(%r12), %ecx\n";
+                for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+                    if (!is_supported_ps1_bios_call(0xA0u, function)) continue;
+                    source << "cmpl $0x" << std::hex << function
+                           << std::dec << ", %ecx\n";
+                    if (function == 0x13u) {
+                        source << "je bios_save_regs\n";
+                    } else {
+                        source << "je bios_dynamic_return\n";
+                    }
+                }
                 source << "jmp bios_dynamic_return\n";
                 source << "bios_c0_dynamic:\n";
-                source << "movl 36(%r12), %eax\n";
-                source << "cmpl $0x39, %eax\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x0A, %eax\n";
-                source << "je bios_dynamic_return\n";
-                source << "cmpl $0x13, %eax\n";
-                source << "je bios_dynamic_return\n";
+                source << "movl 36(%r12), %ecx\n";
+                for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+                    if (!is_supported_ps1_bios_call(0xC0u, function)) continue;
+                    source << "cmpl $0x" << std::hex << function
+                           << std::dec << ", %ecx\nje bios_dynamic_return\n";
+                }
                 source << "jmp unsupported_bios_exit\n";
                 source << "bios_dynamic_return:\n";
                 source << "movl $0, 8(%r12)\n";
@@ -2039,49 +2020,39 @@ void MipsLinuxLowerer::lower(
             source << "jmp " << dispatch_label << "\n";
             source << b0_label << ":\n";
             source << "movl 36(%r12), %ecx\n";
-            source << "cmpl $0x70, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x9F, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0xA1, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x2A, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x5B, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x20, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x4A, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x44, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x4B, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x38, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x13, %ecx\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x15, %ecx\n";
-            source << "je " << return_label << "\n";
+            for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+                if (!is_supported_ps1_bios_call(0xB0u, function)) continue;
+                if (function == 0x17u) {
+                    source << "cmpl $0x17, %ecx\nje bios_irq_return\n";
+                } else if (function == 0x18u) {
+                    source << "cmpl $0x18, %ecx\nje bios_irq_reset\n";
+                } else if (function == 0x19u) {
+                    source << "cmpl $0x19, %ecx\nje bios_irq_hook\n";
+                } else {
+                    source << "cmpl $0x" << std::hex << function
+                           << std::dec << ", %ecx\nje bios_jalr_return\n";
+                }
+            }
+            source << "jmp unsupported_bios_exit\n";
             source << a0_label << ":\n";
-            source << "cmpl $0x13, %ecx\n";
-            source << "je bios_save_regs\n";
-            source << "jmp " << return_label << "\n";
-            source << "cmpl $0x17, %ecx\n";
-            source << "je bios_irq_return\n";
-            source << "cmpl $0x18, %ecx\n";
-            source << "je bios_irq_reset\n";
-            source << "cmpl $0x19, %ecx\n";
-            source << "je bios_irq_hook\n";
+            for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+                if (!is_supported_ps1_bios_call(0xA0u, function)) continue;
+                source << "cmpl $0x" << std::hex << function
+                       << std::dec << ", %ecx\n";
+                if (function == 0x13u) {
+                    source << "je bios_save_regs\n";
+                } else {
+                    source << "je " << return_label << "\n";
+                }
+            }
             source << "jmp unsupported_bios_exit\n";
             source << c0_label << ":\n";
-            source << "movl 36(%r12), %eax\n";
-            source << "cmpl $0x39, %eax\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x0A, %eax\n";
-            source << "je " << return_label << "\n";
-            source << "cmpl $0x13, %eax\n";
-            source << "je " << return_label << "\n";
+            source << "movl 36(%r12), %ecx\n";
+            for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+                if (!is_supported_ps1_bios_call(0xC0u, function)) continue;
+                source << "cmpl $0x" << std::hex << function
+                       << std::dec << ", %ecx\nje " << return_label << "\n";
+            }
             source << "jmp unsupported_bios_exit\n";
             source << return_label << ":\n";
             source << "movl $0, 8(%r12)\n";

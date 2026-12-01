@@ -144,6 +144,10 @@ Ps1BiosCallPlan map_ps1_bios_call(
     std::uint32_t vector,
     std::uint32_t function);
 
+bool is_supported_ps1_bios_call(
+    std::uint32_t vector,
+    std::uint32_t function);
+
 class NativeFileRuntime {
 public:
     NativeFileRuntime();

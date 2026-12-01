@@ -174,6 +174,87 @@ Ps1BiosCallPlan map_ps1_bios_call(
     return {Ps1BiosCallKind::Unsupported, vector, function};
 }
 
+bool is_supported_ps1_bios_call(
+    std::uint32_t vector,
+    std::uint32_t function)
+{
+    std::uint32_t vector_id = vector;
+    if ((vector & 0xFF000000u) == 0xA0000000u ||
+        (vector & 0xFF000000u) == 0xB0000000u ||
+        (vector & 0xFF000000u) == 0xC0000000u) {
+        vector_id = vector >> 24;
+    }
+    if (vector_id == 0xA0u) {
+        if (function == 0x13u || function == 0x39u ||
+            function == 0x9Fu ||
+            (function >= 0x32u && function <= 0x36u)) {
+            return true;
+        }
+        if (function <= 0x04u) {
+            return true;
+        }
+        return false;
+    }
+    const Ps1BiosCallKind kind =
+        map_ps1_bios_call(vector, function).kind;
+    switch (kind) {
+    case Ps1BiosCallKind::A0SetMemSize:
+    case Ps1BiosCallKind::A0Setjmp:
+    case Ps1BiosCallKind::InitHeap:
+    case Ps1BiosCallKind::B0Alloc:
+    case Ps1BiosCallKind::B0Free:
+    case Ps1BiosCallKind::B0InitHeap:
+    case Ps1BiosCallKind::B0DeliverEvent:
+    case Ps1BiosCallKind::B0OpenEvent:
+    case Ps1BiosCallKind::B0CloseEvent:
+    case Ps1BiosCallKind::B0WaitEvent:
+    case Ps1BiosCallKind::B0TestEvent:
+    case Ps1BiosCallKind::B0EnableEvent:
+    case Ps1BiosCallKind::B0DisableEvent:
+    case Ps1BiosCallKind::B0InitPad:
+    case Ps1BiosCallKind::B0StartPad:
+    case Ps1BiosCallKind::B0StopPad:
+    case Ps1BiosCallKind::B0PadInitDirect:
+    case Ps1BiosCallKind::B0PadReceive:
+    case Ps1BiosCallKind::B0ReturnFromException:
+    case Ps1BiosCallKind::B0ResetEntryInt:
+    case Ps1BiosCallKind::B0HookEntryInt:
+    case Ps1BiosCallKind::B0InitCard:
+    case Ps1BiosCallKind::B0StartCard:
+    case Ps1BiosCallKind::B0StopCard:
+    case Ps1BiosCallKind::B0WriteCardSector:
+    case Ps1BiosCallKind::B0ReadCardSector:
+    case Ps1BiosCallKind::B0InitTimer:
+    case Ps1BiosCallKind::B0GetTimer:
+    case Ps1BiosCallKind::B0EnableTimer:
+    case Ps1BiosCallKind::B0DisableTimer:
+    case Ps1BiosCallKind::B0EraseCard:
+    case Ps1BiosCallKind::B0AllowNewCard:
+    case Ps1BiosCallKind::B0Krom2RawAdd:
+    case Ps1BiosCallKind::B0Krom2Offset:
+    case Ps1BiosCallKind::B0GetLastError:
+    case Ps1BiosCallKind::B0GetLastFileError:
+    case Ps1BiosCallKind::B0GetC0Table:
+    case Ps1BiosCallKind::B0GetB0Table:
+    case Ps1BiosCallKind::B0BuInit:
+    case Ps1BiosCallKind::B0Puts:
+    case Ps1BiosCallKind::B0CdInit:
+    case Ps1BiosCallKind::C0SysEnqIntRP:
+    case Ps1BiosCallKind::C0SysDeqIntRP:
+    case Ps1BiosCallKind::C0SysEnqSyscall:
+    case Ps1BiosCallKind::C0SysDeqSyscall:
+    case Ps1BiosCallKind::C0ChangeClearRCnt:
+    case Ps1BiosCallKind::C0FlushCache:
+    case Ps1BiosCallKind::C0CardInfo:
+    case Ps1BiosCallKind::C0CardLoad:
+    case Ps1BiosCallKind::C0CardAuto:
+    case Ps1BiosCallKind::C0NewCard:
+        return true;
+    default:
+        return false;
+    }
+}
+
 HostServiceMapping map_host_service(HostServiceKind kind)
 {
     switch (kind) {

@@ -197,6 +197,29 @@ int main()
         if (c0_card_auto.kind != anyps1::Ps1BiosCallKind::C0CardAuto) {
             throw std::runtime_error("C0 CardAuto BIOS call mapping failed");
         }
+        for (const auto& supported_call : {
+            std::pair<std::uint32_t, std::uint32_t>{0xA0u, 0x13u},
+            std::pair<std::uint32_t, std::uint32_t>{0xA0u, 0x32u},
+            std::pair<std::uint32_t, std::uint32_t>{0xB0u, 0x19u},
+            std::pair<std::uint32_t, std::uint32_t>{0xB0u, 0x4Bu},
+            std::pair<std::uint32_t, std::uint32_t>{0xC0u, 0x39u},
+        }) {
+            if (supported_call.second == 0x4Bu &&
+                anyps1::is_supported_ps1_bios_call(
+                    supported_call.first, supported_call.second)) {
+                throw std::runtime_error("unknown B0 0x4B call must remain unsupported");
+            }
+            if (supported_call.second != 0x4Bu &&
+                !anyps1::is_supported_ps1_bios_call(
+                    supported_call.first, supported_call.second)) {
+                throw std::runtime_error("supported BIOS call parity mapping failed");
+            }
+        }
+        if (anyps1::is_supported_ps1_bios_call(0xA0u, 0x49u) ||
+            anyps1::is_supported_ps1_bios_call(0xB0u, 0xFEu) ||
+            anyps1::is_supported_ps1_bios_call(0xC0u, 0xFEu)) {
+            throw std::runtime_error("unsupported BIOS call was accepted");
+        }
         anyps1::NativeFileRuntime files;
         std::string host_error;
         const std::filesystem::path temp =

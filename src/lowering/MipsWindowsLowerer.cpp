@@ -8,6 +8,7 @@
 #include "lowering/UnsupportedInstructions.h"
 #include "relinker/Relinker.h"
 #include "diagnostics/DiagnosticReport.h"
+#include "host/HostServices.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -328,9 +329,20 @@ void MipsWindowsLowerer::lower(
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u){spu_counter_native+=1u;mmio_state[offset>>2u]=value;return 0;}\n";
     source << "if(offset<4096u){mmio_state[offset>>2u]=value;return 0;}return 17;}\n";
     source << "static int host_bios_supported(uint32_t vector,uint32_t function){\n";
-    source << "if(vector==0xA0u)return 1;\n";
-    source << "if(vector==0xB0u){if(function==0x00u||function==0x01u||function==0x02u||(function>=0x07u&&function<=0x19u)||function==0x20u||function==0x32u||function==0x33u||function==0x34u||function==0x35u||function==0x36u||function==0x37u||function==0x38u||function==0x40u||function==0x41u||function==0x42u||function==0x43u||function==0x44u||function==0x45u||function==0x4au||function==0x4bu||function==0x50u||function==0x51u||function==0x53u||function==0x54u||function==0x55u||function==0x56u||function==0x57u||function==0x70u||function==0x72u||function==0x7fu||function==0x9fu||function==0xa1u||function==0x3fu||function==0x2au||function==0x5bu)return 1;} \n";
-    source << "if(vector==0xC0u&&((function<=0x03u)||function==0x08u||function==0x09u||function==0x0au||function==0x0bu||function==0x0du||function==0x10u||function==0x13u||function==0x39u))return 1;\n";
+    for (const std::uint32_t vector_id : {0xA0u, 0xB0u, 0xC0u}) {
+        bool wrote_vector = false;
+        for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+            if (!is_supported_ps1_bios_call(vector_id, function)) continue;
+            if (!wrote_vector) {
+                source << "if(vector==" << vector_id << "u){";
+                wrote_vector = true;
+            } else {
+                source << "else";
+            }
+            source << "if(function==0x" << std::hex << function << std::dec << "u)return 1;";
+        }
+        if (wrote_vector) source << "} \n";
+    }
     source << "return 0;}\n";
     source << R"(
 static uint32_t irq_buffer, irq_active, irq_count, irq_saved_pc;

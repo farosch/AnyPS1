@@ -196,6 +196,42 @@ class LoweringInventoryTest(unittest.TestCase):
                 f"GP1 command {gp1} is missing from shared GPU lowering",
             )
 
+        linux_text = (
+            ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
+        ).read_text(encoding="utf-8")
+        windows_text = (
+            ROOT / "src" / "lowering" / "MipsWindowsLowerer.cpp"
+        ).read_text(encoding="utf-8")
+        host_text = (
+            ROOT / "src" / "host" / "HostServices.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "is_supported_ps1_bios_call",
+            host_text,
+            "Shared BIOS support must be defined in HostServices",
+        )
+        self.assertNotIn(
+            "if(vector==0xA0u)return 1;",
+            windows_text,
+            "Windows must not accept every A0 call",
+        )
+        self.assertIn(
+            "is_supported_ps1_bios_call",
+            linux_text,
+            "Linux BIOS dispatch must consume the shared support predicate",
+        )
+        self.assertIn(
+            "is_supported_ps1_bios_call",
+            windows_text,
+            "Windows BIOS dispatch must consume the shared support predicate",
+        )
+        for vector_name in fixture["bios"]:
+            self.assertIn(
+                {"a0": "0xA0u", "b0": "0xB0u", "c0": "0xC0u"}[vector_name],
+                linux_text,
+                f"Linux BIOS parity fixture is missing vector {vector_name}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
