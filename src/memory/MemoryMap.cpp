@@ -83,10 +83,10 @@ Ps1MmioInfo map_ps1_mmio(std::uint32_t address)
                 0x1F801824u,
                 "native MDEC decode or unsupported MDEC state"};
     }
-    if (address >= 0x1F801C00u && address < 0x1F801D80u) {
+    if (address >= 0x1F801C00u && address < 0x1F801E00u) {
         return {Ps1MmioKind::Spu,
                 0x1F801C00u,
-                0x1F801D80u,
+                0x1F801E00u,
                 "SDL3 audio backend or unsupported SPU state"};
     }
     if (address >= 0x1F801040u && address < 0x1F801080u) {

@@ -101,9 +101,11 @@ int anyps1_host_loop_gpu_write(
 
 std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address)
 {
-    return native_host_loop == nullptr
-        ? 0u
-        : native_host_loop->mmio_read(address);
+    if (native_host_loop == nullptr) return 0u;
+    if (address >= 0x1F801C00u && address < 0x1F801E00u) {
+        return native_host_loop->spu_read(address);
+    }
+    return native_host_loop->mmio_read(address);
 }
 
 int anyps1_host_loop_mmio_write(
@@ -128,7 +130,10 @@ int anyps1_host_loop_mmio_write(
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    const int status = native_host_loop->mmio_write(address, value, ram);
+    const int status =
+        address >= 0x1F801C00u && address < 0x1F801E00u
+            ? native_host_loop->spu_write(address, value)
+            : native_host_loop->mmio_write(address, value, ram);
     if (status) {
         std::fprintf(stderr,
             "runtime_mmio_write_error address=0x%08x value=0x%08x status=%d\n",
@@ -310,6 +315,22 @@ void anyps1_host_loop_trace_dma_state()
         static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A8u)),
         static_cast<unsigned>(native_host_loop->gpu_dma_count()),
         static_cast<unsigned>(native_host_loop->gpu_vram_write_count()));
+}
+
+void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)
+{
+    std::fprintf(stderr, "runtime_guest_pc=0x%08x\n",
+                 static_cast<unsigned>(guest_pc));
+}
+
+void anyps1_host_loop_trace_termination(
+    std::uint32_t kind,
+    std::uint32_t guest_pc)
+{
+    std::fprintf(stderr,
+        "runtime_termination kind=0x%08x guest_pc=0x%08x\n",
+        static_cast<unsigned>(kind),
+        static_cast<unsigned>(guest_pc));
 }
 
 std::uint32_t anyps1_host_loop_spu_write_count()

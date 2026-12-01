@@ -4,49 +4,13 @@
 
 - [ ] Complete cross-game gameplay-frame verification for Tekken, Tony Hawk,
   Spyro, Castlevania, FFVII, and MGS. GP0/VRAM lowering and SDL presentation
-  bridge pass fixtures. FFVII is the first live case with DMA/GP1 state and
-  VRAM lowering, but it remains at zero nonzero-VRAM pixels in the startup
-  smoke.
-  Linux cross-game smokes now relink and advance without instruction gaps for
-  FFVII, Castlevania, and MGS. In unchanged-source host smokes, FFVII emitted
-  247 repeated viewport checksums, Castlevania 406, and MGS 94, all at the
-  unchanged checksum `0x2dfd0383`; Spyro stopped at reserved SPECIAL
-  `0x004236AD`, and Tekken stopped at COP0 `LWC0 0xC000C000`. Generic timer
-  MMIO, runtime/MMIO gap tracing, chunk-safe JALR BIOS labels, and C0
-  CardAuto return lowering now pass fixtures and the 20-second FFVII smoke
-  completes, but no live changed VRAM frame is claimed.
-  Live FFVII DMA tracing now reports MADR/BCR/CHCR all zero, with GPU DMA
-  counter 1 and zero GPU VRAM writes across 247 viewport samples. This isolates
-  the live blocker before the GPU DMA registers, not in linked-list payload
-  execution: store lowering and DMA register delivery must be verified next.
-  A broader live DMA-range trace observed stores to `0x1F8010F0` and
-  `0x1F8010F4`, but no writes to GPU DMA2 MADR/BCR/CHCR `0x1F8010A0`,
-  `0x1F8010A4`, or `0x1F8010A8`. The live executable is therefore not reaching
-  the GPU DMA2 register sequence; this gap must be fixed generically in
-  effective-address construction/store lowering, not by assuming DMA activation.
-  Guest-PC tracing resolved these live writes: FFVII PC `0x8003D2AC` stores
-  `0x33333333` to IRQ/MMIO-adjacent `0x1F8010F0`, and PC `0x8003D924` stores
-  `0` to `0x1F8010F4`. Their executable pointer table contains IRQ/timer
-  addresses, so these are peripheral control writes rather than GPU DMA2 setup.
-  A synthetic MADR/BCR/CHCR setup fixture now verifies Linux host MMIO delivery
-  for MADR `0x00100000`, BCR/CHCR setup `0x00000401`, and Windows PE source
-  state for the DMA register fields. The live FFVII smoke remains unchanged:
-  the fixture proves lowering, while the live executable still never delivers
-  nonzero GPU DMA2 register writes.
-  Current remote baseline: all 92 CTest tests pass, including host integration,
-  COP0 LWC0, DMA2 setup, BIOS execution and PE staging fixtures. FFVII still
-  emits 247 unchanged viewport checksums, MADR/BCR/CHCR remain zero, GPU DMA
-  remains zero VRAM writes, and no GP0/GP1 write is traced. Guest stores reach
-  only IRQ/DMA-adjacent peripheral addresses `0x1F8010F0/0x1F8010F4`.
-  Live guest-PC MMIO tracing identified only peripheral writes:
-  `0x8003D2AC -> 0x1F8010F0 = 0x33333333` and
-  `0x8003D924 -> 0x1F8010F4 = 0`. No direct GP0/GP1 or GPU DMA2 MADR/BCR/CHCR
-  writes were observed across 247 viewport samples.
-  Guest MMIO store tracing identified two live FFVII DMA-range writes:
-  PC `0x8003D2AC` stores `0x33333333` at `0x1F8010F0`, and PC `0x8003D924`
-  stores `0` at `0x1F8010F4`. No guest store to GPU DMA2 MADR/BCR/CHCR
-  `0x1F8010A0/A4/A8` was observed; resolve the startup CFG/address sequence
-  that should precede those GPU DMA writes.
+  bridge, DMA delivery, and BIOS fixture paths now pass. FFVII currently
+  advances beyond the startup RAM clear, `SYS(1/2)` critical-section calls, and
+  SPU initialization. It reaches live GPU DMA2 CHCR writes but still produces
+  no VRAM write or changed frame. The current generic control-flow blocker is a
+  JALR at `0x8003D138` whose target is loaded as zero from guest pointer slot
+  `0x80051518`; identify the missing pointer/callback initialization or state
+  transition instead of bypassing the null target.
   Real-disc XA/CD-DA inventory is reproducible across repeated runs, with
   deterministic sector, peak, FNV-1a, and SHA-256 evidence. Relinked
   cross-game SDL audio output remains open until real gameplay smoke is verified.

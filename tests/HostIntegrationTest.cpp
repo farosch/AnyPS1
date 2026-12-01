@@ -450,7 +450,7 @@ int main()
                 throw std::runtime_error(
                     "native frame/DMA/VBlank live-loop state did not progress");
             }
-            std::array<std::uint32_t, 1024u * 512u> first_frame{};
+            std::vector<std::uint32_t> first_frame(1024u * 512u, 0u);
             first_frame[0] = 0xFF0000FFu;
             if (!runtime.present_framebuffer(
                     first_frame.data(),
@@ -542,8 +542,14 @@ int main()
                 throw std::runtime_error("CD CPU interrupt remained pending after acknowledgement");
             }
             devices.spu_write(0x1F801DAAu, 0xC001u);
-            devices.spu_write(0x1F801DB4u, 0x4000u);
-            devices.spu_write(0x1F801DB6u, 0x4000u);
+            if (devices.spu_write(0x1F801D80u, 0x3000u) != 0 ||
+                devices.spu_write(0x1F801D82u, 0x3000u) != 0 ||
+                devices.spu_read(0x1F801D80u) != 0x3000u ||
+                devices.spu_read(0x1F801D82u) != 0x3000u) {
+                throw std::runtime_error("native SPU main volume state failed");
+            }
+            devices.spu_write(0x1F801DB0u, 0x4000u);
+            devices.spu_write(0x1F801DB2u, 0x4000u);
             std::int16_t cd_left[735]{};
             std::int16_t cd_right[735]{};
             cd_left[0] = 12000;
@@ -654,7 +660,7 @@ int main()
                 devices.dma_channel_control_value(1u) != 0x01000201u) {
                 throw std::runtime_error("DMA1 XA setup registers mismatch");
             }
-            std::array<std::uint32_t, 524288u> xa_ram{};
+            std::vector<std::uint32_t> xa_ram(524288u, 0u);
             xa_ram[0x200u >> 2u] = 0x12340001u;
             xa_ram[0x204u >> 2u] = 0x56780002u;
             if (devices.execute_dma_channel(1u, xa_ram.data()) != 0 ||
@@ -667,7 +673,7 @@ int main()
                     std::to_string(devices.xa_sample_frame_count_value()));
             }
             {
-                std::array<std::uint32_t, 524288u> cycle_ram{};
+                std::vector<std::uint32_t> cycle_ram(524288u, 0u);
                 cycle_ram[0x100u >> 2u] = 0x01000000u | 0x100u;
                 cycle_ram[0x104u >> 2u] = 0u;
                 if (devices.execute_dma_channel(2u, cycle_ram.data()) != 17) {
@@ -681,7 +687,7 @@ int main()
             }
             devices.write(0x1F8010F4u, (1u << 23u) | (1u << 18u));
             {
-                std::array<std::uint32_t, 524288u> dma_ram{};
+                std::vector<std::uint32_t> dma_ram(524288u, 0u);
                 dma_ram[0x100u >> 2u] = 0x01800001u;
                 dma_ram[0x104u >> 2u] = 0x00200020u;
                 dma_ram[0x108u >> 2u] = 0x00010001u;
@@ -710,7 +716,7 @@ int main()
                     ", current=" +
                     std::to_string(devices.timer_current_value(0u)));
             }
-            std::array<std::uint32_t, 524288u> dma_ram{};
+            std::vector<std::uint32_t> dma_ram(524288u, 0u);
             dma_ram[0x100u >> 2u] =
                 0x04000000u | 0x00FFFFFFu;
             dma_ram[(0x104u >> 2u)] = 0xA0000000u;
@@ -731,7 +737,7 @@ int main()
             }
             devices.gpu_vram_x = 64u;
             devices.gpu_vram_y = 64u;
-            std::array<std::uint32_t, 524288u> block_ram{};
+            std::vector<std::uint32_t> block_ram(524288u, 0u);
             block_ram[0x200u >> 2u] = 0xA0000000u;
             block_ram[0x204u >> 2u] = 0x00400040u;
             block_ram[0x208u >> 2u] = 0x00010001u;

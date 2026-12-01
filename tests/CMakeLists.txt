@@ -122,6 +122,9 @@ add_test(NAME relinker_memory_boundary COMMAND anyps1_relinker_test ${FIXTURE_OU
 add_test(NAME relinker_platform_parity
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/platform-parity.ps-exe)
+add_test(NAME relinker_native_syscall_critical
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-syscall-critical.ps-exe)
 add_test(NAME relinker_native_cfg_cop0 COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-cfg-cop0.ps-exe)
 add_test(NAME relinker_native_unaligned COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-unaligned.ps-exe)
 add_test(NAME relinker_native_comprehensive COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/comprehensive.ps-exe)

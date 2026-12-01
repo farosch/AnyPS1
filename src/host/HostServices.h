@@ -455,6 +455,10 @@ std::uint32_t anyps1_host_loop_gpu_command_count();
 std::uint32_t anyps1_host_loop_gpu_dma_count();
 std::uint32_t anyps1_host_loop_gpu_vram_write_count();
 void anyps1_host_loop_trace_dma_state();
+void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc);
+void anyps1_host_loop_trace_termination(
+    std::uint32_t kind,
+    std::uint32_t guest_pc);
 std::uint32_t anyps1_host_loop_spu_write_count();
 std::uint32_t anyps1_host_loop_cd_write_count();
 int anyps1_host_loop_memory_card_open(

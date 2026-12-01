@@ -807,8 +807,45 @@ void MipsLinuxLowerer::lower(
                 source << "cmpl $" << file_size << ", %edx\n";
                 source << "jae unsupported_jump_exit\n";
             } else if (special == 0x0C) {
+                source << "cmpl $0, 16(%r12)\n";
+                source << "jne .Lsyscall_nonexit_" << std::hex << address
+                       << std::dec << "\n";
+                source << "movl $0x0C, %edi\n";
+                source << "movl $" << address << ", %esi\n";
+                source << "call anyps1_host_loop_trace_termination\n";
                 source << "xor %edi, %edi\nmov $60, %eax\nsyscall\n";
+                source << ".Lsyscall_nonexit_" << std::hex << address
+                       << std::dec << ":\n";
+                source << "cmpl $1, 16(%r12)\n";
+                source << "jne .Lsyscall_exit_critical_" << std::hex << address
+                       << std::dec << "\n";
+                source << "movl cop0+48(%rip), %eax\n";
+                source << "andl $0x401, %eax\n";
+                source << "cmpl $0x401, %eax\n";
+                source << "sete %al\nmovzbl %al, %eax\nmovl %eax, 8(%r12)\n";
+                source << "andl $-1026, cop0+48(%rip)\n";
+                source << "jmp .Lsyscall_done_" << std::hex << address
+                       << std::dec << "\n";
+                source << ".Lsyscall_exit_critical_" << std::hex << address
+                       << std::dec << ":\n";
+                source << "cmpl $2, 16(%r12)\n";
+                source << "jne .Lsyscall_unsupported_" << std::hex << address
+                       << std::dec << "\n";
+                source << "orl $0x401, cop0+48(%rip)\n";
+                source << "jmp .Lsyscall_done_" << std::hex << address
+                       << std::dec << "\n";
+                source << ".Lsyscall_unsupported_" << std::hex << address
+                       << std::dec << ":\n";
+                source << "movl $0x0C, %edi\n";
+                source << "movl $" << address << ", %esi\n";
+                source << "call anyps1_host_loop_trace_termination\n";
+                source << "mov $17, %edi\nmov $60, %eax\nsyscall\n";
+                source << ".Lsyscall_done_" << std::hex << address
+                       << std::dec << ":\n";
             } else if (special == 0x0D) {
+                source << "movl $0x0D, %edi\n";
+                source << "movl $" << address << ", %esi\n";
+                source << "call anyps1_host_loop_trace_termination\n";
                 source << "mov $17, %edi\nmov $60, %eax\nsyscall\n";
             } else {
                 emit_unsupported_stub(instruction);
@@ -1682,6 +1719,8 @@ void MipsLinuxLowerer::lower(
             source << "call anyps1_host_loop_tick\n";
             source << "testl %eax, %eax\n";
             source << "jne host_shutdown_exit\n";
+            source << "movl $" << address << ", %edi\n";
+            source << "call anyps1_host_loop_trace_guest_pc\n";
             source << "call anyps1_host_loop_trace_dma_state\n";
             source << "movl $" << address << ", irq_dispatch_pc(%rip)\n";
             source << "call dispatch_pending_irq\n";

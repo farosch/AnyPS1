@@ -769,7 +769,7 @@ struct NativeHostLoopRuntime::Impl {
     MemoryCardRuntime memory_card;
     DiscImageRuntime disc;
     VulkanSwapchainRuntime vulkan;
-    std::map<std::uint32_t, std::uint32_t> spu_registers;
+    std::array<std::uint32_t, 0x200u> spu_registers{};
     std::vector<std::int16_t> spu_output;
     std::vector<std::uint32_t> gpu_vram;
     NativeMediaRuntime devices;
@@ -1181,16 +1181,15 @@ int NativeHostLoopRuntime::spu_write(
     std::uint32_t address,
     std::uint32_t value)
 {
-    impl_->spu_registers[address & 0x1FFFu] = value;
+    impl_->spu_registers[(address & 0x1FFFu) & 0x1FFu] = value;
     return impl_->devices.spu_write(address, value);
 }
 
 std::uint32_t NativeHostLoopRuntime::spu_read(std::uint32_t address)
 {
-    impl_->spu_registers[address & 0x1FFFu] =
+    impl_->spu_registers[(address & 0x1FFFu) & 0x1FFu] =
         impl_->devices.spu_read(address);
-    const auto found = impl_->spu_registers.find(address & 0x1FFFu);
-    return found == impl_->spu_registers.end() ? 0u : found->second;
+    return impl_->spu_registers[(address & 0x1FFFu) & 0x1FFu];
 }
 
 int NativeHostLoopRuntime::gpu_write(

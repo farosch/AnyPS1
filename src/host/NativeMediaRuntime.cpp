@@ -190,6 +190,12 @@ int NativeMediaRuntime::spu_write(std::uint32_t address, std::uint32_t value)
         return 0;
     }
     switch (address) {
+    case 0x1F801D80u:
+        spu_main_volume_left = value & 0xFFFFu;
+        break;
+    case 0x1F801D82u:
+        spu_main_volume_right = value & 0xFFFFu;
+        break;
     case 0x1F801DAAu:
         spu_control = value & 0xFFFFu;
         break;
@@ -197,19 +203,13 @@ int NativeMediaRuntime::spu_write(std::uint32_t address, std::uint32_t value)
         spu_status = value & 0xFFFFu;
         break;
     case 0x1F801DB0u:
-        spu_main_volume_left = value & 0xFFFFu;
-        break;
-    case 0x1F801DB2u:
-        spu_main_volume_right = value & 0xFFFFu;
-        break;
-    case 0x1F801DB4u:
         spu_cd_volume_left = value & 0xFFFFu;
         break;
-    case 0x1F801DB6u:
+    case 0x1F801DB2u:
         spu_cd_volume_right = value & 0xFFFFu;
         break;
     default:
-        return 17;
+        if (address < 0x1F801D80u || address >= 0x1F801E00u) return 17;
     }
     return 0;
 }
@@ -229,12 +229,12 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
         if (register_offset == 10u) return voice_env[voice];
         return 0u;
     }
+    if (address == 0x1F801D80u) return spu_main_volume_left;
+    if (address == 0x1F801D82u) return spu_main_volume_right;
     if (address == 0x1F801DAAu) return spu_control;
     if (address == 0x1F801DAEu) return spu_status;
-    if (address == 0x1F801DB0u) return spu_main_volume_left;
-    if (address == 0x1F801DB2u) return spu_main_volume_right;
-    if (address == 0x1F801DB4u) return spu_cd_volume_left;
-    if (address == 0x1F801DB6u) return spu_cd_volume_right;
+    if (address == 0x1F801DB0u) return spu_cd_volume_left;
+    if (address == 0x1F801DB2u) return spu_cd_volume_right;
     return 0u;
 }
 
