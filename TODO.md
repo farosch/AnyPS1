@@ -35,6 +35,9 @@
 - [ ] Verify first-frame progress with a matching raw disc 1 track. The
   extracted-files-only Windows smoke reaches the sector reader, with zero
   VRAM writes and changed frames before the missing-track diagnostic.
+  The real-style GPU block CHCR `0x01000001` guard passes host/PE fixtures;
+  live FFVII repeats CHCR `0x401`, while MADR/BCR remain zero and VRAM stays
+  unchanged.
 - [x] Deliver consecutive ReadN sectors while the CPU still has unread FIFO
   bytes, and complete Pause with INT3 followed by INT2.
 - [ ] Resolve the startup overlay on an original-layout disc. A rebuilt
@@ -51,7 +54,7 @@
 - [x] Resolve the Windows pre-draw CD interrupt wait. FFVII disc 1 services
   interrupts and advances through `Getstat`, `Init` and `Demute`.
   `relinked_irq_hook_viewport` checks hook entry and interrupted-code resumption.
-- [ ] Implement and verify equivalent native interrupt-hook delivery on Linux.
+- [x] Implement and verify equivalent native interrupt-hook delivery on Linux.
 - [x] Verify direct GP0 and GPU DMA delivery through relinked Linux and
   Windows executables. `relinked_gpu_viewport` checks a four-color
   scanout, including an odd-length multi-row upload, a DMA2 source at zero, and a
