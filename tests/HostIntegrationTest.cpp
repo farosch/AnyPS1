@@ -526,7 +526,7 @@ int main()
             block_ram[0x20Cu >> 2u] = 0x1234ABCDu;
             devices.write(0x1F8010A0u, 0x00000200u);
             devices.write(0x1F8010A4u, 0x00010004u);
-            devices.write(0x1F8010A8u, 0x11000001u);
+            devices.write(0x1F8010A8u, 0x01000001u);
             if (devices.execute_dma_from_ram(block_ram.data()) != 0) {
                 throw std::runtime_error("native block DMA execution failed");
             }

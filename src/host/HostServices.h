@@ -362,6 +362,7 @@ int anyps1_host_loop_mmio_write(
     std::uint32_t value,
     const std::uint32_t* ram);
 int anyps1_host_loop_tick(std::uint32_t cycles);
+void anyps1_host_loop_trace_irq_entry(std::uint32_t count);
 std::uint32_t anyps1_host_loop_frame_count();
 std::uint32_t anyps1_host_loop_presented_frame_count();
 std::uint32_t anyps1_host_loop_changed_frame_count();

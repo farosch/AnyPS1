@@ -10,7 +10,7 @@ int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
 {
     const unsigned mode = (control >> 9) & 3u;
     transferred = 0;
-    if (!(control & (1u << 24)) || (mode == 0 && !(control & (1u << 28)))) return 0;
+    if (!(control & (1u << 24))) return 0;
     if (!ram || !(control & 1u) || mode == 3u) return 17;
 
     constexpr unsigned ram_mask = 0x1ffffcu;

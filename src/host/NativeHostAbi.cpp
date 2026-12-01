@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 namespace {
@@ -128,6 +129,11 @@ int anyps1_host_loop_tick(std::uint32_t cycles)
 {
     if (native_host_loop == nullptr) return host_runtime_error();
     return native_host_loop->tick(cycles);
+}
+
+void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
+{
+    std::fprintf(stderr, "runtime_irq_entries=0x%08x\n", count);
 }
 
 std::uint32_t anyps1_host_loop_frame_count()
