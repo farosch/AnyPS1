@@ -67,6 +67,61 @@ class MalformedHeaderFuzzTest(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, -11)
 
 
+class UnsupportedInstructionInventoryTest(unittest.TestCase):
+    def test_unconditional_jump_fallthrough_is_not_code(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "tools" / "inventory_unsupported_instructions.py"
+        spec = importlib.util.spec_from_file_location(
+            "inventory_unsupported_instructions", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        fixture = (
+            root / "build" / "tests" / "fixtures" /
+            "mips" / "mgs-j-data.ps-exe"
+        )
+        if not fixture.is_file():
+            self.skipTest("generated MGS data fixture is not available")
+        report = module.inventory(fixture)
+        self.assertNotIn(
+            0x80010008,
+            module.reachable_leaders(fixture.read_bytes())[2])
+        self.assertEqual(report["unsupported_count"], 0)
+
+    def test_mgs_coprocessor_and_reserved_words_are_unknown_regions(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "tools" / "inventory_unsupported_instructions.py"
+        spec = importlib.util.spec_from_file_location(
+            "inventory_unsupported_regions", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(
+            module.classify_payload_region(0xD0FF0000), "unknown")
+        self.assertEqual(
+            module.classify_payload_region(0x42060130), "unknown")
+
+    def test_mgs_executables_have_no_false_reachable_gaps(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "tools" / "inventory_unsupported_instructions.py"
+        spec = importlib.util.spec_from_file_location(
+            "inventory_mgs_executables", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        executables = [
+            root / "references" / "Metal Gear Solid (USA)" /
+            "disc1" / "SLUS_005.94",
+            root / "references" / "Metal Gear Solid (USA)" /
+            "disc2" / "SLUS_007.76",
+        ]
+        for executable in executables:
+            self.assertTrue(executable.is_file())
+            report = module.inventory(executable)
+            self.assertEqual(
+                report["unsupported_count"],
+                0,
+                executable,
+            )
+
+
 class RelinkGapReportTest(unittest.TestCase):
     def test_target_selection_is_extension_aware(self):
         root = Path(__file__).resolve().parents[1]
