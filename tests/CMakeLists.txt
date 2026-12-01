@@ -424,16 +424,31 @@ add_test(NAME pe_audio_timing
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-audio-timing.ps-exe)
-if(EXISTS "${CMAKE_SOURCE_DIR}/references/007 - Tomorrow Never Dies (Europe)/007 - Tomorrow Never Dies (Europe).bin")
-    add_test(NAME relinked_real_xa_audio
+file(GLOB_RECURSE REAL_AUDIO_CUE_FILES CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/references/*.cue")
+if(REAL_AUDIO_CUE_FILES)
+    set(REAL_AUDIO_CUE_ARGUMENTS)
+    foreach(cue IN LISTS REAL_AUDIO_CUE_FILES)
+        list(APPEND REAL_AUDIO_CUE_ARGUMENTS --cue "${cue}")
+    endforeach()
+    add_test(NAME relinked_cross_game_audio
         COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_relink_audio.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/graphics/read-sector-frame.ps-exe
-        --disc "${CMAKE_SOURCE_DIR}/references/007 - Tomorrow Never Dies (Europe)/007 - Tomorrow Never Dies (Europe).bin")
-    set_tests_properties(relinked_real_xa_audio PROPERTIES
-        TIMEOUT 60
+        ${REAL_AUDIO_CUE_ARGUMENTS})
+    set_tests_properties(relinked_cross_game_audio PROPERTIES
+        TIMEOUT 600
         RUN_SERIAL TRUE)
 endif()
+add_test(NAME live_cross_game_audio
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/run_cross_game_audio.py
+        --relinker $<TARGET_FILE:anyps1>
+        --reference-root ${CMAKE_SOURCE_DIR}/references
+        --output ${CMAKE_BINARY_DIR}/live-game-audio.json
+        --seconds 8)
+set_tests_properties(live_cross_game_audio PROPERTIES
+    TIMEOUT 600
+    RUN_SERIAL TRUE)
 
 add_test(NAME relinker_load_family_delay
     COMMAND anyps1_relinker_test

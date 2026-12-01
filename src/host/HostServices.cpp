@@ -100,8 +100,14 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::CopyString, 0u};
     case Ps1BiosCallKind::A0Memcpy:
         return {plan.kind, Ps1BiosEffect::CopyMemory, 0u};
+    case Ps1BiosCallKind::A0Bzero:
+        return {plan.kind, Ps1BiosEffect::ZeroMemory, 0u};
     case Ps1BiosCallKind::A0FlushCache:
         return {plan.kind, Ps1BiosEffect::FlushCache, 0u};
+    case Ps1BiosCallKind::A0Init96:
+        return {plan.kind, Ps1BiosEffect::InitializeDevice96, 0u};
+    case Ps1BiosCallKind::A0InitBu:
+        return {plan.kind, Ps1BiosEffect::InitializeBu, 0u};
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::InitHeap:
     case Ps1BiosCallKind::B0InitHeap:
@@ -126,6 +132,9 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::InitializePad,
                 0u};
     case Ps1BiosCallKind::B0InitCard:
+    case Ps1BiosCallKind::B0InitCard2:
+    case Ps1BiosCallKind::B0StartCard2:
+    case Ps1BiosCallKind::B0StopCard2:
     case Ps1BiosCallKind::B0StartCard:
     case Ps1BiosCallKind::B0StopCard:
     case Ps1BiosCallKind::B0WriteCardSector:
@@ -178,6 +187,12 @@ Ps1BiosCallPlan map_ps1_bios_call(
     if (vector_id == 0xA0u && function == 0x44u) {
         return {Ps1BiosCallKind::A0FlushCache, vector, function};
     }
+    if (vector_id == 0xA0u && function == 0x71u) {
+        return {Ps1BiosCallKind::A0Init96, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x70u) {
+        return {Ps1BiosCallKind::A0InitBu, vector, function};
+    }
     if (vector_id == 0xA0u && function == 0x13u) {
         return {Ps1BiosCallKind::A0Setjmp, vector, function};
     }
@@ -192,6 +207,9 @@ Ps1BiosCallPlan map_ps1_bios_call(
     }
     if (vector_id == 0xA0u && function == 0x2Au) {
         return {Ps1BiosCallKind::A0Memcpy, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x28u) {
+        return {Ps1BiosCallKind::A0Bzero, vector, function};
     }
     if (vector_id == 0xA0u && function == 0x17u) {
         return {Ps1BiosCallKind::A0Strcmp, vector, function};
@@ -232,7 +250,8 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x36u: return {Ps1BiosCallKind::B0WriteCardSector, vector, function};
         case 0x37u: return {Ps1BiosCallKind::B0ReadCardSector, vector, function};
         case 0x38u: return {Ps1BiosCallKind::B0Unknown38, vector, function};
-        case 0x4Bu: return {Ps1BiosCallKind::B0Unknown4B, vector, function};
+        case 0x4Bu: return {Ps1BiosCallKind::B0StartCard2, vector, function};
+        case 0x4Cu: return {Ps1BiosCallKind::B0StopCard2, vector, function};
         case 0x40u: return {Ps1BiosCallKind::B0InitTimer, vector, function};
         case 0x41u: return {Ps1BiosCallKind::B0GetTimer, vector, function};
         case 0x42u: return {Ps1BiosCallKind::B0EnableTimer, vector, function};
@@ -248,7 +267,7 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x70u: return {Ps1BiosCallKind::B0BuInit, vector, function};
         case 0x3Fu: return {Ps1BiosCallKind::B0Puts, vector, function};
         case 0x44u: return {Ps1BiosCallKind::B0Unknown44, vector, function};
-        case 0x4Au: return {Ps1BiosCallKind::B0Unknown4A, vector, function};
+        case 0x4Au: return {Ps1BiosCallKind::B0InitCard2, vector, function};
         case 0x20u: return {Ps1BiosCallKind::B0Unknown20, vector, function};
         case 0x2Au: return {Ps1BiosCallKind::B0Unknown2A, vector, function};
         case 0x5Bu: return {Ps1BiosCallKind::B0Unknown5B, vector, function};
@@ -296,9 +315,10 @@ bool is_supported_ps1_bios_call(
         if (function <= 0x04u || function == 0x17u ||
             function == 0x18u ||
             function == 0x19u ||
-            function == 0x2Au || function == 0x3Fu ||
+            function == 0x28u || function == 0x2Au || function == 0x3Fu ||
             function == 0x44u ||
-            function == 0x49u) {
+            function == 0x49u || function == 0x70u ||
+            function == 0x71u) {
             return true;
         }
         return false;
@@ -328,6 +348,9 @@ bool is_supported_ps1_bios_call(
     case Ps1BiosCallKind::B0ResetEntryInt:
     case Ps1BiosCallKind::B0HookEntryInt:
     case Ps1BiosCallKind::B0InitCard:
+    case Ps1BiosCallKind::B0InitCard2:
+    case Ps1BiosCallKind::B0StartCard2:
+    case Ps1BiosCallKind::B0StopCard2:
     case Ps1BiosCallKind::B0StartCard:
     case Ps1BiosCallKind::B0StopCard:
     case Ps1BiosCallKind::B0WriteCardSector:
@@ -398,9 +421,18 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::A0Memcpy:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "copy-guest-memory"};
+    case Ps1BiosCallKind::A0Bzero:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "zero-guest-memory"};
     case Ps1BiosCallKind::A0FlushCache:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "native-code-cache-noop"};
+    case Ps1BiosCallKind::A0Init96:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "initialize-native-device-state"};
+    case Ps1BiosCallKind::A0InitBu:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "initialize-bu-device-state"};
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::InitHeap:
     case Ps1BiosCallKind::B0InitHeap:
@@ -412,6 +444,11 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::B0DisableTimer:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "timer-register-state"};
+    case Ps1BiosCallKind::B0InitCard2:
+    case Ps1BiosCallKind::B0StartCard2:
+    case Ps1BiosCallKind::B0StopCard2:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "initialize-card-state"};
     case Ps1BiosCallKind::B0HookEntryInt:
     case Ps1BiosCallKind::B0ResetEntryInt:
     case Ps1BiosCallKind::B0ReturnFromException:

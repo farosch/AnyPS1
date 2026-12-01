@@ -159,6 +159,22 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t spu_counter_native;\n";
     source << "uint8_t spu_ram_native[524288];\n";
     source << "uint32_t spu_transfer_address_native;\n";
+    source << "uint32_t spu_voice_volume_left_native[24];\n";
+    source << "uint32_t spu_voice_volume_right_native[24];\n";
+    source << "uint32_t spu_voice_pitch_native[24];\n";
+    source << "uint32_t spu_voice_start_native[24];\n";
+    source << "uint32_t spu_voice_repeat_native[24];\n";
+    source << "uint32_t spu_voice_adsr_lo_native[24];\n";
+    source << "uint32_t spu_voice_adsr_hi_native[24];\n";
+    source << "uint32_t spu_voice_env_native[24];\n";
+    source << "uint32_t spu_voice_phase_native[24];\n";
+    source << "uint32_t spu_voice_block_native[24];\n";
+    source << "int32_t spu_voice_old_native[24];\n";
+    source << "int32_t spu_voice_older_native[24];\n";
+    source << "int16_t spu_voice_samples_native[24*28];\n";
+    source << "uint8_t spu_voice_stage_native[24];\n";
+    source << "uint8_t spu_voice_active_native[24];\n";
+    source << "uint8_t spu_voice_loaded_native[24];\n";
     source << "uint32_t spu_control_native;\n";
     source << "uint32_t force_cd_audio_native;\n";
     source << "uint32_t cd_last_channel_native;\n";
@@ -322,12 +338,10 @@ void MipsWindowsLowerer::lower(
         }else if(sector_stride==2048u&&size!=2048u){
             write_windows_trace("cd_user_track_mode_unsupported_lba=",lba);return false;
         }
-        const uint64_t offset=(uint64_t)lba*sector_stride+data_offset;
+        uint64_t offset=(uint64_t)lba*sector_stride+data_offset;
         if(offset>image_size||read_size>image_size-offset){
             write_windows_trace("cd_track_read_outside_image_lba=",lba);return false;
         }
-        long offset_high=(long)(offset>>32u);
-        const uint32_t offset_low=(uint32_t)offset;
         uint32_t count=0;
         if(sector_stride==2352u){
             uint8_t sync[12]{},header[12]{};
@@ -351,10 +365,15 @@ void MipsWindowsLowerer::lower(
             cd_last_audio_track_native=0u;
         }
         if(sector_stride==2352u&&(cd_last_submode_native&4u)!=0u)read_size=2328u;
+        if(cd_last_audio_track_native&&sector_stride==2352u){
+            offset=(uint64_t)lba*sector_stride;
+            read_size=2340u;
+        }
         if(offset>image_size||read_size>image_size-offset){
             write_windows_trace("cd_track_read_outside_image_lba=",lba);return false;
         }
-        offset_high=(long)(offset>>32u);
+        long offset_high=(long)(offset>>32u);
+        const uint32_t offset_low=(uint32_t)offset;
         if(SetFilePointer(image,(long)offset_low,&offset_high,0)!=offset_low ||
            offset_high!=(long)(offset>>32u) ||
            !ReadFile(image,data+destination_offset,read_size,&count,0) ||
@@ -432,7 +451,80 @@ static uint32_t queue_native_cd_audio(){
         }
     }
     runtime_audio_frames_native+=frames;
+    if(force_cd_audio_native&&cd_last_audio_track_native&&frames>=2u){
+        write_windows_trace("runtime_audio_cdda_0=",runtime_audio_interleaved_native[0]&0xffffu);
+        write_windows_trace("runtime_audio_cdda_1=",runtime_audio_interleaved_native[1]&0xffffu);
+        write_windows_trace("runtime_audio_cdda_2=",runtime_audio_interleaved_native[2]&0xffffu);
+        write_windows_trace("runtime_audio_cdda_3=",runtime_audio_interleaved_native[3]&0xffffu);
+    }
     return frames;
+}
+static uint32_t mix_native_spu_audio(){
+    if(!(spu_control_native&0x8000u))return 0;
+    uint32_t frames=735u,active=0;
+    uint32_t active_voices=0;
+    for(uint32_t frame=0;frame<frames;++frame){
+        int32_t left=0,right=0;uint32_t frame_voices=0;
+        for(uint32_t voice=0;voice<24u;++voice){
+            if(!spu_voice_active_native[voice]||!spu_voice_pitch_native[voice])continue;
+            ++frame_voices;
+            if(!spu_voice_loaded_native[voice]){
+                uint32_t block=spu_voice_block_native[voice];
+                if(block>sizeof(spu_ram_native)-16u){spu_voice_active_native[voice]=0;continue;}
+                uint8_t* data=spu_ram_native+block;uint32_t shift=data[0]&15u,filter=(data[0]>>4)&3u;
+                static const int f0[4]={0,60,115,98},f1[4]={0,0,-52,-55};
+                for(uint32_t sample=0;sample<28u;++sample){
+                    uint8_t packed=data[2u+(sample>>1u)];
+                    int nibble=(int8_t)((sample&1u?packed>>4u:packed)<<4u)>>4;
+                    int64_t value=((int64_t)nibble<<(12u+shift))+(int64_t)spu_voice_old_native[voice]*f0[filter]+(int64_t)spu_voice_older_native[voice]*f1[filter];
+                    int16_t decoded=clamp_audio((int)(value>>6));spu_voice_older_native[voice]=spu_voice_old_native[voice];spu_voice_old_native[voice]=decoded;
+                    spu_voice_samples_native[voice*28u+sample]=decoded;
+                }
+                spu_voice_loaded_native[voice]=1;
+            }
+            uint32_t sample=(spu_voice_phase_native[voice]>>12u)%28u;
+            int32_t wave=spu_voice_samples_native[voice*28u+sample];
+            spu_voice_phase_native[voice]+=spu_voice_pitch_native[voice];
+            if((spu_voice_phase_native[voice]>>12u)>=28u){
+                uint32_t block=spu_voice_block_native[voice];
+                if(block>sizeof(spu_ram_native)-16u){spu_voice_active_native[voice]=0;continue;}
+                uint8_t flags=spu_ram_native[block+1u];spu_voice_phase_native[voice]%=28u<<12;
+                spu_voice_loaded_native[voice]=0;
+                if((flags&1u)!=0u&&(flags&2u)==0u){spu_voice_active_native[voice]=0;continue;}
+                spu_voice_block_native[voice]=(flags&1u)!=0u?spu_voice_repeat_native[voice]:block+16u;
+            }
+            uint32_t& envelope=spu_voice_env_native[voice];
+            uint32_t sustain=(((spu_voice_adsr_lo_native[voice])&15u)+1u)*0x800u;if(sustain>0x7fffu)sustain=0x7fffu;
+            if(spu_voice_stage_native[voice]==0u){
+                uint32_t step=0x2000u>>((spu_voice_adsr_lo_native[voice]>>10)&31u);if(!step)step=1;
+                envelope=envelope>0x7fffu-step?0x7fffu:envelope+step;if(envelope==0x7fffu)spu_voice_stage_native[voice]=1;
+            }else if(spu_voice_stage_native[voice]==1u){
+                uint32_t step=0x400u>>((spu_voice_adsr_lo_native[voice]>>4)&15u);if(!step)step=1;
+                envelope=envelope>sustain?((envelope-sustain<step)?sustain:envelope-step):envelope;if(envelope<=sustain)spu_voice_stage_native[voice]=2;
+            }else if(spu_voice_stage_native[voice]==3u){
+                uint32_t step=0x400u>>(spu_voice_adsr_hi_native[voice]&31u);if(!step)step=1;
+                envelope=envelope>step?envelope-step:0;if(!envelope)spu_voice_active_native[voice]=0;
+            }
+            int32_t level=(wave*(int32_t)envelope)>>15;
+            left+=(level*(int16_t)spu_voice_volume_left_native[voice])>>15;
+            right+=(level*(int16_t)spu_voice_volume_right_native[voice])>>15;
+        }
+        left=(left*(int16_t)spu_main_volume_left_native)>>15;
+        right=(right*(int16_t)spu_main_volume_right_native)>>15;
+        int16_t l=clamp_audio(left),r=clamp_audio(right);
+        runtime_audio_interleaved_native[frame*2u]=l;runtime_audio_interleaved_native[frame*2u+1u]=r;
+        uint32_t magnitude=l<0?(uint32_t)(-l):(uint32_t)l;if(magnitude>runtime_audio_peak_native)runtime_audio_peak_native=magnitude;
+        magnitude=r<0?(uint32_t)(-r):(uint32_t)r;if(magnitude>runtime_audio_peak_native)runtime_audio_peak_native=magnitude;
+        if(l||r){
+            ++active;
+            uint16_t samples[2]={(uint16_t)l,(uint16_t)r};
+            for(uint32_t sample=0;sample<2u;sample++){runtime_audio_checksum_native^=samples[sample]&255u;runtime_audio_checksum_native*=16777619u;runtime_audio_checksum_native^=samples[sample]>>8;runtime_audio_checksum_native*=16777619u;}
+        }
+        if(frame_voices>active_voices)active_voices=frame_voices;
+    }
+    runtime_audio_frames_native+=active?frames:0;
+    write_windows_trace("runtime_audio_voices=",active_voices);
+    return active?frames:0;
 }
 )";
     source << mdec_source << "\nstatic anyps1::MdecPort mdec;\n";
@@ -644,7 +736,39 @@ static uint32_t queue_native_cd_audio(){
         return 0;
     }
 )";
-    source << "if(address>=0x1F801C00u&&address<0x1F801E00u){spu_counter_native+=1u;mmio_state[offset>>2u]=value;if(address==0x1F801DA6u)spu_transfer_address_native=(value&0xffffu)*8u;if(address==0x1F801DAAu)spu_control_native=value&0xffffu;if(address==0x1F801D80u)spu_main_volume_left_native=value&0xffffu;if(address==0x1F801D82u)spu_main_volume_right_native=value&0xffffu;if(address==0x1F801DB0u)spu_cd_volume_left_native=value&0xffffu;if(address==0x1F801DB2u)spu_cd_volume_right_native=value&0xffffu;return 0;}\n";
+    source << R"(if(address>=0x1F801C00u&&address<0x1F801E00u){
+        spu_counter_native+=1u;mmio_state[offset>>2u]=value;
+        if(address==0x1F801DA6u)spu_transfer_address_native=(value&0xffffu)*8u;
+        if(address==0x1F801DAAu)spu_control_native=value&0xffffu;
+        if(address==0x1F801D80u)spu_main_volume_left_native=value&0xffffu;
+        if(address==0x1F801D82u)spu_main_volume_right_native=value&0xffffu;
+        if(address==0x1F801DB0u)spu_cd_volume_left_native=value&0xffffu;
+        if(address==0x1F801DB2u)spu_cd_volume_right_native=value&0xffffu;
+        if(address>=0x1F801C00u&&address<0x1F801D80u){
+            uint32_t voice_offset=address-0x1F801C00u,voice=voice_offset/16u,reg=voice_offset%16u;
+            if(voice<24u){
+                if(reg==0u)spu_voice_volume_left_native[voice]=value&0xffffu;
+                else if(reg==2u)spu_voice_volume_right_native[voice]=value&0xffffu;
+                else if(reg==4u)spu_voice_pitch_native[voice]=value&0xffffu;
+                else if(reg==6u)spu_voice_start_native[voice]=(value&0xffffu)*8u;
+                else if(reg==8u)spu_voice_adsr_lo_native[voice]=value&0xffffu;
+                else if(reg==10u)spu_voice_adsr_hi_native[voice]=value&0xffffu;
+                else if(reg==12u)spu_voice_env_native[voice]=value&0x7fffu;
+                else if(reg==14u)spu_voice_repeat_native[voice]=(value&0xffffu)*8u;
+            }
+        }
+        if(address==0x1F801D88u||address==0x1F801D8Au||address==0x1F801D8Cu||address==0x1F801D8Eu){
+            uint32_t first=address==0x1F801D8Au||address==0x1F801D8Eu?16u:0u;
+            bool key_on=address==0x1F801D88u||address==0x1F801D8Au;
+            for(uint32_t bit=0;bit<16u;++bit)if((value&(1u<<bit))!=0u){
+                uint32_t voice=first+bit;if(voice>=24u)continue;
+                if(key_on){spu_voice_active_native[voice]=1;spu_voice_env_native[voice]=0;spu_voice_stage_native[voice]=0;spu_voice_phase_native[voice]=0;spu_voice_block_native[voice]=spu_voice_start_native[voice];spu_voice_old_native[voice]=spu_voice_older_native[voice]=0;spu_voice_loaded_native[voice]=0;}
+                else spu_voice_stage_native[voice]=3;
+            }
+        }
+        return 0;
+    }
+)";
     source << "if(offset<4096u){mmio_state[offset>>2u]=value;return 0;}return 17;}\n";
     source << "static int host_bios_supported(uint32_t vector,uint32_t function){\n";
     for (const std::uint32_t vector_id : {0xA0u, 0xB0u, 0xC0u}) {
@@ -884,6 +1008,15 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             write_windows_trace("invalid_bios_memory_copy_size=",regs[6]);
             ExitProcess(17u);
         }
+        regs[2]=regs[4];
+    }else if(vector==0xa0u&&function==0x28u){
+        uint32_t address=regs[4]&0x1fffffffu,size=regs[5];
+        if(address>=sizeof(ram)||size>sizeof(ram)-address){
+            write_windows_trace("invalid_bios_bzero_destination=",regs[4]);
+            write_windows_trace("invalid_bios_bzero_size=",size);
+            ExitProcess(17u);
+        }
+        for(uint32_t index=0;index<size;++index)((uint8_t*)ram)[address+index]=0;
         regs[2]=regs[4];
         next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xb0u&&function==0x32u){
@@ -1213,7 +1346,9 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "mmio_state[(0x1100u-0x1000u)>>2u]+=1024u;\n";
     source << "cd_port.advance(mmio_state[0x70u>>2]);\n";
     source << "if(cd_port.advance_read(mmio_state[0x70u>>2],read_cd_sector))ExitProcess(17u);\n";
+    source << "if(cd_last_audio_track_native&&cd_port.staged_size)cd_port.staged_size=2340u;\n";
     source << "uint32_t audio_frames_native=queue_native_cd_audio();if(audio_frames_native&&host_audio_native&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(audio_frames_native*4u))==0)ExitProcess(18u);\n";
+    source << "uint32_t voice_frames_native=mix_native_spu_audio();if(voice_frames_native&&host_audio_native&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(voice_frames_native*4u))==0)ExitProcess(18u);\n";
     source << "write_windows_trace(\"runtime_audio_frames=\",(uint32_t)runtime_audio_frames_native);write_windows_trace(\"runtime_audio_peak=\",runtime_audio_peak_native);write_windows_trace(\"runtime_audio_checksum=\",(uint32_t)runtime_audio_checksum_native);\n";
     source << "write_windows_trace(\"runtime_cd_command=\",cd_port.last_command);write_windows_trace(\"runtime_cd_flags=\",cd_port.flags);write_windows_trace(\"runtime_cd_enable=\",cd_port.enable);write_windows_trace(\"runtime_irq_status=\",mmio_state[0x70u>>2]);write_windows_trace(\"runtime_irq_mask=\",mmio_state[0x74u>>2]);\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
@@ -1339,27 +1474,27 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                           << std::setw(8) << block_address << std::dec
                           << "u:\n";
                 }
-                std::uint32_t compare_word = 0u;
-                std::uint32_t branch_word = 0u;
+                std::uint32_t prior_compare_word = 0u;
+                std::uint32_t prior_branch_word = 0u;
                 if (read_mips_planned_word(
-                        plan, data, block_address - 8u, compare_word) &&
+                        plan, data, block_address - 8u, prior_compare_word) &&
                     read_mips_planned_word(
-                        plan, data, block_address - 4u, branch_word)) {
+                        plan, data, block_address - 4u, prior_branch_word)) {
                     const std::uint32_t compare_opcode =
-                        compare_word >> 26;
+                        prior_compare_word >> 26;
                     const std::uint32_t compare_rd =
-                        (compare_word >> 11) & 31u;
+                        (prior_compare_word >> 11) & 31u;
                     const std::uint32_t branch_opcode =
-                        branch_word >> 26;
+                        prior_branch_word >> 26;
                     const std::uint32_t branch_rs =
-                        (branch_word >> 21) & 31u;
+                        (prior_branch_word >> 21) & 31u;
                     const std::uint32_t branch_rt =
-                        (branch_word >> 16) & 31u;
+                        (prior_branch_word >> 16) & 31u;
                     const std::uint32_t branch_imm =
-                        branch_word & 0xFFFFu;
+                        prior_branch_word & 0xFFFFu;
                     if (word == 0u &&
                         compare_opcode == 0u &&
-                        compare_word == 0x0043082Bu &&
+                        prior_compare_word == 0x0043082Bu &&
                         branch_opcode == 0x05u &&
                         branch_rs == compare_rd &&
                         branch_rt == 0u) {

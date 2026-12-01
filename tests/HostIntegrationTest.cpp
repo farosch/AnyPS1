@@ -94,10 +94,10 @@ int main()
         if (b0_card_info.kind != anyps1::Ps1BiosCallKind::B0Unknown38) {
             throw std::runtime_error("B0 card-info BIOS call mapping failed");
         }
-        const anyps1::Ps1BiosCallPlan b0_unknown_4b =
+        const anyps1::Ps1BiosCallPlan b0_start_card2 =
             anyps1::map_ps1_bios_call(0xB0u, 0x4Bu);
-        if (b0_unknown_4b.kind != anyps1::Ps1BiosCallKind::B0Unknown4B) {
-            throw std::runtime_error("B0 0x4B BIOS call mapping failed");
+        if (b0_start_card2.kind != anyps1::Ps1BiosCallKind::B0StartCard2) {
+            throw std::runtime_error("B0 StartCARD2 BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_get_timer =
             anyps1::map_ps1_bios_call(0xB0u, 0x41u);
@@ -135,11 +135,43 @@ int main()
             anyps1::Ps1BiosCallKind::B0Unknown20) {
             throw std::runtime_error("B0 0x20 BIOS call mapping failed");
         }
-        const anyps1::Ps1BiosCallPlan b0_unknown_4a =
+        const anyps1::Ps1BiosCallPlan b0_init_card2 =
             anyps1::map_ps1_bios_call(0xB0u, 0x4Au);
-        if (b0_unknown_4a.kind !=
-            anyps1::Ps1BiosCallKind::B0Unknown4A) {
-            throw std::runtime_error("B0 0x4A BIOS call mapping failed");
+        if (b0_init_card2.kind !=
+                anyps1::Ps1BiosCallKind::B0InitCard2 ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xB0u, 0x4Au).effect !=
+                anyps1::Ps1BiosEffect::InitializeCard) {
+            throw std::runtime_error("B0 InitCARD2 BIOS call mapping failed");
+        }
+        if (anyps1::map_ps1_bios_call(0xB0u, 0x4Bu).kind !=
+                anyps1::Ps1BiosCallKind::B0StartCard2 ||
+            anyps1::map_ps1_bios_call(0xB0u, 0x4Cu).kind !=
+                anyps1::Ps1BiosCallKind::B0StopCard2) {
+            throw std::runtime_error("B0 CARD2 start/stop mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan a0_init_96 =
+            anyps1::map_ps1_bios_call(0xA0u, 0x71u);
+        if (a0_init_96.kind != anyps1::Ps1BiosCallKind::A0Init96 ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xA0u, 0x71u).effect !=
+                anyps1::Ps1BiosEffect::InitializeDevice96) {
+            throw std::runtime_error("A0 _96_init BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan a0_bzero =
+            anyps1::map_ps1_bios_call(0xA0u, 0x28u);
+        if (a0_bzero.kind != anyps1::Ps1BiosCallKind::A0Bzero ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xA0u, 0x28u).effect !=
+                anyps1::Ps1BiosEffect::ZeroMemory) {
+            throw std::runtime_error("A0 bzero BIOS call mapping failed");
+        }
+        if (anyps1::map_ps1_bios_call(0xA0u, 0x70u).kind !=
+                anyps1::Ps1BiosCallKind::A0InitBu ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xA0u, 0x70u).effect !=
+                anyps1::Ps1BiosEffect::InitializeBu) {
+            throw std::runtime_error("A0 _bu_init BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan a0_setjmp =
             anyps1::map_ps1_bios_call(0xA0u, 0x13u);
@@ -276,13 +308,7 @@ int main()
             std::pair<std::uint32_t, std::uint32_t>{0xB0u, 0x4Bu},
             std::pair<std::uint32_t, std::uint32_t>{0xC0u, 0x39u},
         }) {
-            if (supported_call.second == 0x4Bu &&
-                anyps1::is_supported_ps1_bios_call(
-                    supported_call.first, supported_call.second)) {
-                throw std::runtime_error("unknown B0 0x4B call must remain unsupported");
-            }
-            if (supported_call.second != 0x4Bu &&
-                !anyps1::is_supported_ps1_bios_call(
+            if (!anyps1::is_supported_ps1_bios_call(
                     supported_call.first, supported_call.second)) {
                 throw std::runtime_error("supported BIOS call parity mapping failed");
             }

@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from extract_psx_game import extract_game, parse_cue
+from inventory_native_runtime import parse_runtime_trace
+
+
+SECTOR_SIZE = 2352
+
+
+def materialize_cue_image(cue: Path, output: Path) -> None:
+    tracks = parse_cue(cue)
+    size = 0
+    for track in tracks:
+        source = cue.parent / track.bin_file
+        end = track.file_start_lba * SECTOR_SIZE + source.stat().st_size
+        size = max(size, end)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("wb") as image:
+        image.truncate(size)
+        for track in tracks:
+            source = cue.parent / track.bin_file
+            image.seek(track.file_start_lba * SECTOR_SIZE)
+            with source.open("rb") as stream:
+                while chunk := stream.read(1024 * 1024):
+                    image.write(chunk)
+
+
+def run_process(
+        command: list[str],
+        cwd: Path,
+        timeout: int,
+        environment: dict[str, str] | None = None) -> tuple[int, str, bool]:
+    try:
+        for attempt in range(3):
+            try:
+                completed = subprocess.run(
+                    command,
+                    cwd=cwd,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    check=False)
+                return (
+                    completed.returncode,
+                    completed.stdout + completed.stderr,
+                    False,
+                )
+            except PermissionError:
+                if attempt == 2:
+                    raise
+                time.sleep(0.25 * (attempt + 1))
+    except subprocess.TimeoutExpired as error:
+        stdout = error.stdout or ""
+        stderr = error.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        return 124, stdout + stderr, True
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Freshly extract, relink, and sample all reference CUEs")
+    parser.add_argument("--relinker", type=Path, required=True)
+    parser.add_argument("--reference-root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--seconds", type=int, default=15)
+    args = parser.parse_args()
+
+    target = "windows" if args.relinker.suffix.casefold() == ".exe" else "linux"
+    results = []
+    cues = sorted(args.reference_root.rglob("*.cue")) + sorted(
+        args.reference_root.rglob("*.CUE"))
+    runtime_root = args.relinker.resolve().parent.parent
+    with tempfile.TemporaryDirectory(
+            prefix="anyps1-live-audio-", dir=runtime_root) as directory:
+        root = Path(directory)
+        for index, cue in enumerate(cues):
+            work = root / f"disc-{index}"
+            image = root / f"disc-{index}.bin"
+            manifest = extract_game(cue, work)
+            materialize_cue_image(cue, image)
+            relink, relink_trace, _ = run_process(
+                [str(args.relinker), "--target", target, str(work)],
+                args.relinker.resolve().parent,
+                120)
+            binary = work / ("game.exe" if target == "windows" else "game.elf")
+            if relink != 0 or not binary.is_file():
+                results.append({
+                    "cue": str(cue),
+                    "bootExecutable": manifest["boot_entry"],
+                    "relinkExit": relink,
+                    "trace": relink_trace,
+                })
+                continue
+            environment = os.environ.copy()
+            environment.update({
+                "ANYPS1_CD_RAW_TRACK": str(image),
+                "ANYPS1_TEST_HEADLESS": "1",
+                "ANYPS1_TRACE_VIEWPORT": "1",
+                "SDL_VIDEO_DRIVER": "dummy",
+                "SDL_AUDIO_DRIVER": "dummy",
+            })
+            exit_code, trace, timed_out = run_process(
+                [str(binary)],
+                work,
+                args.seconds,
+                environment)
+            parsed = parse_runtime_trace(trace)
+            results.append({
+                "cue": str(cue),
+                "bootExecutable": manifest["boot_entry"],
+                "exitCode": exit_code,
+                "timedOut": timed_out,
+                "frames": parsed["frames"],
+                "vramChecksum": parsed["vramChecksum"],
+                "counters": parsed["counters"],
+                "lastBiosGap": (
+                    re.findall(
+                        r"unsupported_bios_(?:vector|function)=0x"
+                        r"([0-9a-fA-F]+)",
+                        trace)[-2:]
+                ),
+                "audioOutputObserved": bool(
+                    parsed["counters"].get("audio_peak")),
+            })
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(
+        json.dumps({"discs": results}, indent=2) + "\n",
+        encoding="utf-8")
+    print(json.dumps({"discs": results}, sort_keys=True))
+    failed = [
+        result["cue"]
+        for result in results
+        if result.get("relinkExit", 0) != 0
+    ]
+    if failed:
+        print("failed to relink: " + ", ".join(failed), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
