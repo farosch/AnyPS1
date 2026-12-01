@@ -69,6 +69,25 @@ set_tests_properties(live_relink_gap_report PROPERTIES
     RUN_SERIAL TRUE
     ENVIRONMENT "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 
+add_test(NAME live_real_audio_inventory
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/inventory_real_audio.py
+        --reference-root ${CMAKE_SOURCE_DIR}/references
+        --output ${CMAKE_BINARY_DIR}/real-audio-inventory.json)
+add_test(NAME check_real_audio_inventory
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_real_audio_inventory.py
+        ${CMAKE_BINARY_DIR}/real-audio-inventory.json)
+add_test(NAME repeat_real_audio_inventory
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/inventory_real_audio.py
+        --reference-root ${CMAKE_SOURCE_DIR}/references
+        --output ${CMAKE_BINARY_DIR}/real-audio-inventory-repeat.json)
+add_test(NAME compare_real_audio_inventory
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/compare_real_audio_inventories.py
+        ${CMAKE_BINARY_DIR}/real-audio-inventory.json
+        ${CMAKE_BINARY_DIR}/real-audio-inventory-repeat.json)
+set_tests_properties(live_real_audio_inventory PROPERTIES
+    TIMEOUT 600
+    RUN_SERIAL TRUE)
+
 add_executable(anyps1_relinker_test RelinkerTest.cpp)
 target_include_directories(anyps1_relinker_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(anyps1_relinker_test PRIVATE anyps1_relinker)

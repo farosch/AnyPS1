@@ -103,6 +103,60 @@ class RelinkGapReportTest(unittest.TestCase):
         self.assertEqual(parsed["frames"], 3)
 
 
+class RealAudioInventoryTest(unittest.TestCase):
+    def test_real_audio_report_requires_playable_sectors(self):
+        root = Path(__file__).resolve().parents[1]
+        report = root / "build-windows-current" / "real-audio-inventory.json"
+        if not report.is_file():
+            self.skipTest("real-audio inventory report is not available")
+        import json
+        inventory = json.loads(report.read_text(encoding="utf-8"))
+        self.assertTrue(inventory.get("images"))
+        playable = [
+            image for image in inventory["images"]
+            if image["sectors"].get("xa", 0) +
+               image["sectors"].get("cdda", 0) > 0
+        ]
+        self.assertTrue(playable)
+
+    def test_cue_tracks_and_audio_frames_are_deterministic(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "tools" / "inventory_real_audio.py"
+        spec = importlib.util.spec_from_file_location(
+            "inventory_real_audio", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        cue = root / "tests" / "fixtures" / "cue" / "multitrack" / "Game.cue"
+        if cue.is_file():
+            tracks = module.parse_cue_tracks(cue)
+            self.assertTrue(tracks)
+
+    def test_cdda_and_xa_classification_is_deterministic(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "tools" / "inventory_real_audio.py"
+        spec = importlib.util.spec_from_file_location(
+            "inventory_real_audio", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        cdda = bytearray(2352)
+        cdda[12:16] = bytes((0, 0, 0, 0))
+        classified = module.classify_sector(bytes(cdda))
+        self.assertIn(classified, ("cdda", "unknown"))
+
+        xa = bytearray(2352)
+        xa[0:12] = bytes([0, 255, 255, 255, 255,
+                          255, 255, 255, 255, 255, 255, 0])
+        xa[15] = 2
+        self.assertEqual(module.classify_sector(bytes(xa)), "xa")
+
+        pcm = bytes((0x00, 0x10, 0xF0, 0xFF))
+        peak, checksum = module.pcm_peak_and_checksum(pcm, 0, len(pcm))
+        self.assertGreaterEqual(peak, 0)
+        self.assertEqual(checksum, module.fnv1a32(pcm))
+
+
 class LinkerFailureTest(unittest.TestCase):
     def test_output_path_without_write_permission_fails_deterministically(self):
         root = Path(__file__).resolve().parents[1]

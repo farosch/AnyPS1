@@ -553,6 +553,13 @@ int main()
                 throw std::runtime_error(
                     "CD-DA frame count did not advance exactly");
             }
+            devices.note_cd_da_sector();
+            devices.note_xa_sector();
+            if (devices.cd_da_sector_count_value() != 1u ||
+                devices.xa_sector_count_value() != 1u) {
+                throw std::runtime_error(
+                    "CD-DA/XA sector accounting did not advance exactly");
+            }
             devices.tick(1u);
             std::int16_t left[735]{};
             std::int16_t right[735]{};
@@ -872,6 +879,20 @@ int main()
                 host_error.empty()
                     ? "disc runtime sector read failed"
                     : host_error);
+        }
+        anyps1::DiscImageRuntime raw_disc_runtime;
+        if (!raw_disc_runtime.open_disc(disc.string(), true, host_error)) {
+            throw std::runtime_error(host_error);
+        }
+        std::uint8_t raw_sector[4]{};
+        if (raw_disc_runtime.read_sector(
+                0,
+                raw_sector,
+                sizeof(raw_sector),
+                host_error) ||
+            host_error.find("outside disc image") == std::string::npos) {
+            throw std::runtime_error(
+                "raw disc mode did not reject a mismatched 2048 fixture");
         }
         disc_runtime.close_disc();
         {

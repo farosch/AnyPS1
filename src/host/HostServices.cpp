@@ -5,6 +5,7 @@
 
 #include <array>
 #include <chrono>
+#include <limits>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -869,6 +870,20 @@ bool NativeHostLoopRuntime::initialize(
         impl_->initialized = true;
         impl_->gpu_vram.assign(1024u * 512u, 0u);
         impl_->last_frame_time = std::chrono::steady_clock::now();
+        std::string storage_error;
+        const std::string disc_path =
+            environment_value("ANYPS1_DISC_IMAGE");
+        if (!disc_path.empty()) {
+            if (!impl_->disc.open_disc(disc_path, true, storage_error)) {
+                error = storage_error;
+                return false;
+            }
+        } else if (std::filesystem::exists("disc.bin")) {
+            if (!impl_->disc.open_disc("disc.bin", true, storage_error)) {
+                error = storage_error;
+                return false;
+            }
+        }
         error.clear();
         return true;
     }
@@ -1209,6 +1224,12 @@ int NativeHostLoopRuntime::mmio_write(
             devices.cd_port.last_command = command;
             devices.cd_port.parameters = 0;
             devices.cd_port.drive_status = impl_->cd_read_active ? 0x22u : 0u;
+            if (impl_->cd_read_active) {
+                impl_->cd_lba =
+                    devices.cd_port.location_frames >= 150u
+                        ? devices.cd_port.location_frames - 150u
+                        : 0u;
+            }
             return 0;
         }
     }
@@ -1237,10 +1258,32 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                 disc_error)) {
             std::int16_t left[735]{};
             std::int16_t right[735]{};
-            const std::size_t frame_count =
-                sector.size() / 4u < 735u
-                    ? sector.size() / 4u
-                    : 735u;
+        const bool xa_sector =
+            sector[15] == 2u &&
+            sector[12] >= 1u &&
+            sector[12] <= 2u;
+        std::size_t frame_count = 0u;
+        if (xa_sector) {
+            impl_->devices.note_xa_sector();
+            const std::size_t payload_offset = 24u;
+            frame_count = (sector.size() - payload_offset) / 128u;
+            if (frame_count > 735u) frame_count = 735u;
+            for (std::size_t frame = 0u;
+                 frame < frame_count;
+                 ++frame) {
+                const std::size_t block =
+                    payload_offset + frame * 128u;
+                left[frame] = static_cast<std::int16_t>(
+                    sector[block] |
+                    (sector[block + 1u] << 8));
+                right[frame] = static_cast<std::int16_t>(
+                    sector[block + 2u] |
+                    (sector[block + 3u] << 8));
+            }
+        } else {
+            impl_->devices.note_cd_da_sector();
+            frame_count = sector.size() / 4u;
+            if (frame_count > 735u) frame_count = 735u;
             for (std::size_t frame = 0u;
                  frame < frame_count;
                  ++frame) {
@@ -1252,11 +1295,11 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                     sector[offset + 2u] |
                     (sector[offset + 3u] << 8));
             }
-            impl_->devices.submit_cd_audio(
-                left,
-                right,
-                frame_count);
+        }
+        impl_->devices.submit_cd_audio(left, right, frame_count);
             ++impl_->cd_lba;
+        } else if (!impl_->disc.is_open()) {
+            impl_->cd_read_active = false;
         }
     }
     constexpr std::size_t audio_frames = 735u;
@@ -1557,13 +1600,37 @@ bool DiscImageRuntime::read_sector(
         error = "disc sector buffer is too large";
         return false;
     }
+    const std::uint64_t absolute_sector =
+        static_cast<std::uint64_t>(lba);
+    if (absolute_sector > (std::numeric_limits<std::uint64_t>::max() /
+                           sector_size)) {
+        error = "disc sector LBA overflow";
+        return false;
+    }
+    std::ifstream size_probe(bin_path_, std::ios::binary | std::ios::ate);
+    if (!size_probe) {
+        error = "cannot reopen disc image";
+        return false;
+    }
+    const std::streamoff image_size = size_probe.tellg();
+    if (image_size < 0) {
+        error = "cannot determine disc image size";
+        return false;
+    }
+    const std::streamoff sector_offset =
+        static_cast<std::streamoff>(absolute_sector) * sector_size +
+        payload_offset;
+    if (sector_offset < 0 ||
+        sector_offset + static_cast<std::streamoff>(size) > image_size) {
+        error = "disc sector read is outside disc image";
+        return false;
+    }
     std::ifstream disc(bin_path_, std::ios::binary);
     if (!disc) {
         error = "cannot reopen disc image";
         return false;
     }
-    disc.seekg(
-        static_cast<std::streamoff>(lba) * sector_size + payload_offset);
+    disc.seekg(sector_offset);
     disc.read(reinterpret_cast<char*>(data),
               static_cast<std::streamsize>(size));
     if (disc.gcount() != static_cast<std::streamsize>(size)) {

@@ -47,6 +47,9 @@
   stores `0` at `0x1F8010F4`. No guest store to GPU DMA2 MADR/BCR/CHCR
   `0x1F8010A0/A4/A8` was observed; resolve the startup CFG/address sequence
   that should precede those GPU DMA writes.
+  Real-disc XA/CD-DA inventory is reproducible across repeated runs, with
+  deterministic sector, peak, FNV-1a, and SHA-256 evidence. Relinked
+  cross-game SDL audio output remains open until real gameplay smoke is verified.
 - [ ] Restore Tony Hawk past JR `0x800AF504`; the native runtime incorrectly
   reaches embedded data at `0x800AF510`. GPU output remains zero.
   Zero/JALR targets and low return addresses are reported explicitly; preserve
@@ -77,14 +80,10 @@
   consecutive LBAs `0x1efa9` through `0x1efc7`, then reached an undispatched
   PC `0x800a0030` without a changed frame. Those LBAs fall inside a movie
   file on the rebuilt track; do not lower that payload as executable code.
-  Repeated host presentations are not game-produced frames:
-  compare `runtime_changed_frames` and `runtime_viewport_checksum` rather
-  than `runtime_steps` or `runtime_frame` alone. Discs 2-3 remain unverified.
-- [ ] Verify real gameplay audio relinking across the same reference games.
-  SDL3 audio and SPU state bridges exist, but XA/CD-DA source writes and
-  timing need cross-game verification.
-  Synthetic DMA1 XA frame counting and CD-DA frame accounting now pass host
-  fixtures; real-disc peak/checksum verification remains open.
+  Repeated presentations are not game-produced frames; use
+  `runtime_changed_frames` and `runtime_viewport_checksum`. Raw 2048/2352
+  bounds and host Setloc/ReadN state now pass synthetic coverage, but live
+  original-layout startup and Discs 2–3 remain unverified.
 - [ ] Verify Tomorrow Never Dies first-frame startup. The PAL Europe disc
   image boots `SLES_013.24` on Windows and advances through 249 host frames
   with real CD/SPU/DMA state. DMA source `0x1e010`, CHCR
@@ -103,10 +102,10 @@
 ## Real gameplay output
 
 - [ ] Resolve live FFVII effective-address store delivery. Synthetic MADR,
-  BCR, and CHCR store fixtures pass, but live FFVII traces stores to
-  `0x1F8010F0`/`0x1F8010F4` and never reaches GPU DMA2 MADR/BCR/CHCR
-  `0x1F8010A0`/`0x1F8010A4`/`0x1F8010A8`. Trace generic effective-address
-  construction and store delay-slot state; do not title-special-case addresses.
+  BCR, and CHCR store fixtures pass, but live FFVII has observed only
+  `0x1F8010F0`/`0x1F8010F4` peripheral writes and no GPU DMA2
+  MADR/BCR/CHCR writes. Trace generic effective-address construction and
+  store delay-slot state; do not title-special-case addresses.
 - [x] Implement generic COP0 `LWC0` lowering. A synthetic fixture now
   verifies Linux ELF and Windows PE lowering; exact Tekken reserved encodings
   remain open.
@@ -129,11 +128,16 @@
   preserve no emulator-style MIPS or BIOS runtime, and verify gameplay frames
   for the available reference games. GP0 rectangles/polygons/transfers, GP1
   display state, DMA block/linked-list fixtures, and changed-frame checksums
-  pass; live FFVII still reaches no DMA source/MADR and has zero VRAM writes
-  and an unchanged VRAM checksum.
+  pass on both targets; live gameplay frame verification remains open.
 - [ ] Implement real game audio through relinking: lower PS1 SPU/XA/CD-DA state
   into native SDL3 audio output, preserve no emulator-style runtime loop, and
   verify audio generation for the available reference games.
+  Real-disc XA/CD-DA inventory is reproducible across repeated 1263-image
+  runs, with deterministic peak and SHA-256 evidence. Cross-game relinked
+  SDL/peak/checksum output remains open until real gameplay smoke is verified.
+  Real-disc inventory now reports deterministic XA/CD-DA sector, frame,
+  peak, FNV-1a, and SHA-256 evidence in `real-audio-inventory.json`, but
+  cross-game relinked SDL output peak/checksum verification remains open.
   Add cross-game XA/CD-DA timing fixtures, verify channel volume/ADSR state,
   and compare generated audio peaks/checksums rather than only SPU register
   write counters.

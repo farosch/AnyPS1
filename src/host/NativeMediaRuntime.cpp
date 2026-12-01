@@ -689,6 +689,26 @@ std::uint64_t NativeMediaRuntime::cd_da_sample_frame_count_value() const
     return cd_da_sample_frame_count;
 }
 
+std::uint64_t NativeMediaRuntime::xa_sector_count_value() const
+{
+    return xa_sector_count;
+}
+
+std::uint64_t NativeMediaRuntime::cd_da_sector_count_value() const
+{
+    return cd_da_sector_count;
+}
+
+void NativeMediaRuntime::note_xa_sector()
+{
+    ++xa_sector_count;
+}
+
+void NativeMediaRuntime::note_cd_da_sector()
+{
+    ++cd_da_sector_count;
+}
+
 void NativeMediaRuntime::submit_cd_audio(
     const std::int16_t* left,
     const std::int16_t* right,

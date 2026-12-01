@@ -52,6 +52,8 @@ struct NativeMediaRuntime {
     std::array<std::int16_t, 735u> cd_audio_right{};
     std::array<std::int32_t, 256u> reverb_buffer{};
     std::size_t cd_audio_frames = 0u;
+    std::uint64_t xa_sector_count = 0u;
+    std::uint64_t cd_da_sector_count = 0u;
     std::size_t reverb_index = 0u;
     std::uint32_t gpu_gp0_mode = 0u;
     std::uint32_t gpu_gp0_x = 0u;
@@ -137,6 +139,10 @@ struct NativeMediaRuntime {
     std::uint64_t spu_dma_word_count_value() const;
     std::uint64_t xa_sample_frame_count_value() const;
     std::uint64_t cd_da_sample_frame_count_value() const;
+    std::uint64_t xa_sector_count_value() const;
+    std::uint64_t cd_da_sector_count_value() const;
+    void note_xa_sector();
+    void note_cd_da_sector();
     void submit_cd_audio(
         const std::int16_t* left,
         const std::int16_t* right,
