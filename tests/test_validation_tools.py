@@ -1,5 +1,6 @@
 import hashlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -107,24 +108,51 @@ class UnsupportedInstructionInventoryTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         executables = []
-        references = root / "references" / "games"
-        for game in references.glob("*Metal Gear Solid*"):
-            for disc in game.glob("disc*"):
-                for candidate in disc.iterdir():
-                    if not candidate.is_file():
-                        continue
-                    with candidate.open("rb") as stream:
-                        if stream.read(8) == b"PS-X EXE":
-                            executables.append(candidate)
-        executables.sort()
-        self.assertGreaterEqual(len(executables), 2)
-        for executable in executables:
-            report = module.inventory(executable)
-            self.assertEqual(
-                report["unsupported_count"],
-                0,
-                executable,
-            )
+        references = root / "references"
+        for candidate in references.rglob("*"):
+            if "metal gear solid" not in str(
+                    candidate.parent).casefold() or not candidate.is_file():
+                continue
+            with candidate.open("rb") as stream:
+                if stream.read(8) == b"PS-X EXE":
+                    executables.append(candidate)
+        with tempfile.TemporaryDirectory(prefix="anyps1-mgs-audit-") as temp:
+            if len(executables) < 2:
+                cues = sorted(
+                    cue for cue in references.rglob("*.cue")
+                    if "metal gear solid" in str(cue.parent).casefold())
+                if cues:
+                    completed = subprocess.run(
+                        [
+                            sys.executable,
+                            str(root / "tools" / "extract_psx_game.py"),
+                            *(str(cue) for cue in cues),
+                            "--output",
+                            temp,
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=120,
+                    )
+                    self.assertEqual(
+                        completed.returncode,
+                        0,
+                        completed.stderr.decode("utf-8", errors="replace"))
+                    for candidate in Path(temp).rglob("*"):
+                        if not candidate.is_file():
+                            continue
+                        with candidate.open("rb") as stream:
+                            if stream.read(8) == b"PS-X EXE":
+                                executables.append(candidate)
+            executables.sort()
+            self.assertGreaterEqual(len(executables), 2)
+            for executable in executables:
+                report = module.inventory(executable)
+                self.assertEqual(
+                    report["unsupported_count"],
+                    0,
+                    executable,
+                )
 
 
 class RelinkGapReportTest(unittest.TestCase):

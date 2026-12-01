@@ -88,7 +88,7 @@ bool is_shared_runtime_symbol(const std::string& line)
         "indirect_jump:", "print_diag:",
         "dispatch_pending_irq:", "dispatch_pending_irq_done:",
         "bios_irq_return:", "bios_irq_reset:", "bios_irq_hook:",
-        "bios_copy_memory:", "bios_copy_string:", "bios_compare_strings:",
+        "bios_copy_memory:", "bios_zero_memory:", "bios_copy_string:", "bios_compare_strings:",
         "bios_compare_strings_unbounded:",
         "bios_save_regs:",
         "bios_b0_dynamic:", "bios_a0_dynamic:", "bios_c0_dynamic:",
@@ -765,6 +765,22 @@ void MipsLinuxLowerer::lower(
     source << "cmpl %ecx, %r10d\n";
     source << "jb bios_copy_memory_forward_loop\n";
     source << "bios_copy_memory_done:\n";
+    source << "ret\n";
+    source << "bios_zero_memory:\n";
+    source << "movl 16(%r12), %eax\n";
+    source << "movl %eax, 8(%r12)\n";
+    source << "andl $0x1FFFFFFF, %eax\n";
+    source << "movl 20(%r12), %ecx\n";
+    source << "cmpl $0x200000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "movl $0x200000, %edx\n";
+    source << "subl %eax, %edx\n";
+    source << "cmpl %edx, %ecx\n";
+    source << "ja memory_fault_exit\n";
+    source << "leaq ram(%rip), %rdi\n";
+    source << "addq %rax, %rdi\n";
+    source << "xorl %eax, %eax\n";
+    source << "rep stosb\n";
     source << "ret\n";
     source << "bios_copy_string:\n";
     source << "movl 20(%r12), %edx\n";
@@ -2249,6 +2265,8 @@ void MipsLinuxLowerer::lower(
                                        ? "jne 6f\n"
                                        : function == 0x2Au
                                        ? "jne 3f\n"
+                                       : function == 0x28u
+                                       ? "jne 7f\n"
                                        : function == 0x18u
                                        ? "jne 5f\n"
                                        : function == 0x19u
@@ -2271,6 +2289,9 @@ void MipsLinuxLowerer::lower(
                             output << "jne 3f\n";
                             output << "call bios_copy_memory\n";
                             output << "jmp bios_dynamic_preserve_return\n3:\n";
+                        } else if (function == 0x28u) {
+                            output << "call bios_zero_memory\n";
+                            output << "jmp bios_dynamic_preserve_return\n7:\n";
                         } else if (function == 0x18u) {
                             output << "call bios_compare_strings\n";
                             output << "jmp bios_dynamic_preserve_return\n5:\n";
@@ -2462,6 +2483,10 @@ void MipsLinuxLowerer::lower(
                         output << "jne 3f\n";
                         output << "call bios_copy_memory\n";
                         output << "jmp " << preserve_return_label << "\n3:\n";
+                    } else if (function == 0x28u) {
+                        output << "jne 7f\n";
+                        output << "call bios_zero_memory\n";
+                        output << "jmp " << preserve_return_label << "\n7:\n";
                     } else if (function == 0x18u) {
                         output << "jne 5f\n";
                         output << "call bios_compare_strings\n";

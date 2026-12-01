@@ -22,6 +22,7 @@ MEDIA_COUNTERS = (
     "audio_frames",
     "audio_peak",
     "audio_checksum",
+    "audio_voices",
 )
 
 TRACE_PATTERNS = {

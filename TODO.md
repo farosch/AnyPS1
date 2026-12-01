@@ -139,5 +139,13 @@
   588 frames, peak `0x2000`, checksum `0xc376c6ba`. The inventory now requires
   the XA audio submode bit instead of classifying all MODE2 sectors as audio.
   Repeat inventories and cross-reference analysis pass deterministically.
-  Full-disc native output comparison remains open for the other reference
-  games because no complete local disc images are currently available.
+  All 10 local CUE/BIN disc images now pass native relink audio equivalence:
+  the first non-silent XA sector from every disc matches an independent
+  decoder, and both Tekken 3 and Castlevania CD-DA tracks match raw PCM
+  output. Fresh extraction and live relinking cover the current regional
+  executables; MGS renders a changed GPU frame and reaches a static
+  executable overlay, while THPS reaches GPU VRAM output and Spyro initializes
+  SPU state. Those live games still report zero active SPU voices because
+  their startup paths have not yet reached a verified key-on after SPU DMA.
+  A cross-game CTest now records those counters and the next BIOS/runtime gap
+  from freshly extracted CUE images.

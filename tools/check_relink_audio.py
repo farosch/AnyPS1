@@ -9,6 +9,9 @@ import tempfile
 from pathlib import Path
 
 
+SECTOR_SIZE = 2352
+
+
 def clamp16(value: int) -> int:
     return max(-32768, min(32767, value))
 
@@ -92,17 +95,97 @@ def decode_reference_xa(
     return resampled_left, resampled_right, peak, fnv1a32(bytes(interleaved))
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Verify relinked native output against a real CD audio sector")
-    parser.add_argument("--relinker", type=Path, required=True)
-    parser.add_argument("--fixture", type=Path, required=True)
-    parser.add_argument("--disc", type=Path, required=True)
-    parser.add_argument("--timeout", type=int, default=20)
-    args = parser.parse_args()
-    if not args.disc.is_file():
-        print(f"real disc image missing: {args.disc}")
-        return 0
+def cue_tracks(cue: Path) -> list[dict]:
+    tracks = []
+    current_file = None
+    for raw_line in cue.read_text(
+            encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if line.upper().startswith("FILE "):
+            match = re.match(r'FILE\s+"([^"]+)"\s+\S+', line, re.IGNORECASE)
+            if match is None:
+                continue
+            current_file = cue.parent / match.group(1)
+        elif current_file is not None and line.upper().startswith("TRACK "):
+            match = re.match(
+                r"TRACK\s+(\d+)\s+(\S+)", line, re.IGNORECASE)
+            if match is not None:
+                tracks.append({
+                    "mode": match.group(2).upper(),
+                    "file": current_file,
+                    "index1": 0,
+                })
+        elif tracks and line.upper().startswith("INDEX 01"):
+            match = re.search(
+                r"(\d+):(\d+):(\d+)$", line)
+            if match is not None:
+                tracks[-1]["index1"] = (
+                    int(match.group(1)) * 60 * 75 +
+                    int(match.group(2)) * 75 +
+                    int(match.group(3)))
+    return tracks
+
+
+def find_audio_sectors(cue: Path) -> list[tuple[bytes, str]]:
+    tracks = cue_tracks(cue)
+    found = []
+    for track in tracks:
+        if track["mode"] not in ("MODE1/2352", "MODE2/2352"):
+            continue
+        with track["file"].open("rb") as stream:
+            while True:
+                sector = stream.read(SECTOR_SIZE)
+                if len(sector) != SECTOR_SIZE:
+                    break
+                if sector[15] == 2 and sector[18] & 4:
+                    if decode_reference_xa(sector)[2] != 0:
+                        found.append((sector, "xa"))
+                        break
+        if found:
+            break
+    for track in tracks:
+        if track["mode"] != "AUDIO":
+            continue
+        with track["file"].open("rb") as stream:
+            stream.seek(track["index1"] * SECTOR_SIZE)
+            while True:
+                sector = stream.read(SECTOR_SIZE)
+                if len(sector) != SECTOR_SIZE:
+                    break
+                if decode_reference_cdda(sector)[2] != 0:
+                    found.append((sector, "cdda"))
+                    break
+        if found and found[-1][1] == "cdda":
+            break
+    if not found:
+        raise RuntimeError(f"{cue} contains no XA or CD-DA audio sector")
+    return found
+
+
+def decode_reference_cdda(sector: bytes) -> tuple[list[int], list[int], int, int]:
+    payload = sector[:2340]
+    left = []
+    right = []
+    for index in range(0, len(payload), 4):
+        left.append(int.from_bytes(
+            payload[index:index + 2], "little", signed=True) // 4)
+        right.append(int.from_bytes(
+            payload[index + 2:index + 4], "little", signed=True) // 4)
+    interleaved = bytearray()
+    peak = 0
+    for left_sample, right_sample in zip(left, right):
+        peak = max(peak, abs(left_sample), abs(right_sample))
+        interleaved += int(left_sample).to_bytes(
+            2, "little", signed=True)
+        interleaved += int(right_sample).to_bytes(
+            2, "little", signed=True)
+    return left, right, peak, fnv1a32(bytes(interleaved))
+
+
+def verify_sector(
+        args,
+        audio_sector: bytes,
+        audio_kind: str) -> dict:
     target = "windows" if args.relinker.suffix.casefold() == ".exe" else "linux"
     runtime_root = args.relinker.resolve().parent.parent
     with tempfile.TemporaryDirectory(
@@ -111,18 +194,7 @@ def main() -> int:
         executable = root / "SCUS_941.63"
         shutil.copyfile(args.fixture, executable)
         raw_track = root / "xa-sector.bin"
-        with args.disc.open("rb") as source:
-            xa_sector = b""
-            while True:
-                xa_sector = source.read(2352)
-                if not xa_sector:
-                    raise RuntimeError(
-                        "real disc has no MODE2 XA audio sector")
-                if xa_sector[15] == 2 and xa_sector[18] & 4:
-                    break
-        if len(xa_sector) != 2352:
-            raise RuntimeError("real disc XA sector read was truncated")
-        raw_track.write_bytes(bytes(2352) + xa_sector)
+        raw_track.write_bytes(bytes(SECTOR_SIZE) + audio_sector)
         (root / "SYSTEM.CNF").write_text(
             "BOOT=cdrom:\\SCUS_941.63;1\n", encoding="utf-8")
         relink = subprocess.run(
@@ -159,8 +231,12 @@ def main() -> int:
             r"runtime_audio_peak=0x([0-9a-fA-F]+)", trace)
         checksums = re.findall(
             r"runtime_audio_checksum=0x([0-9a-fA-F]+)", trace)
-        expected_left, expected_right, expected_peak, expected_checksum = (
-            decode_reference_xa(xa_sector))
+        if audio_kind == "xa":
+            expected_left, expected_right, expected_peak, expected_checksum = (
+                decode_reference_xa(audio_sector))
+        else:
+            expected_left, expected_right, expected_peak, expected_checksum = (
+                decode_reference_cdda(audio_sector))
         if not frames or int(frames[-1], 16) == 0:
             raise RuntimeError(
                 "relinked XA smoke emitted no audio frames: " + trace[-2000:])
@@ -174,15 +250,60 @@ def main() -> int:
                 f"0x{int(peaks[-1], 16):x} != 0x{expected_peak:x}: " +
                 trace[-1000:])
         if int(checksums[-1], 16) != expected_checksum:
+            native_first = [
+                int(value, 16)
+                for value in re.findall(
+                    r"runtime_audio_cdda_[0-3]=0x([0-9a-fA-F]+)", trace)
+            ]
             raise RuntimeError(
                 f"relinked XA checksum mismatch: "
                 f"0x{int(checksums[-1], 16):x} != 0x{expected_checksum:x} "
                 f"samples={expected_left[0]:#06x}/{expected_right[0]:#06x}/"
-                f"{expected_left[-1]:#06x}: " + trace[-1000:])
+                f"{expected_left[-1]:#06x} native-first={native_first}: " +
+                trace[-1200:])
         print(
-            f"frames=0x{int(frames[-1], 16):x} "
+            f"{audio_kind} frames=0x{int(frames[-1], 16):x} "
             f"peak=0x{int(peaks[-1], 16):x} "
             f"checksum=0x{int(checksums[-1], 16):x}")
+        return {
+            "kind": audio_kind,
+            "frames": int(frames[-1], 16),
+            "peak": int(peaks[-1], 16),
+            "checksum": int(checksums[-1], 16),
+        }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Verify relinked native output against real CD audio sectors")
+    parser.add_argument("--relinker", type=Path, required=True)
+    parser.add_argument("--fixture", type=Path, required=True)
+    parser.add_argument("--cue", type=Path, action="append", default=[])
+    parser.add_argument("--disc", type=Path)
+    parser.add_argument("--timeout", type=int, default=20)
+    args = parser.parse_args()
+    if args.cue:
+        for cue in args.cue:
+            if not cue.is_file():
+                raise FileNotFoundError(cue)
+            for sector, kind in find_audio_sectors(cue):
+                print(f"{cue.stem} [{kind}]: ", end="", flush=True)
+                verify_sector(args, sector, kind)
+        return 0
+    if args.disc is None or not args.disc.is_file():
+        raise FileNotFoundError(args.disc)
+    sector = b""
+    with args.disc.open("rb") as stream:
+        while True:
+            candidate = stream.read(SECTOR_SIZE)
+            if len(candidate) != SECTOR_SIZE:
+                break
+            if candidate[15] == 2 and candidate[18] & 4:
+                sector = candidate
+                break
+    if len(sector) != SECTOR_SIZE:
+        raise RuntimeError(f"{args.disc} contains no XA audio sector")
+    verify_sector(args, sector, "xa")
     return 0
 
 
