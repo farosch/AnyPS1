@@ -1,0 +1,16 @@
+{
+  "kind": "psx_exe",
+  "description": "Call the native A0 read shim with a KSEG0 RAM buffer. Physical normalization must reach the host read syscall instead of reporting a guest memory fault.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 36,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    604307455, 1006993409, 883228928, 604372996,
+    201326605, 0, 604241920, 12, 0
+  ]
+}

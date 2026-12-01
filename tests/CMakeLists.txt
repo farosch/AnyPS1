@@ -420,6 +420,9 @@ add_test(NAME relinker_native_cop1_edge_cases
 add_test(NAME relinker_native_a0_file_calls
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-a0-file-calls.ps-exe)
+add_test(NAME relinker_native_a0_file_kseg
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-a0-file-kseg.ps-exe)
 
 add_test(NAME relinker_native_cop2_transfers
     COMMAND anyps1_relinker_test

@@ -46,8 +46,9 @@
   `0x1325`, which is now latched as generic PS1 memory-control state.
   Direct-call and post-return entry discovery now covers native BIOS
   return continuations and dynamically entered functions. The reference
-  ELF progresses through multiple IRQ entries and next reaches an
-  explicit memory-fault exit.
+  ELF progresses through multiple IRQ entries. A0 file buffer addresses
+  are now normalized from KSEG pointers; the original-disc ELF reaches a
+  stable poll loop instead of faulting, but still has no GPU writes.
 - [ ] Verify first-frame progress with a matching raw disc 1 track. The
   extracted-files-only Windows smoke reaches the sector reader, with zero
   VRAM writes and changed frames before the missing-track diagnostic.

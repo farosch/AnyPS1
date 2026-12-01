@@ -572,7 +572,14 @@ void MipsLinuxLowerer::lower(
     source << ".text\n";
     source << "overflow_exit:\nmov $12, %edi\nmov $60, %eax\nsyscall\n";
     source << "divide_zero_exit:\nmov $11, %edi\nmov $60, %eax\nsyscall\n";
-    source << "memory_fault_exit:\nmov $13, %edi\nmov $60, %eax\nsyscall\n";
+    source << "memory_fault_exit:\n";
+    source << "movl $13, %edi\n";
+    source << "movl trace_source_pc(%rip), %esi\n";
+    source << "movl $0, %edx\n";
+    source << "movl trace_target_value(%rip), %ecx\n";
+    source << "movl trace_stack_depth(%rip), %r8d\n";
+    source << "call anyps1_host_loop_trace_runtime_gap\n";
+    source << "mov $13, %edi\nmov $60, %eax\nsyscall\n";
     source << "mmio_exit:\nmov $14, %edi\nmov $60, %eax\nsyscall\n";
     source << "unsupported_jump_exit:\n";
     source << "movl $15, %edi\n";
@@ -1434,6 +1441,8 @@ void MipsLinuxLowerer::lower(
             source << "addl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\n";
             source << "movl %eax, %ecx\n";
             source << "andl $0x1FFFFFFF, %ecx\n";
+            source << "movl $" << address << ", trace_source_pc(%rip)\n";
+            source << "movl %ecx, trace_target_value(%rip)\n";
             source << "cmpl $0x1F800000, %ecx\n";
             source << "jb ram_load_" << std::hex << address << std::dec << "\n";
             source << "cmpl $0x1F800400, %ecx\n";
@@ -1522,6 +1531,8 @@ void MipsLinuxLowerer::lower(
             source << "addl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\n";
             source << "movl %eax, %ecx\n";
             source << "andl $0x1FFFFFFF, %ecx\n";
+            source << "movl $" << address << ", trace_source_pc(%rip)\n";
+            source << "movl %ecx, trace_target_value(%rip)\n";
             source << "cmpl $0x1F800000, %ecx\n";
             source << "jb ram_store_" << std::hex << address << std::dec << "\n";
             source << "cmpl $0x1F800400, %ecx\n";
@@ -2004,6 +2015,7 @@ void MipsLinuxLowerer::lower(
                 if (file_call.kind != Ps1FileCallKind::Unsupported) {
                     if (file_call.kind == Ps1FileCallKind::Open) {
                         source << "movl 16(%r12), %eax\n";
+                        source << "andl $0x1FFFFFFF, %eax\n";
                         source << "cmpl $0x200000, %eax\n";
                         source << "jae memory_fault_exit\n";
                         source << "leaq ram(%rip), %rdi\n";
@@ -2016,6 +2028,7 @@ void MipsLinuxLowerer::lower(
                     } else if (file_call.kind == Ps1FileCallKind::Read) {
                         source << "movl 16(%r12), %edi\n";
                         source << "movl 20(%r12), %eax\n";
+                        source << "andl $0x1FFFFFFF, %eax\n";
                         source << "cmpl $0x200000, %eax\n";
                         source << "jae memory_fault_exit\n";
                         source << "movl 24(%r12), %ecx\n";
@@ -2034,6 +2047,7 @@ void MipsLinuxLowerer::lower(
                     } else if (file_call.kind == Ps1FileCallKind::Write) {
                         source << "movl 16(%r12), %edi\n";
                         source << "movl 20(%r12), %eax\n";
+                        source << "andl $0x1FFFFFFF, %eax\n";
                         source << "cmpl $0x200000, %eax\n";
                         source << "jae memory_fault_exit\n";
                         source << "movl 24(%r12), %ecx\n";
