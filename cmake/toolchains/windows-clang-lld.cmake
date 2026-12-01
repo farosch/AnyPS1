@@ -1,3 +1,5 @@
+include("${CMAKE_CURRENT_LIST_DIR}/common-clang.cmake")
+
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR AMD64)
 

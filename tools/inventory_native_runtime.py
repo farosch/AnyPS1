@@ -61,7 +61,13 @@ def parse_runtime_trace(trace: str) -> dict:
 
 def inventory(binary: Path, fixture: Path, timeout: int) -> dict:
     target = "windows" if binary.name.casefold().endswith(".exe") else "linux"
-    with tempfile.TemporaryDirectory(prefix="anyps1-runtime-") as temp:
+    temp_root = Path(
+        os.environ.get(
+            "ANYPS1_TEMP_ROOT",
+            str(binary.resolve().parent / "anyps1-tmp")))
+    temp_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+            prefix="runtime-", dir=temp_root) as temp:
         root = Path(temp)
         test_fixture = root / fixture.name
         test_fixture.write_bytes(fixture.read_bytes())

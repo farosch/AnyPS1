@@ -30,12 +30,14 @@ jobs:
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
             libxfixes-dev libxrender-dev libwayland-dev libxkbcommon-dev \
             libdecor-0-dev libglib2.0-dev libpulse-dev libasound2-dev
+      - name: Verify toolchain
+        run: python tools/verify_toolchain.py --allow-newer
       - name: Configure AddressSanitizer
-        run: cmake --preset linux-clang-lld -B build-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+        run: cmake --preset linux-clang-lld -B build/linux-x64/asan -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
       - name: Build AddressSanitizer
-        run: cmake --build build-asan --parallel
+        run: cmake --build build/linux-x64/asan --parallel
       - name: Run AddressSanitizer tests
-        run: ctest --test-dir build-asan --output-on-failure
+        run: ctest --test-dir build/linux-x64/asan --output-on-failure
   static-analysis:
     name: Linux static analysis and warnings
     runs-on: ubuntu-latest
@@ -55,16 +57,18 @@ jobs:
           sudo apt-get install -y ninja-build clang lld llvm libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxi-dev libxfixes-dev libxrender-dev libwayland-dev \
             libxkbcommon-dev libdecor-0-dev libglib2.0-dev libpulse-dev libasound2-dev
+      - name: Verify toolchain
+        run: python tools/verify_toolchain.py --allow-newer
       - name: Configure strict warnings
-        run: cmake --preset linux-clang-lld -B build-strict -DCMAKE_BUILD_TYPE=Debug -DANYPS1_STRICT_WARNINGS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+        run: cmake --preset linux-clang-lld -B build/linux-x64/strict -DANYPS1_STRICT_WARNINGS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       - name: Build strict warnings
-        run: cmake --build build-strict --parallel
+        run: cmake --build build/linux-x64/strict --parallel
       - name: Install static-analysis tools
         run: sudo apt-get update && sudo apt-get install -y clang-tidy cppcheck
       - name: Run cppcheck
         run: cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c++17 --suppress=missingIncludeSystem src
       - name: Run clang-tidy
-        run: find src -name '*.cpp' -print0 | xargs -0 -r clang-tidy -p build-strict
+        run: find src -name '*.cpp' -print0 | xargs -0 -r clang-tidy -p build/linux-x64/strict
   test-linux:
     name: Linux build and tests
     runs-on: ubuntu-latest
@@ -87,17 +91,19 @@ jobs:
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
             libxfixes-dev libxrender-dev libwayland-dev libxkbcommon-dev \
             libdecor-0-dev libglib2.0-dev libpulse-dev libasound2-dev
+      - name: Verify toolchain
+        run: python tools/verify_toolchain.py --allow-newer
 
       - name: Configure
-        run: cmake --preset linux-clang-lld -B build
+        run: cmake --preset linux-clang-lld
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build --preset linux-clang-lld --parallel
 
       - name: Test
         run: |
-          export LD_LIBRARY_PATH="$PWD/build/3rdparty/SDL:${LD_LIBRARY_PATH:-}"
-          ctest --test-dir build --output-on-failure
+          export LD_LIBRARY_PATH="$PWD/build/linux-x64/debug/3rdparty/SDL:${LD_LIBRARY_PATH:-}"
+          ctest --preset linux-clang-lld
   test-windows:
     name: Windows build and tests
     runs-on: windows-latest
@@ -115,17 +121,20 @@ jobs:
 
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
+      - name: Verify toolchain
+        shell: pwsh
+        run: python tools/verify_toolchain.py --allow-newer
 
       - name: Configure
         shell: cmd
-        run: cmake --preset windows-clang-lld -B build
+        run: cmake --preset windows-clang-lld
 
       - name: Build
         shell: cmd
-        run: cmake --build build --parallel
+        run: cmake --build --preset windows-clang-lld --parallel
 
       - name: Test
         shell: pwsh
         run: |
-          $env:PATH = "$PWD\build\3rdparty\SDL;$env:PATH"
-          ctest --test-dir build --output-on-failure
+          $env:PATH = "$PWD\build\windows-x64\debug\3rdparty\SDL;$env:PATH"
+          ctest --preset windows-clang-lld

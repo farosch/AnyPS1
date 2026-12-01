@@ -1,4 +1,6 @@
 import hashlib
+import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -6,11 +8,22 @@ from pathlib import Path
 import importlib.util
 
 
+def build_directory(root: Path) -> Path:
+    configured = os.environ.get("ANYPS1_BUILD_DIR")
+    if configured:
+        return Path(configured)
+    cwd = Path.cwd()
+    if (cwd / "CMakeCache.txt").is_file():
+        return cwd
+    return root / "build" / "linux-x64" / "debug"
+
+
 class ReproducibilityTest(unittest.TestCase):
     def test_valid_fixture_is_relinkable_in_two_runs(self):
         root = Path(__file__).resolve().parents[1]
-        fixture = root / "build" / "tests" / "fixtures" / "valid.ps-exe"
-        relinker = root / "build" / "anyps1"
+        build = build_directory(root)
+        fixture = build / "tests" / "fixtures" / "valid.ps-exe"
+        relinker = build / "anyps1"
         if not fixture.is_file() or not relinker.is_file():
             self.skipTest("build artifacts are not available")
 
@@ -38,7 +51,7 @@ class ReproducibilityTest(unittest.TestCase):
 class MalformedHeaderFuzzTest(unittest.TestCase):
     def test_malformed_headers_fail_without_crash(self):
         root = Path(__file__).resolve().parents[1]
-        relinker = root / "build" / "anyps1"
+        relinker = build_directory(root) / "anyps1"
         if not relinker.is_file():
             self.skipTest("build artifact is not available")
 
@@ -76,7 +89,7 @@ class UnsupportedInstructionInventoryTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         fixture = (
-            root / "build" / "tests" / "fixtures" /
+            build_directory(root) / "tests" / "fixtures" /
             "mips" / "mgs-j-data.ps-exe"
         )
         if not fixture.is_file():
@@ -141,6 +154,27 @@ class RelinkGapReportTest(unittest.TestCase):
         self.assertEqual(parsed["frames"], 3)
 
 
+class BuildMatrixTest(unittest.TestCase):
+    def test_presets_have_distinct_host_build_directories(self):
+        root = Path(__file__).resolve().parents[1]
+        presets = json.loads(
+            (root / "CMakePresets.json").read_text(encoding="utf-8"))
+        configured = {
+            preset["name"]: preset["binaryDir"]
+            for preset in presets["configurePresets"]
+        }
+        self.assertEqual(
+            configured["linux-clang-lld"],
+            "${sourceDir}/build/linux-x64/debug")
+        self.assertEqual(
+            configured["windows-clang-lld"],
+            "${sourceDir}/build/windows-x64/debug")
+        self.assertNotEqual(
+            configured["linux-clang-lld-release"],
+            configured["windows-clang-lld-release"])
+        self.assertTrue((root / "tools" / "toolchain.lock.json").is_file())
+
+
 class RealAudioInventoryTest(unittest.TestCase):
     def test_cross_game_audio_auditor_uses_real_reference_root(self):
         root = Path(__file__).resolve().parents[1]
@@ -159,7 +193,8 @@ class RealAudioInventoryTest(unittest.TestCase):
 
     def test_real_audio_report_requires_playable_sectors(self):
         root = Path(__file__).resolve().parents[1]
-        report = root / "build-windows-current" / "real-audio-inventory.json"
+        report = (
+            build_directory(root) / "real-audio-inventory.json")
         if not report.is_file():
             self.skipTest("real-audio inventory report is not available")
         import json
@@ -214,8 +249,9 @@ class RealAudioInventoryTest(unittest.TestCase):
 class LinkerFailureTest(unittest.TestCase):
     def test_output_path_without_write_permission_fails_deterministically(self):
         root = Path(__file__).resolve().parents[1]
-        relinker = root / "build" / "anyps1"
-        fixture = root / "build" / "tests" / "fixtures" / "valid.ps-exe"
+        build = build_directory(root)
+        relinker = build / "anyps1"
+        fixture = build / "tests" / "fixtures" / "valid.ps-exe"
         if not relinker.is_file() or not fixture.is_file():
             self.skipTest("build artifacts are not available")
 

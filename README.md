@@ -7,15 +7,43 @@ programs. It is a relinker and executable-conversion project, not a PS1 emulator
 
 GitHub Actions runs the Linux and Windows CTest suites on pushes and pull requests.
 
-## Relinking
+## Reproducible toolchain and build matrix
 
-### Reproducible toolchain
+The supported tool versions are recorded in
+[`tools/toolchain.lock.json`](tools/toolchain.lock.json). Verify an existing
+environment with:
 
-The repository provides a pinned Clang 18 + LLD 18 development container for
-Linux builds in `.devcontainer/`. Open the repository in the Dev Container or
-use the Dockerfile directly. LLVM compiler and linker binaries are not vendored
-as Git submodules because platform-specific binaries would make the repository
-architecture-dependent.
+```sh
+python tools/verify_toolchain.py
+```
+
+Bootstrap the native toolchain with `tools/bootstrap.ps1` on Windows or
+`tools/bootstrap.sh` on Linux. The Linux container in `.devcontainer/` is the
+reproducible Linux build environment and is also the supported way to build the
+Linux relinker from Windows. Platform binaries are not committed to the source
+tree; the lock file and bootstrap scripts make their acquisition reproducible.
+
+There are exactly two host builds:
+
+```text
+build/linux-x64/{debug,release,asan,strict}
+build/windows-x64/{debug,release}
+```
+
+Each directory is owned by one CMake host/toolchain configuration. Do not
+reuse a CMake cache between Windows, WSL, Linux, or different targets.
+
+| Build host | Relink target | Command |
+|---|---|---|
+| Linux | Linux | `bash tools/build.sh linux` |
+| Linux | Windows PE | `bash tools/build.sh windows` |
+| Windows | Windows | `tools/build.ps1 -Target windows` |
+| Windows | Linux ELF | `.\tools\build.ps1 -Target linux` |
+
+The Windows-target build from Linux builds the native Linux relinker, then runs
+the PE relinking tests. The Linux-target build from Windows runs the pinned
+Linux container. This avoids pretending that a Windows CMake cache can contain
+Linux runtime libraries, or vice versa.
 
 ### Building the relinker
 
@@ -27,11 +55,12 @@ git submodule sync --recursive
 git submodule update --init --recursive
 ```
 
-Configure and build the project with CMake and Ninja:
+On Linux, configure and build directly with the canonical preset:
 
 ```sh
-cmake --preset linux-clang-lld -DCMAKE_BUILD_TYPE=Release
-cmake --build --preset linux-clang-lld --parallel
+cmake --preset linux-clang-lld-release
+cmake --build --preset linux-clang-lld-release --parallel
+ctest --preset linux-clang-lld
 ```
 
 AnyPS1 requires Clang and LLD for both builds:
@@ -39,16 +68,19 @@ AnyPS1 requires Clang and LLD for both builds:
 - Linux: Clang, `clang++`, `ld.lld`, `llvm-ar`, and `llvm-ranlib`.
 - Windows: clang-cl with `lld-link`.
 
-On Windows, open a Visual Studio Developer Command Prompt for the Windows SDK
-and MSVC libraries, then configure with:
+For a native Windows relinker, run from a Visual Studio Developer Command
+Prompt so the pinned LLVM tools and Windows SDK environment are available:
 
 ```sh
-cmake --preset windows-clang-lld -DCMAKE_BUILD_TYPE=Release
-cmake --build --preset windows-clang-lld --parallel
+cmake --preset windows-clang-lld-release
+cmake --build --preset windows-clang-lld-release --parallel
+ctest --preset windows-clang-lld
 ```
 
-CMake builds `anyps1.exe` for the Windows target and the test binaries under
-`build/tests`.
+CMake builds host tools and tests below the corresponding canonical
+`build/<host-x64>/<configuration>` directory. Windows PE relinking resolves
+SDL3 from that exact build directory. Set `ANYPS1_SDL3_DIR` only when using an
+externally supplied SDL3 import library and DLL.
 
 Prepare an extracted disc in this layout:
 
@@ -75,7 +107,7 @@ python3 tools/extract_psx_game.py "/path/to/Game.cue"
 Relink a Linux executable:
 
 ```sh
-./build/anyps1 --target linux "/path/to/extracted/disc1"
+./build/linux-x64/release/anyps1 --target linux "/path/to/extracted/disc1"
 ```
 
 The relinker reads `SYSTEM.CNF`, locates the boot PS-X executable, and writes
@@ -87,7 +119,7 @@ Windows conversion emits a PE32+ console artifact with native Windows host
 diagnostics:
 
 ```sh
-./build/anyps1 --target windows "/path/to/extracted/disc1"
+./build/linux-x64/release/anyps1 --target windows "/path/to/extracted/disc1"
 ```
 
 Windows output is PE32+ and uses the same native lowering IR, host-device
@@ -122,9 +154,7 @@ slot are lowered as additional native code regions.
 ## Testing
 
 ```sh
-cmake --preset linux-clang-lld -DCMAKE_BUILD_TYPE=Release
-cmake --build --preset linux-clang-lld --parallel
-ctest --test-dir build --output-on-failure
+ANYPS1_ALLOW_SYSTEM_TOOLCHAIN=1 bash tools/build.sh linux Release
 ```
 
 Tests use generated executables materialized from JSON fixtures under
@@ -139,9 +169,9 @@ gap. It is format-generic and contains no title-specific relinker behavior.
 To inventory unsupported instruction families in a boot executable:
 
 ```sh
-python3 tools/inventory_unsupported_instructions.py \
+python tools/inventory_unsupported_instructions.py \
   "/path/to/executable.ps-exe" \
-  --output build/unsupported-instruction-inventory.json
+  --output build/linux-x64/release/unsupported-instruction-inventory.json
 ```
 
 ## Input mapping

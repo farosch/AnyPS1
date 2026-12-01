@@ -3,10 +3,9 @@ cmake_minimum_required(VERSION 3.20)
 project(AnyPS1 LANGUAGES CXX)
 include(GNUInstallDirs)
 
-if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|MSVC")
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     message(FATAL_ERROR
-        "AnyPS1 requires Clang. Configure with cmake/toolchains/linux-clang-lld.cmake "
-        "or cmake/toolchains/windows-clang-lld.cmake.")
+        "AnyPS1 requires LLVM Clang. Use the checked-in CMake presets.")
 endif()
 
 if(WIN32)
