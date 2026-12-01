@@ -320,6 +320,7 @@ public:
         std::string& error);
     bool is_open() const;
     std::size_t sector_size() const;
+    bool is_mode2() const;
     void close_disc();
 
 private:

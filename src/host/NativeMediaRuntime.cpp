@@ -98,10 +98,12 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
         if (timer < 3u) {
             if (register_offset == 0u) {
                 timer_current[timer] = 0u;
+                timer_clock_remainder[timer] = 0u;
                 return 0;
             }
             if (register_offset == 4u) {
                 timer_mode[timer] = value;
+                timer_clock_remainder[timer] = 0u;
                 return 0;
             }
             if (register_offset == 8u) {
@@ -688,9 +690,25 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
     if (cycles) cd_port.advance(interrupt_status);
     timer_cycles += cycles;
     for (std::uint32_t timer = 0u; timer < timer_current.size(); ++timer) {
-        if (timer_mode[timer] & 0x100u) continue;
+        const std::uint32_t clock_source =
+            (timer_mode[timer] >> 8u) & 3u;
+        std::uint32_t divisor = 1u;
+        if (timer == 0u && clock_source != 0u) {
+            divisor = 8u;
+        } else if (timer == 1u && clock_source != 0u) {
+            divisor = 2146u;
+        } else if (timer == 2u && clock_source >= 2u) {
+            divisor = 8u;
+        }
+        const std::uint64_t elapsed =
+            static_cast<std::uint64_t>(
+                timer_clock_remainder[timer]) + cycles;
+        const std::uint32_t increment =
+            static_cast<std::uint32_t>(elapsed / divisor);
+        timer_clock_remainder[timer] =
+            static_cast<std::uint32_t>(elapsed % divisor);
         timer_current[timer] =
-            (timer_current[timer] + cycles) & 0xFFFFu;
+            (timer_current[timer] + increment) & 0xFFFFu;
         if (timer_target[timer] != 0u &&
             timer_current[timer] >= timer_target[timer]) {
             timer_mode[timer] |= 0x800u;
@@ -700,6 +718,7 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
     while (frame_cycles >= 1024u) {
         frame_cycles -= 1024u;
         ++presented_vblank_count;
+        interrupt_status |= 1u;
     }
     return 0;
 }

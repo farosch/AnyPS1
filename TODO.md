@@ -49,6 +49,9 @@
   ELF progresses through multiple IRQ entries. A0 file buffer addresses
   are now normalized from KSEG pointers; the original-disc ELF reaches a
   stable poll loop instead of faulting, but still has no GPU writes.
+  Linux CD ReadN now shares the common sector/FIFO/DMA3 state machine,
+  and HBlank/VBlank timing advances through explicit clock and I_STAT
+  state; the guest worker still waits for its CD callback completion.
 - [ ] Verify first-frame progress with a matching raw disc 1 track. The
   extracted-files-only Windows smoke reaches the sector reader, with zero
   VRAM writes and changed frames before the missing-track diagnostic.

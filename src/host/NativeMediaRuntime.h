@@ -24,6 +24,7 @@ struct NativeMediaRuntime {
     std::array<std::uint32_t, 3u> timer_current{};
     std::array<std::uint32_t, 3u> timer_mode{};
     std::array<std::uint32_t, 3u> timer_target{};
+    std::array<std::uint32_t, 3u> timer_clock_remainder{};
     std::uint32_t gpu_command_count = 0;
     std::uint32_t gpu_dma_count = 0;
     std::uint32_t gpu_vram_write_count = 0;

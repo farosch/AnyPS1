@@ -125,7 +125,7 @@ struct CdStatusPort {
                 if (msf[1] >= 60 || msf[2] >= 75) return 17;
                 location_frames = (msf[0] * 60u + msf[1]) * 75u + msf[2];
                 parameters = 0;
-            } else if (value == 6u) {
+            } else if (value == 6u || value == 0x15u) {
                 if (parameters || location_frames < 150u) return 17;
                 next_lba = location_frames - 150u;
                 reading = true;
@@ -135,15 +135,15 @@ struct CdStatusPort {
                 if (parameters != 1u) return 17;
                 mode = parameter_fifo[0];
                 parameters = 0;
-            } else if ((value != 1u && value != 9u && value != 0x0au && value != 0x0bu &&
+            } else if ((value != 1u && value != 8u && value != 9u && value != 0x0au && value != 0x0bu &&
                         value != 0x0cu && value != 0x13u) ||
                        parameters) return 17;
             if (value == 9u || value == 0x0au) completing_command = value;
             if (value == 0x0bu || value == 0x0cu) muted = value == 0x0bu;
             response = drive_status;
-            if (value == 6u) drive_status = 0x22u;
-            if (value == 9u) reading = false;
-            if (value == 0x0au) {
+            if (value == 6u || value == 0x15u) drive_status = 0x22u;
+            if (value == 8u || value == 9u) reading = false;
+            if (value == 8u || value == 0x0au) {
                 reading = data_requested = false;
                 staged_size = sector_size = cursor = 0;
             }

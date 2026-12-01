@@ -616,11 +616,68 @@ int main()
                         : host_error);
             }
             runtime.close_disc();
+            const std::filesystem::path raw_track =
+                std::filesystem::path(__FILE__).parent_path() /
+                "fixtures" / "cue" / "discs" / "Disc1.bin";
+            if (!runtime.open_disc(raw_track.string(), true, host_error)) {
+                throw std::runtime_error(
+                    "native host raw disc open failed: " + host_error);
+            }
+            std::array<std::uint8_t, 2048u> host_raw_payload{};
+            if (!runtime.read_disc(
+                    0u,
+                    host_raw_payload.data(),
+                    host_raw_payload.size(),
+                    host_error)) {
+                throw std::runtime_error(
+                    "native host raw payload preflight failed: " +
+                    host_error);
+            }
+            if (runtime.mmio_write(0x1F801801u, 0x06u) != 0)
+                throw std::runtime_error("native host ReadN command failed");
+            if (runtime.mmio_read(0x1F801801u) != 0u)
+                throw std::runtime_error("native host ReadN acknowledgement failed");
+            if (runtime.mmio_write(0x1F801800u, 1u) != 0 ||
+                runtime.mmio_write(0x1F801803u, 7u) != 0 ||
+                runtime.mmio_write(0x1F801800u, 0u) != 0) {
+                throw std::runtime_error(
+                    "native host ReadN interrupt acknowledgement failed");
+            }
+            const int read_tick_status = runtime.tick(1024u);
+            if (read_tick_status != 0) {
+                throw std::runtime_error(
+                    "native host ReadN staging failed: status=" +
+                    std::to_string(read_tick_status));
+            }
+            if (runtime.mmio_read(0x1F801801u) != 0x22u)
+                throw std::runtime_error(
+                    "native host ReadN data-ready response failed");
+            if (runtime.mmio_write(0x1F801800u, 1u) != 0 ||
+                runtime.mmio_write(0x1F801803u, 1u) != 0 ||
+                runtime.mmio_write(0x1F801800u, 0u) != 0 ||
+                runtime.mmio_write(0x1F801803u, 0x80u) != 0 ||
+                (runtime.mmio_read(0x1F801800u) & 0x40u) == 0u) {
+                throw std::runtime_error(
+                    "native host ReadN request did not expose CD data");
+            }
+            std::vector<std::uint32_t> host_cd_ram(524288u, 0u);
+            if (runtime.mmio_write(
+                    0x1F8010B0u, 0x400u, host_cd_ram.data()) != 0 ||
+                runtime.mmio_write(
+                    0x1F8010B4u, 1u, host_cd_ram.data()) != 0 ||
+                runtime.mmio_write(
+                    0x1F8010B8u,
+                    0x11000000u,
+                    host_cd_ram.data()) != 0) {
+                throw std::runtime_error(
+                    "native host CD sector did not complete DMA3");
+            }
+            runtime.close_disc();
             anyps1::Ps1InputState polled_input;
             if (!runtime.poll(polled_input, host_error) ||
                 runtime.frame_count() == 0 ||
                 runtime.presented_frame_count() == 0 ||
-                runtime.vblank_count() != 1) {
+                runtime.vblank_count() != 2) {
                 throw std::runtime_error(
                     "host frame polling, presentation, or VBlank progression failed");
             }
@@ -973,6 +1030,18 @@ int main()
                     std::to_string(devices.timer_target_value(0u)) +
                     ", current=" +
                     std::to_string(devices.timer_current_value(0u)));
+            }
+            devices.write(0x1F801110u, 0u);
+            devices.write(0x1F801114u, 0x107u);
+            devices.tick(1073u);
+            devices.tick(1073u);
+            if (devices.timer_current_value(1u) != 1u) {
+                throw std::runtime_error(
+                    "timer HBlank clock source did not advance");
+            }
+            if ((devices.read(0x1F801070u) & 1u) == 0u) {
+                throw std::runtime_error(
+                    "native VBlank interrupt assertion failed");
             }
             std::vector<std::uint32_t> dma_ram(524288u, 0u);
             dma_ram[0x100u >> 2u] =

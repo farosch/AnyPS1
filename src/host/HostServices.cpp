@@ -1644,26 +1644,16 @@ int NativeHostLoopRuntime::mmio_write(
 {
     if (address == 0x1F801801u && impl_->devices.cd_port.index == 0u) {
         const std::uint32_t command = value & 0xFFu;
-        if (command == 0x09u) {
-            const int status = impl_->devices.write(address, value);
-            if (!status) impl_->cd_read_active = false;
-            return status;
-        }
-        if (command == 0x06u || command == 0x15u || command == 0x08u) {
-            impl_->cd_read_active = command == 0x06u || command == 0x15u;
-            auto& devices = impl_->devices;
-            ++devices.cd_write_count;
-            devices.cd_port.last_command = command;
-            devices.cd_port.parameters = 0;
-            devices.cd_port.drive_status = impl_->cd_read_active ? 0x22u : 0u;
-            if (impl_->cd_read_active) {
-                impl_->cd_lba =
-                    devices.cd_port.location_frames >= 150u
-                        ? devices.cd_port.location_frames - 150u
-                        : 0u;
+        const int status = impl_->devices.write(address, value);
+        if (!status) {
+            if (command == 0x06u || command == 0x15u) {
+                impl_->cd_read_active = true;
+                impl_->cd_lba = impl_->devices.cd_port.next_lba;
+            } else if (command == 0x08u || command == 0x09u) {
+                impl_->cd_read_active = false;
             }
-            return 0;
         }
+        return status;
     }
     return impl_->devices.write(address, value, ram);
 }
@@ -1680,70 +1670,97 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     impl_->devices.set_controller_state(
         static_cast<std::uint32_t>(impl_->input_state.buttons));
     impl_->devices.tick(cycles);
-    if (impl_->cd_read_active) {
-        std::array<std::uint8_t, 2352u> sector{};
+    if (impl_->devices.cd_port.reading) {
+        const std::uint32_t staged_lba =
+            impl_->devices.cd_port.next_lba;
         std::string disc_error;
-        const std::size_t disc_sector_size = impl_->disc.sector_size();
-        if (impl_->disc.read_sector(
-                impl_->cd_lba,
-                sector.data(),
-                disc_sector_size,
-                disc_error)) {
-            std::int16_t left[735]{};
-            std::int16_t right[735]{};
-            const bool xa_sector =
-                sector[15] == 2u &&
-                (sector[18] & 4u) != 0u &&
-                sector[12] >= 1u &&
-                sector[12] <= 2u;
-            const bool raw_sync =
-                disc_sector_size == 2352u &&
-                sector[0] == 0u &&
-                std::all_of(
-                    sector.begin() + 1u,
-                    sector.begin() + 11u,
-                    [](std::uint8_t byte) { return byte == 0xffu; }) &&
-                sector[11] == 0u;
-            std::size_t frame_count = 0u;
-            if (xa_sector) {
-                impl_->devices.note_xa_sector();
-                XaAudioFormat format{};
-                const std::size_t decoded_frames =
-                    decode_xa_adpcm_sector(
-                        sector.data(),
-                        sector.size(),
+        const int cd_status =
+            impl_->devices.cd_port.advance_read(
+                impl_->devices.interrupt_status,
+                [&](std::uint32_t lba,
+                    std::uint8_t* data,
+                    unsigned size) {
+                    return impl_->disc.read_sector(
+                        lba, data, size, disc_error);
+                });
+        if (cd_status != 0) {
+            std::fprintf(
+                stderr,
+                "runtime_cd_read_error=%s\n",
+                disc_error.empty() ? "CD state rejected read" :
+                                     disc_error.c_str());
+            impl_->disc.close_disc();
+            return cd_status;
+        }
+        if (impl_->devices.cd_port.next_lba != staged_lba &&
+            impl_->disc.is_open() &&
+            impl_->disc.is_mode2()) {
+            impl_->cd_lba = staged_lba;
+            std::array<std::uint8_t, 2352u> sector{};
+            const std::size_t disc_sector_size =
+                impl_->disc.sector_size();
+            if (impl_->disc.read_sector(
+                    impl_->cd_lba,
+                    sector.data(),
+                    disc_sector_size,
+                    disc_error)) {
+                std::int16_t left[735]{};
+                std::int16_t right[735]{};
+                const bool xa_sector =
+                    sector[15] == 2u &&
+                    (sector[18] & 4u) != 0u &&
+                    sector[12] >= 1u &&
+                    sector[12] <= 2u;
+                const bool raw_sync =
+                    disc_sector_size == 2352u &&
+                    sector[0] == 0u &&
+                    std::all_of(
+                        sector.begin() + 1u,
+                        sector.begin() + 11u,
+                        [](std::uint8_t byte) {
+                            return byte == 0xffu;
+                        }) &&
+                    sector[11] == 0u;
+                std::size_t frame_count = 0u;
+                if (xa_sector) {
+                    impl_->devices.note_xa_sector();
+                    XaAudioFormat format{};
+                    const std::size_t decoded_frames =
+                        decode_xa_adpcm_sector(
+                            sector.data(),
+                            sector.size(),
+                            left,
+                            right,
+                            735u,
+                            format);
+                    frame_count = resample_audio_stereo(
                         left,
                         right,
-                        735u,
-                        format);
-                frame_count = resample_audio_stereo(
-                    left,
-                    right,
-                    decoded_frames,
-                    format.sample_rate,
-                    44100u,
-                    735u);
-            } else if (disc_sector_size == 2352u &&
-                       !raw_sync) {
-                impl_->devices.note_cd_da_sector();
-                frame_count = disc_sector_size / 4u;
-                if (frame_count > 735u) frame_count = 735u;
-                for (std::size_t frame = 0u;
-                     frame < frame_count;
-                     ++frame) {
-                    const std::size_t offset = frame * 4u;
-                    left[frame] = static_cast<std::int16_t>(
-                        sector[offset] |
-                        (sector[offset + 1u] << 8));
-                    right[frame] = static_cast<std::int16_t>(
-                        sector[offset + 2u] |
-                        (sector[offset + 3u] << 8));
+                        decoded_frames,
+                        format.sample_rate,
+                        44100u,
+                        735u);
+                } else if (disc_sector_size == 2352u &&
+                           !raw_sync) {
+                    impl_->devices.note_cd_da_sector();
+                    frame_count = disc_sector_size / 4u;
+                    if (frame_count > 735u) frame_count = 735u;
+                    for (std::size_t frame = 0u;
+                         frame < frame_count;
+                         ++frame) {
+                        const std::size_t offset = frame * 4u;
+                        left[frame] = static_cast<std::int16_t>(
+                            sector[offset] |
+                            (sector[offset + 1u] << 8));
+                        right[frame] = static_cast<std::int16_t>(
+                            sector[offset + 2u] |
+                            (sector[offset + 3u] << 8));
+                    }
                 }
+                impl_->devices.submit_cd_audio(
+                    left, right, frame_count);
+                ++impl_->cd_lba;
             }
-            impl_->devices.submit_cd_audio(left, right, frame_count);
-            ++impl_->cd_lba;
-        } else if (!impl_->disc.is_open()) {
-            impl_->cd_read_active = false;
         }
     }
     constexpr std::size_t audio_frames = 735u;
@@ -2157,6 +2174,11 @@ void DiscImageRuntime::close_disc()
 bool DiscImageRuntime::is_open() const
 {
     return !bin_path_.empty();
+}
+
+bool DiscImageRuntime::is_mode2() const
+{
+    return mode2_;
 }
 
 std::size_t DiscImageRuntime::sector_size() const
