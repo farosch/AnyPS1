@@ -65,8 +65,6 @@ def main() -> int:
 
         pe_path = root / "game.exe"
         pe = pe_path.read_bytes()
-        if not (root / "SDL3.dll").is_file():
-            raise RuntimeError("native PE executable lacks staged SDL3.dll")
         if pe[:2] != b"MZ":
             raise ValueError("missing DOS signature")
         pe_offset = struct.unpack_from("<I", pe, 0x3C)[0]

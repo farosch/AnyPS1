@@ -393,9 +393,11 @@ void write_pe_ir(
     const std::filesystem::path output_dll =
         std::filesystem::path(options.output).parent_path() / "SDL3.dll";
     if (!std::filesystem::is_regular_file(output_dll)) {
+#ifdef _WIN32
         throw std::runtime_error(
             "missing SDL3 runtime dependency: SDL3.dll "
             "(expected beside native Windows executable)");
+#endif
     }
 
 #ifdef _WIN32

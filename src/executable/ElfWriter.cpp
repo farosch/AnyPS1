@@ -93,7 +93,7 @@ ElfLinkResult ElfWriter::link(
     linker_args.push_back(build_dir + "/src/libanyps1_gpu.a");
     linker_args.push_back("-lstdc++");
     std::filesystem::path sdl_library;
-    for (const std::filesystem::path candidate : {
+    for (const std::filesystem::path& candidate : {
              std::filesystem::path(build_dir) / "3rdparty" / "SDL" / "libSDL3.so",
              std::filesystem::path(build_dir) / "3rdparty" / "SDL" / "libSDL3.so.0",
              std::filesystem::path(build_dir) / "3rdparty" / "SDL" / "libSDL3.so.0.5.0"}) {

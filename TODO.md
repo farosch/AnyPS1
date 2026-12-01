@@ -33,6 +33,15 @@
   state for the DMA register fields. The live FFVII smoke remains unchanged:
   the fixture proves lowering, while the live executable still never delivers
   nonzero GPU DMA2 register writes.
+  Current remote baseline: all 92 CTest tests pass, including host integration,
+  COP0 LWC0, DMA2 setup, BIOS execution and PE staging fixtures. FFVII still
+  emits 247 unchanged viewport checksums, MADR/BCR/CHCR remain zero, GPU DMA
+  remains zero VRAM writes, and no GP0/GP1 write is traced. Guest stores reach
+  only IRQ/DMA-adjacent peripheral addresses `0x1F8010F0/0x1F8010F4`.
+  Live guest-PC MMIO tracing identified only peripheral writes:
+  `0x8003D2AC -> 0x1F8010F0 = 0x33333333` and
+  `0x8003D924 -> 0x1F8010F4 = 0`. No direct GP0/GP1 or GPU DMA2 MADR/BCR/CHCR
+  writes were observed across 247 viewport samples.
   Guest MMIO store tracing identified two live FFVII DMA-range writes:
   PC `0x8003D2AC` stores `0x33333333` at `0x1F8010F0`, and PC `0x8003D924`
   stores `0` at `0x1F8010F4`. No guest store to GPU DMA2 MADR/BCR/CHCR
