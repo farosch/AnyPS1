@@ -64,6 +64,7 @@ struct NativeMediaRuntime {
     std::array<bool, 24u> voice_active{};
     std::vector<std::uint8_t> spu_ram;
     std::uint32_t spu_transfer_address = 0u;
+    std::uint64_t spu_direct_word_count = 0u;
     std::array<std::int16_t, 735u> cd_audio_left{};
     std::array<std::int16_t, 735u> cd_audio_right{};
     std::array<std::int32_t, 256u> reverb_buffer{};
@@ -159,6 +160,7 @@ struct NativeMediaRuntime {
     std::uint64_t xa_sector_count_value() const;
     std::uint64_t cd_da_sector_count_value() const;
     std::uint64_t audio_output_frame_count_value() const;
+    std::uint64_t spu_direct_word_count_value() const;
     std::uint64_t audio_output_checksum_value() const;
     std::uint32_t audio_output_peak_value() const;
     std::uint32_t voice_envelope_value(std::uint32_t voice) const;

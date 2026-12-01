@@ -79,21 +79,47 @@ def main() -> int:
     parser.add_argument("--reference-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seconds", type=int, default=15)
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="maximum CUEs to sample; 0 means all")
+    parser.add_argument(
+        "--cue-filter",
+        default="",
+        help="case-insensitive substring selecting CUE paths")
     args = parser.parse_args()
 
     target = "windows" if args.relinker.suffix.casefold() == ".exe" else "linux"
     results = []
-    cues = sorted(args.reference_root.rglob("*.cue")) + sorted(
-        args.reference_root.rglob("*.CUE"))
-    runtime_root = args.relinker.resolve().parent.parent
+    cues = sorted({
+        cue.resolve()
+        for cue in (
+            list(args.reference_root.rglob("*.cue")) +
+            list(args.reference_root.rglob("*.CUE")))
+    })
+    if args.cue_filter:
+        needle = args.cue_filter.casefold()
+        cues = [cue for cue in cues if needle in str(cue).casefold()]
+    if args.limit > 0:
+        cues = cues[:args.limit]
+    temp_root = Path(
+        os.environ.get(
+            "ANYPS1_TEMP_ROOT",
+            str(args.relinker.resolve().parent / "anyps1-tmp")))
+    temp_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
-            prefix="anyps1-live-audio-", dir=runtime_root) as directory:
+            prefix="live-audio-", dir=temp_root) as directory:
         root = Path(directory)
         for index, cue in enumerate(cues):
+            print(
+                f"[{index + 1}/{len(cues)}] extracting {cue.name}",
+                flush=True)
             work = root / f"disc-{index}"
             image = root / f"disc-{index}.bin"
             manifest = extract_game(cue, work)
             materialize_cue_image(cue, image)
+            print(f"[{index + 1}/{len(cues)}] relinking", flush=True)
             relink, relink_trace, _ = run_process(
                 [str(args.relinker), "--target", target, str(work)],
                 args.relinker.resolve().parent,
@@ -107,6 +133,10 @@ def main() -> int:
                     "trace": relink_trace,
                 })
                 continue
+            print(
+                f"[{index + 1}/{len(cues)}] sampling "
+                f"{args.seconds}s",
+                flush=True)
             environment = os.environ.copy()
             environment.update({
                 "ANYPS1_CD_RAW_TRACK": str(image),
@@ -138,6 +168,10 @@ def main() -> int:
                 "audioOutputObserved": bool(
                     parsed["counters"].get("audio_peak")),
             })
+            print(
+                f"[{index + 1}/{len(cues)}] complete "
+                f"audio_peak={parsed['counters'].get('audio_peak')}",
+                flush=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         json.dumps({"discs": results}, indent=2) + "\n",

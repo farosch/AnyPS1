@@ -23,6 +23,10 @@ MEDIA_COUNTERS = (
     "audio_peak",
     "audio_checksum",
     "audio_voices",
+    "spu_key_on",
+    "spu_key_off",
+    "spu_dma_words",
+    "spu_direct_words",
 )
 
 TRACE_PATTERNS = {

@@ -249,7 +249,7 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x35u: return {Ps1BiosCallKind::B0StopCard, vector, function};
         case 0x36u: return {Ps1BiosCallKind::B0WriteCardSector, vector, function};
         case 0x37u: return {Ps1BiosCallKind::B0ReadCardSector, vector, function};
-        case 0x38u: return {Ps1BiosCallKind::B0Unknown38, vector, function};
+        case 0x38u: return {Ps1BiosCallKind::B0Exit, vector, function};
         case 0x4Bu: return {Ps1BiosCallKind::B0StartCard2, vector, function};
         case 0x4Cu: return {Ps1BiosCallKind::B0StopCard2, vector, function};
         case 0x40u: return {Ps1BiosCallKind::B0InitTimer, vector, function};
@@ -257,20 +257,31 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x42u: return {Ps1BiosCallKind::B0EnableTimer, vector, function};
         case 0x43u: return {Ps1BiosCallKind::B0DisableTimer, vector, function};
         case 0x45u: return {Ps1BiosCallKind::B0EraseCard, vector, function};
+        case 0x46u: return {Ps1BiosCallKind::B0Undelete, vector, function};
+        case 0x47u: return {Ps1BiosCallKind::B0AddDevice, vector, function};
+        case 0x48u: return {Ps1BiosCallKind::B0RemoveDevice, vector, function};
+        case 0x49u: return {Ps1BiosCallKind::B0PrintInstalledDevices, vector, function};
+        case 0x4Du: return {Ps1BiosCallKind::B0CardInfoSubfunc, vector, function};
         case 0x50u: return {Ps1BiosCallKind::B0AllowNewCard, vector, function};
+        case 0x52u: return {Ps1BiosCallKind::B0SystemError52, vector, function};
         case 0x51u: return {Ps1BiosCallKind::B0Krom2RawAdd, vector, function};
         case 0x53u: return {Ps1BiosCallKind::B0Krom2Offset, vector, function};
         case 0x54u: return {Ps1BiosCallKind::B0GetLastError, vector, function};
         case 0x55u: return {Ps1BiosCallKind::B0GetLastFileError, vector, function};
         case 0x56u: return {Ps1BiosCallKind::B0GetC0Table, vector, function};
         case 0x57u: return {Ps1BiosCallKind::B0GetB0Table, vector, function};
+        case 0x58u: return {Ps1BiosCallKind::B0CardChan, vector, function};
+        case 0x59u: return {Ps1BiosCallKind::B0TestDevice, vector, function};
+        case 0x5Au: return {Ps1BiosCallKind::B0SystemError5A, vector, function};
+        case 0x5Cu: return {Ps1BiosCallKind::B0CardStatus, vector, function};
+        case 0x5Du: return {Ps1BiosCallKind::B0CardWait, vector, function};
         case 0x70u: return {Ps1BiosCallKind::B0BuInit, vector, function};
         case 0x3Fu: return {Ps1BiosCallKind::B0Puts, vector, function};
-        case 0x44u: return {Ps1BiosCallKind::B0Unknown44, vector, function};
+        case 0x44u: return {Ps1BiosCallKind::B0Rename, vector, function};
         case 0x4Au: return {Ps1BiosCallKind::B0InitCard2, vector, function};
-        case 0x20u: return {Ps1BiosCallKind::B0Unknown20, vector, function};
-        case 0x2Au: return {Ps1BiosCallKind::B0Unknown2A, vector, function};
-        case 0x5Bu: return {Ps1BiosCallKind::B0Unknown5B, vector, function};
+        case 0x20u: return {Ps1BiosCallKind::B0UnDeliverEvent, vector, function};
+        case 0x2Au: return {Ps1BiosCallKind::B0SystemError, vector, function};
+        case 0x5Bu: return {Ps1BiosCallKind::B0ChangeClearPad, vector, function};
         case 0x9Fu: return {Ps1BiosCallKind::B0Unknown9F, vector, function};
         case 0xA1u: return {Ps1BiosCallKind::B0UnknownA1, vector, function};
         case 0x72u: return {Ps1BiosCallKind::B0CdInit, vector, function};
@@ -370,7 +381,10 @@ bool is_supported_ps1_bios_call(
     case Ps1BiosCallKind::B0BuInit:
     case Ps1BiosCallKind::B0Puts:
     case Ps1BiosCallKind::B0CdInit:
-    case Ps1BiosCallKind::B0Unknown5B:
+    case Ps1BiosCallKind::B0ChangeClearPad:
+    case Ps1BiosCallKind::B0UnDeliverEvent:
+    case Ps1BiosCallKind::B0Rename:
+    case Ps1BiosCallKind::B0Exit:
     case Ps1BiosCallKind::C0SysEnqIntRP:
     case Ps1BiosCallKind::C0SysDeqIntRP:
     case Ps1BiosCallKind::C0SysEnqSyscall:

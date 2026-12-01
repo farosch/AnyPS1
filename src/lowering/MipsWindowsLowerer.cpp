@@ -157,6 +157,10 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t runtime_vram_checksum_native;\n";
     source << "uint32_t cd_counter_native;\n";
     source << "uint32_t spu_counter_native;\n";
+    source << "uint32_t spu_key_on_events_native;\n";
+    source << "uint32_t spu_key_off_events_native;\n";
+    source << "uint32_t spu_dma_words_native;\n";
+    source << "uint32_t spu_direct_words_native;\n";
     source << "uint8_t spu_ram_native[524288];\n";
     source << "uint32_t spu_transfer_address_native;\n";
     source << "uint32_t spu_voice_volume_left_native[24];\n";
@@ -720,6 +724,7 @@ static uint32_t mix_native_spu_audio(){
                     dma_channel_completed_native[channel]=1u;
                     dma_interrupt_control_native|=1u<<(24u+channel);
                     spu_counter_native+=transferred;
+                    spu_dma_words_native+=transferred;
                     return 0;
                 }
                 write_windows_trace("unsupported_dma_channel=",channel);
@@ -739,6 +744,13 @@ static uint32_t mix_native_spu_audio(){
     source << R"(if(address>=0x1F801C00u&&address<0x1F801E00u){
         spu_counter_native+=1u;mmio_state[offset>>2u]=value;
         if(address==0x1F801DA6u)spu_transfer_address_native=(value&0xffffu)*8u;
+        if(address==0x1F801DA8u){
+            if(spu_transfer_address_native>sizeof(spu_ram_native)-2u)return 17;
+            spu_ram_native[spu_transfer_address_native]=(uint8_t)value;
+            spu_ram_native[spu_transfer_address_native+1u]=(uint8_t)(value>>8);
+            spu_transfer_address_native=(spu_transfer_address_native+2u)&0x7ffffu;
+            spu_direct_words_native++;
+        }
         if(address==0x1F801DAAu)spu_control_native=value&0xffffu;
         if(address==0x1F801D80u)spu_main_volume_left_native=value&0xffffu;
         if(address==0x1F801D82u)spu_main_volume_right_native=value&0xffffu;
@@ -760,6 +772,8 @@ static uint32_t mix_native_spu_audio(){
         if(address==0x1F801D88u||address==0x1F801D8Au||address==0x1F801D8Cu||address==0x1F801D8Eu){
             uint32_t first=address==0x1F801D8Au||address==0x1F801D8Eu?16u:0u;
             bool key_on=address==0x1F801D88u||address==0x1F801D8Au;
+            if(value&&key_on)spu_key_on_events_native++;
+            else if(value)spu_key_off_events_native++;
             for(uint32_t bit=0;bit<16u;++bit)if((value&(1u<<bit))!=0u){
                 uint32_t voice=first+bit;if(voice>=24u)continue;
                 if(key_on){spu_voice_active_native[voice]=1;spu_voice_env_native[voice]=0;spu_voice_stage_native[voice]=0;spu_voice_phase_native[voice]=0;spu_voice_block_native[voice]=spu_voice_start_native[voice];spu_voice_old_native[voice]=spu_voice_older_native[voice]=0;spu_voice_loaded_native[voice]=0;}
@@ -1349,7 +1363,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "if(cd_last_audio_track_native&&cd_port.staged_size)cd_port.staged_size=2340u;\n";
     source << "uint32_t audio_frames_native=queue_native_cd_audio();if(audio_frames_native&&host_audio_native&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(audio_frames_native*4u))==0)ExitProcess(18u);\n";
     source << "uint32_t voice_frames_native=mix_native_spu_audio();if(voice_frames_native&&host_audio_native&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(voice_frames_native*4u))==0)ExitProcess(18u);\n";
-    source << "write_windows_trace(\"runtime_audio_frames=\",(uint32_t)runtime_audio_frames_native);write_windows_trace(\"runtime_audio_peak=\",runtime_audio_peak_native);write_windows_trace(\"runtime_audio_checksum=\",(uint32_t)runtime_audio_checksum_native);\n";
+    source << "write_windows_trace(\"runtime_audio_frames=\",(uint32_t)runtime_audio_frames_native);write_windows_trace(\"runtime_audio_peak=\",runtime_audio_peak_native);write_windows_trace(\"runtime_audio_checksum=\",(uint32_t)runtime_audio_checksum_native);write_windows_trace(\"runtime_spu_key_on=\",spu_key_on_events_native);write_windows_trace(\"runtime_spu_key_off=\",spu_key_off_events_native);write_windows_trace(\"runtime_spu_dma_words=\",spu_dma_words_native);write_windows_trace(\"runtime_spu_direct_words=\",spu_direct_words_native);\n";
     source << "write_windows_trace(\"runtime_cd_command=\",cd_port.last_command);write_windows_trace(\"runtime_cd_flags=\",cd_port.flags);write_windows_trace(\"runtime_cd_enable=\",cd_port.enable);write_windows_trace(\"runtime_irq_status=\",mmio_state[0x70u>>2]);write_windows_trace(\"runtime_irq_mask=\",mmio_state[0x74u>>2]);\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
     source << "write_windows_trace(\"runtime_irq_entries=\",irq_count);\n";

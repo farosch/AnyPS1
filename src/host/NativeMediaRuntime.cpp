@@ -232,6 +232,20 @@ int NativeMediaRuntime::spu_write(std::uint32_t address, std::uint32_t value)
     case 0x1F801DA6u:
         spu_transfer_address = (value & 0xFFFFu) * 8u;
         break;
+    case 0x1F801DA8u: {
+        if (spu_transfer_address >= spu_ram.size() ||
+            spu_ram.size() - spu_transfer_address < 2u) {
+            return 17;
+        }
+        spu_ram[spu_transfer_address] =
+            static_cast<std::uint8_t>(value);
+        spu_ram[spu_transfer_address + 1u] =
+            static_cast<std::uint8_t>(value >> 8);
+        spu_transfer_address =
+            (spu_transfer_address + 2u) & 0x7FFFFu;
+        ++spu_direct_word_count;
+        break;
+    }
     case 0x1F801D88u:
     case 0x1F801D8Au:
     case 0x1F801D8Cu:
@@ -289,6 +303,7 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
     if (address == 0x1F801DB0u) return spu_cd_volume_left;
     if (address == 0x1F801DB2u) return spu_cd_volume_right;
     if (address == 0x1F801DA6u) return spu_transfer_address >> 3;
+    if (address == 0x1F801DA8u) return 0u;
     return 0u;
 }
 
@@ -802,6 +817,11 @@ std::uint64_t NativeMediaRuntime::cd_da_sector_count_value() const
 std::uint64_t NativeMediaRuntime::audio_output_frame_count_value() const
 {
     return audio_output_frame_count;
+}
+
+std::uint64_t NativeMediaRuntime::spu_direct_word_count_value() const
+{
+    return spu_direct_word_count;
 }
 
 std::uint64_t NativeMediaRuntime::audio_output_checksum_value() const

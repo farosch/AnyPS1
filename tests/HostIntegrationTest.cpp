@@ -91,7 +91,7 @@ int main()
         }
         const anyps1::Ps1BiosCallPlan b0_card_info =
             anyps1::map_ps1_bios_call(0xB0u, 0x38u);
-        if (b0_card_info.kind != anyps1::Ps1BiosCallKind::B0Unknown38) {
+        if (b0_card_info.kind != anyps1::Ps1BiosCallKind::B0Exit) {
             throw std::runtime_error("B0 card-info BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_start_card2 =
@@ -114,6 +114,33 @@ int main()
         if (b0_puts.kind != anyps1::Ps1BiosCallKind::B0Puts) {
             throw std::runtime_error("B0 puts BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan b0_rename =
+            anyps1::map_ps1_bios_call(0xB0u, 0x44u);
+        if (b0_rename.kind != anyps1::Ps1BiosCallKind::B0Rename) {
+            throw std::runtime_error("B0 rename BIOS call mapping failed");
+        }
+        const std::pair<std::uint32_t, anyps1::Ps1BiosCallKind>
+            additional_b0_calls[] = {
+                {0x46u, anyps1::Ps1BiosCallKind::B0Undelete},
+                {0x47u, anyps1::Ps1BiosCallKind::B0AddDevice},
+                {0x48u, anyps1::Ps1BiosCallKind::B0RemoveDevice},
+                {0x49u, anyps1::Ps1BiosCallKind::B0PrintInstalledDevices},
+                {0x4Du, anyps1::Ps1BiosCallKind::B0CardInfoSubfunc},
+                {0x52u, anyps1::Ps1BiosCallKind::B0SystemError52},
+                {0x58u, anyps1::Ps1BiosCallKind::B0CardChan},
+                {0x59u, anyps1::Ps1BiosCallKind::B0TestDevice},
+                {0x5Au, anyps1::Ps1BiosCallKind::B0SystemError5A},
+                {0x5Cu, anyps1::Ps1BiosCallKind::B0CardStatus},
+                {0x5Du, anyps1::Ps1BiosCallKind::B0CardWait},
+            };
+        for (const auto& expected : additional_b0_calls) {
+            const anyps1::Ps1BiosCallPlan call =
+                anyps1::map_ps1_bios_call(0xB0u, expected.first);
+            if (call.kind != expected.second) {
+                throw std::runtime_error(
+                    "additional B0 BIOS call mapping failed");
+            }
+        }
         const anyps1::Ps1BiosCallPlan b0_unknown_9f =
             anyps1::map_ps1_bios_call(0xB0u, 0x9Fu);
         if (b0_unknown_9f.kind != anyps1::Ps1BiosCallKind::B0Unknown9F) {
@@ -126,13 +153,13 @@ int main()
         }
         const anyps1::Ps1BiosCallPlan b0_unknown_2a =
             anyps1::map_ps1_bios_call(0xB0u, 0x2Au);
-        if (b0_unknown_2a.kind != anyps1::Ps1BiosCallKind::B0Unknown2A) {
+        if (b0_unknown_2a.kind != anyps1::Ps1BiosCallKind::B0SystemError) {
             throw std::runtime_error("B0 0x2A BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_unknown_20 =
             anyps1::map_ps1_bios_call(0xB0u, 0x20u);
         if (b0_unknown_20.kind !=
-            anyps1::Ps1BiosCallKind::B0Unknown20) {
+            anyps1::Ps1BiosCallKind::B0UnDeliverEvent) {
             throw std::runtime_error("B0 0x20 BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_init_card2 =
@@ -257,7 +284,7 @@ int main()
         }
         const anyps1::Ps1BiosCallPlan b0_unknown_5b =
             anyps1::map_ps1_bios_call(0xB0u, 0x5Bu);
-        if (b0_unknown_5b.kind != anyps1::Ps1BiosCallKind::B0Unknown5B) {
+        if (b0_unknown_5b.kind != anyps1::Ps1BiosCallKind::B0ChangeClearPad) {
             throw std::runtime_error("B0 0x5B BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_hook =
@@ -297,7 +324,7 @@ int main()
         }
         const anyps1::Ps1BiosCallPlan b0_unknown5b =
             anyps1::map_ps1_bios_call(0xB0u, 0x5Bu);
-        if (b0_unknown5b.kind != anyps1::Ps1BiosCallKind::B0Unknown5B ||
+        if (b0_unknown5b.kind != anyps1::Ps1BiosCallKind::B0ChangeClearPad ||
             !anyps1::is_supported_ps1_bios_call(0xB0u, 0x5Bu)) {
             throw std::runtime_error("B0 0x5B live BIOS call mapping failed");
         }
@@ -842,6 +869,12 @@ int main()
             voice_ram[0x104u >> 2u] = 0x11111111u;
             voice_ram[0x108u >> 2u] = 0x11111111u;
             voice_ram[0x10Cu >> 2u] = 0x11111111u;
+            devices.spu_write(0x1F801DA6u, 0u);
+            devices.spu_write(0x1F801DA8u, 0x1111u);
+            if (devices.spu_direct_word_count_value() != 1u) {
+                throw std::runtime_error(
+                    "direct SPU RAM FIFO transfer was not counted");
+            }
             devices.spu_write(0x1F801DA6u, 0u);
             devices.write(0x1F801090u, 0x00000100u);
             devices.write(0x1F801094u, 0x00010004u);
