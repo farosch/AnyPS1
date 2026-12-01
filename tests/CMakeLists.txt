@@ -64,6 +64,10 @@ add_test(NAME live_relink_gap_report
         --reference-root ${CMAKE_SOURCE_DIR}/references
         --output ${CMAKE_BINARY_DIR}/reference-relink-report.txt
         --timeout 20)
+set_tests_properties(live_relink_gap_report PROPERTIES
+    TIMEOUT 600
+    RUN_SERIAL TRUE
+    ENVIRONMENT "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 
 add_executable(anyps1_relinker_test RelinkerTest.cpp)
 target_include_directories(anyps1_relinker_test PRIVATE ${CMAKE_SOURCE_DIR}/src)

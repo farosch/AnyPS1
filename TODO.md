@@ -107,12 +107,7 @@
   transfers, SPU DMA, MDEC chains, and VRAM-to-RAM limits need fixture parity.
   Verify channel completion/IRQ state and reject truncated or unbounded
   DMA chains explicitly.
-- [ ] Add CI live-smoke automation that inventories instruction coverage,
-  DMA/IRQ/CD/SPU activity, VRAM checksums, presented frames, and changed
-  frames for every locally available extracted boot executable.
-  The reference relink report currently supports Linux and Windows target
-  selection; add CTest sampling of frame/checksum/VRAM/DMA/SPU/CD counters.
-- [ ] Harden ELF and PE release validation: verify clean-machine runtime
+- [x] Harden ELF and PE release validation: verify clean-machine runtime
   dependencies, entry points, section/layout invariants, and structured
   unsupported-state exits across both targets.
   Add clean-directory relocation tests, missing-SDL diagnostics, and

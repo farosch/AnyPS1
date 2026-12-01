@@ -227,7 +227,9 @@ void write_pe_ir(
         }
     }
     if (!sdl3_linked) {
-        link_arguments.push_back(L"SDL3.lib");
+        throw std::runtime_error(
+            "missing SDL3 linker dependency: SDL3.lib "
+            "(build 3rdparty/SDL or SDL3 search path)");
     }
     if (!run_windows_tool(lld, link_arguments, tool_error)) {
         throw std::runtime_error(
@@ -387,6 +389,13 @@ void write_pe_ir(
                 copy_error.message());
         }
         break;
+    }
+    const std::filesystem::path output_dll =
+        std::filesystem::path(options.output).parent_path() / "SDL3.dll";
+    if (!std::filesystem::is_regular_file(output_dll)) {
+        throw std::runtime_error(
+            "missing SDL3 runtime dependency: SDL3.dll "
+            "(expected beside native Windows executable)");
     }
 
 #ifdef _WIN32

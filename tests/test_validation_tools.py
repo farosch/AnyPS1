@@ -84,6 +84,24 @@ class RelinkGapReportTest(unittest.TestCase):
             "linux",
         )
 
+        inventory = root / "tools" / "inventory_native_runtime.py"
+        inventory_spec = importlib.util.spec_from_file_location(
+            "inventory_native_runtime", inventory)
+        inventory_module = importlib.util.module_from_spec(inventory_spec)
+        inventory_spec.loader.exec_module(inventory_module)
+        trace = (
+            "runtime_dma=0x00000001\n"
+            "runtime_gpu_vram=0x00000004\n"
+            "runtime_vram_checksum=0x1234abcd\n"
+            "runtime_changed_frames=0x00000002\n"
+            "runtime_frame=0x00000003\n"
+        )
+        parsed = inventory_module.parse_runtime_trace(trace)
+        self.assertEqual(parsed["counters"]["dma"], 1)
+        self.assertEqual(parsed["counters"]["gpu_vram"], 4)
+        self.assertEqual(parsed["counters"]["changed_frames"], 2)
+        self.assertEqual(parsed["frames"], 3)
+
 
 class LinkerFailureTest(unittest.TestCase):
     def test_output_path_without_write_permission_fails_deterministically(self):

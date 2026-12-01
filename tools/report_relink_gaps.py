@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -68,6 +69,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=30)
     args = parser.parse_args()
+    target = target_for_binary(args.binary)
 
     if not args.binary.is_file():
         print(f"relinker binary not found: {args.binary}", file=sys.stderr)
@@ -81,6 +83,7 @@ def main() -> int:
         status, detail = describe_result(args.binary, system_cnf.parent, args.timeout)
         rows.append({
             "executable": str(boot.relative_to(args.reference_root)),
+            "target": target,
             "status": status,
             "detail": detail,
         })
@@ -94,6 +97,14 @@ def main() -> int:
     if not rows:
         lines.append("No extracted boot executables found.")
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    json_output = args.output.with_suffix(".json")
+    json_output.write_text(
+        json.dumps({
+            "target": target,
+            "rows": rows,
+        }, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
     for row in rows:
         print(f"{row['executable']} | {row['status']} | {row['detail']}")

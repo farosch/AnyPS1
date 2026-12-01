@@ -92,8 +92,36 @@ ElfLinkResult ElfWriter::link(
     linker_args.push_back(build_dir + "/src/libanyps1_input.a");
     linker_args.push_back(build_dir + "/src/libanyps1_gpu.a");
     linker_args.push_back("-lstdc++");
-    linker_args.push_back(build_dir + "/3rdparty/SDL/libSDL3.so.0.5.0");
-    linker_args.push_back("-Wl,-rpath," + build_dir + "/3rdparty/SDL");
+    std::filesystem::path sdl_library;
+    for (const std::filesystem::path candidate : {
+             std::filesystem::path(build_dir) / "3rdparty" / "SDL" / "libSDL3.so",
+             std::filesystem::path(build_dir) / "3rdparty" / "SDL" / "libSDL3.so.0",
+             std::filesystem::path(build_dir) / "3rdparty" / "SDL" / "libSDL3.so.0.5.0"}) {
+        if (std::filesystem::is_regular_file(candidate)) {
+            sdl_library = candidate;
+            break;
+        }
+    }
+    if (sdl_library.empty()) {
+        return {false, -1,
+                "missing SDL3 runtime dependency: libSDL3.so.0 "
+                "(build 3rdparty/SDL library)"};
+    }
+    const std::filesystem::path runtime_library =
+        std::filesystem::path(output).parent_path() / "libSDL3.so.0";
+    std::error_code copy_error;
+    std::filesystem::copy_file(
+        sdl_library,
+        runtime_library,
+        std::filesystem::copy_options::overwrite_existing,
+        copy_error);
+    if (copy_error) {
+        return {false, -1,
+                "cannot stage SDL3 runtime beside ELF executable: " +
+                    copy_error.message()};
+    }
+    linker_args.push_back(sdl_library.string());
+    linker_args.push_back("-Wl,-rpath,$ORIGIN");
     linker_args.push_back("-lc");
     linker_args.push_back("-lgcc_s");
     linker_args.push_back("-lgcc");

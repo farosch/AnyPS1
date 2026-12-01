@@ -8,12 +8,37 @@ import tempfile
 from pathlib import Path
 
 
+def validate_relocation(relinker: Path, fixture: Path) -> None:
+    with tempfile.TemporaryDirectory(prefix="anyps1-relocation-", dir=fixture.resolve().parent) as temp:
+        root = Path(temp)
+        exe = root / "SCUS_941.63"
+        exe.write_bytes(fixture.read_bytes())
+        (root / "SYSTEM.CNF").write_text(
+            "BOOT=cdrom:\\SCUS_941.63;1\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [str(relinker), "--target", "windows", str(root)],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            details = (result.stderr or result.stdout or b"").decode(
+                "utf-8", errors="replace"
+            ).strip()
+            raise RuntimeError(
+                "clean-directory PE relocation relink failed" +
+                (": " + details if details else "")
+            )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Validate a generated PE32+ artifact and optionally inspect it")
     parser.add_argument("--relinker", type=Path, required=True)
     parser.add_argument("--fixture", type=Path, required=True)
     args = parser.parse_args()
+    validate_relocation(args.relinker, args.fixture)
 
     runtime_root = args.relinker.resolve().parent.parent
     with tempfile.TemporaryDirectory(prefix="anyps1-pe-", dir=runtime_root) as temp:
@@ -40,6 +65,8 @@ def main() -> int:
 
         pe_path = root / "game.exe"
         pe = pe_path.read_bytes()
+        if not (root / "SDL3.dll").is_file():
+            raise RuntimeError("native PE executable lacks staged SDL3.dll")
         if pe[:2] != b"MZ":
             raise ValueError("missing DOS signature")
         pe_offset = struct.unpack_from("<I", pe, 0x3C)[0]
