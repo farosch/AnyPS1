@@ -111,10 +111,3 @@ if(TARGET SDL3::SDL3)
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
 
-
-add_custom_target(progress
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/progress/generate_progress.py
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    COMMENT "Generating AnyPS1 implementation progress report"
-)
-

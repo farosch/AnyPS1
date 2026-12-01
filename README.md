@@ -5,25 +5,7 @@
 AnyPS1 converts extracted PlayStation 1 executables into native Linux or Windows
 programs. It is a relinker and executable-conversion project, not a PS1 emulator.
 
-## Implementation status
-
-The code-derived implementation overview is available in
-[preview/progress.html](preview/progress.html).
-
-<p align="center">
-  <a href="preview/progress.html">
-    <img src="preview/progress.png" alt="AnyPS1 implementation progress" />
-  </a>
-</p>
-
-```sh
-cmake --build build --target progress
-```
-
 GitHub Actions runs the Linux and Windows CTest suites on pushes and pull requests.
-The CI progress job regenerates `preview/progress.{json,html,png}` and rejects
-stale preview artifacts in pull requests. Push workflows update and commit preview
-artifacts automatically.
 
 ## Relinking
 
