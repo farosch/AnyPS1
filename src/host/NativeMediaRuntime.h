@@ -60,6 +60,11 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_polygon_y1 = 0u;
     std::uint32_t gpu_vram_x = 0u;
     std::uint32_t gpu_vram_y = 0u;
+    std::uint32_t gpu_read_x = 0u;
+    std::uint32_t gpu_read_y = 0u;
+    std::uint32_t gpu_read_width = 0u;
+    std::uint32_t gpu_read_height = 0u;
+    std::uint32_t gpu_read_cursor = 0u;
     GpuUpload gpu_upload;
     std::uint32_t dma_source = 0u;
     std::uint32_t dma_count = 0u;

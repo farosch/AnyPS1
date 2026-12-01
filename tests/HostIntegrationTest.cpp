@@ -553,6 +553,15 @@ int main()
             if (devices.gpu_vram_data()[16] == 0u) {
                 throw std::runtime_error("native GPU VRAM pixel was not written");
             }
+            devices.gpu_vram[20u * 1024u + 20u] = 0x1234u;
+            devices.gpu_vram[20u * 1024u + 21u] = 0xABCDu;
+            devices.gpu_write(0x1F801810u, 0xC0000000u);
+            devices.gpu_write(0x1F801810u, 0x00140014u);
+            devices.gpu_write(0x1F801810u, 0x00020002u);
+            if (devices.read(0x1F801810u) != 0xABCD1234u ||
+                devices.read(0x1F801810u) != 0u) {
+                throw std::runtime_error("native VRAM-to-host read did not return packed pixels");
+            }
             devices.gpu_write(0x1F801810u, 0xA0000000u);
             devices.gpu_write(0x1F801810u, 0x00200020u);
             devices.gpu_write(0x1F801810u, 0x00010001u);

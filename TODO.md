@@ -76,6 +76,10 @@
 - [ ] Verify real gameplay audio relinking across the same reference games.
   SDL3 audio and SPU state bridges exist, but XA/CD-DA source writes and
   timing need cross-game verification.
+- [x] Implement and verify native VRAM-to-host reads. GP0 C0 starts a
+  row-major VRAM read at a supplied origin, C1 supplies width/height, and
+  `0x1F801810` returns 16-bit pixels packed two per 32-bit word until the
+  rectangle is exhausted. Shared host and Windows PE source checks pass.
 - [ ] Verify Tomorrow Never Dies first-frame startup. The PAL Europe disc
   image boots `SLES_013.24` on Windows and advances through 249 host frames
   with real CD/SPU/DMA state. DMA source `0x1e010`, CHCR

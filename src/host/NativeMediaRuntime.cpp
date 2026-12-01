@@ -16,7 +16,32 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
     if (address >= 0x1F801800u && address <= 0x1F801803u) return cd_port.read(address & 3u);
     if (address == 0x1F801070u) return interrupt_status;
     if (address == 0x1F801074u) return interrupt_mask;
-    if (address == 0x1F801810u) return gpu_command_count;
+    if (address == 0x1F801810u) {
+        const std::uint32_t width =
+            gpu_read_width == 0u ? 1u : gpu_read_width;
+        const std::uint32_t height =
+            gpu_read_height == 0u ? 1u : gpu_read_height;
+        const std::uint32_t total =
+            width * height;
+        if (gpu_read_cursor >= total) return 0u;
+        const std::uint32_t first = gpu_read_cursor++;
+        const std::uint32_t first_x =
+            (gpu_read_x + first % width) & 1023u;
+        const std::uint32_t first_y =
+            (gpu_read_y + first / width) & 511u;
+        std::uint32_t second = 0u;
+        if (gpu_read_cursor < total) {
+            const std::uint32_t second_index = gpu_read_cursor++;
+            const std::uint32_t second_x =
+                (gpu_read_x + second_index % width) & 1023u;
+            const std::uint32_t second_y =
+                (gpu_read_y + second_index / width) & 511u;
+            second = gpu_vram[second_y * 1024u + second_x];
+        }
+        const std::uint32_t first_color =
+            gpu_vram[first_y * 1024u + first_x];
+        return first_color | (second << 16);
+    }
     if (address == 0x1F801814u) return 0x1C000000u;
     if (address == 0x1F801824u) return mdec.status;
     if (address == 0x1F801080u) return mdec.dma_address;
@@ -303,6 +328,15 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
             } else if (gpu_gp0_mode == 6u) {
                 gpu_vram_write_count += gpu_upload.write(gpu_vram.data(), value);
                 if (!gpu_upload.remaining) gpu_gp0_mode = 0u;
+            } else if (gpu_gp0_mode == 9u) {
+                gpu_read_x = value & 0xFFFFu;
+                gpu_read_y = (value >> 16) & 0xFFFFu;
+                gpu_gp0_mode = 10u;
+            } else if (gpu_gp0_mode == 10u) {
+                gpu_read_width = value & 0xFFFFu;
+                gpu_read_height = (value >> 16) & 0xFFFFu;
+                gpu_read_cursor = 0u;
+                gpu_gp0_mode = 0u;
             }
             return 0;
         }
@@ -314,6 +348,9 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
             gpu_gp0_color = value & 0xFFFFu;
         } else if (command == 0xA0u) {
             gpu_gp0_mode = 4u;
+        } else if (command == 0xC0u) {
+            gpu_gp0_mode = 9u;
+            gpu_read_cursor = 0u;
         } else if (command == 0x80u) {
             gpu_copy_step = 1u;
             gpu_gp0_mode = 7u;
