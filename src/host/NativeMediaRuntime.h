@@ -112,6 +112,12 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_dma_count_value() const;
     std::uint32_t spu_write_count_value() const;
     std::uint32_t cd_write_count_value() const;
+    std::uint32_t dma_source_value() const;
+    std::uint32_t dma_block_count_value() const;
+    std::uint32_t dma_control_value() const;
+    std::uint32_t timer_current_value(std::uint32_t timer) const;
+    std::uint32_t timer_mode_value(std::uint32_t timer) const;
+    std::uint32_t timer_target_value(std::uint32_t timer) const;
     void submit_cd_audio(
         const std::int16_t* left,
         const std::int16_t* right,

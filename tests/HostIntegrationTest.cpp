@@ -226,6 +226,18 @@ int main()
             anyps1::is_supported_ps1_bios_call(0xC0u, 0xFEu)) {
             throw std::runtime_error("unsupported BIOS call was accepted");
         }
+        const anyps1::Ps1BiosSemanticPlan setjmp =
+            anyps1::describe_ps1_bios_call(0xA0u, 0x13u);
+        if (setjmp.state != anyps1::Ps1BiosSemanticState::Implemented ||
+            std::string(setjmp.semantics) != "save-register-context") {
+            throw std::runtime_error("A0 setjmp semantic description failed");
+        }
+        const anyps1::Ps1BiosSemanticPlan timer =
+            anyps1::describe_ps1_bios_call(0xB0u, 0x41u);
+        if (timer.state != anyps1::Ps1BiosSemanticState::Implemented ||
+            std::string(timer.semantics) != "timer-register-state") {
+            throw std::runtime_error("B0 timer semantic description failed");
+        }
         anyps1::NativeFileRuntime files;
         std::string host_error;
         const std::filesystem::path temp =
@@ -549,6 +561,26 @@ int main()
             if ((devices.dma_chcr & (1u << 24u)) != 0u) {
                 throw std::runtime_error(
                     "DMA2 setup CHCR unexpectedly has start bit set");
+            }
+            if (devices.dma_source_value() != devices.dma_source ||
+                devices.dma_block_count_value() != devices.dma_bcr ||
+                devices.dma_control_value() != devices.dma_chcr) {
+                throw std::runtime_error("native DMA audit accessor mismatch");
+            }
+            devices.write(0x1F801100u, 0u);
+            devices.write(0x1F801104u, 0x00000023u);
+            devices.write(0x1F801108u, 0x00000456u);
+            devices.tick(16u);
+            if (devices.timer_mode_value(0u) != 0x23u ||
+                devices.timer_target_value(0u) != 0x456u ||
+                devices.timer_current_value(0u) != 16u) {
+                throw std::runtime_error(
+                    "native timer audit snapshot failed: mode=" +
+                    std::to_string(devices.timer_mode_value(0u)) +
+                    ", target=" +
+                    std::to_string(devices.timer_target_value(0u)) +
+                    ", current=" +
+                    std::to_string(devices.timer_current_value(0u)));
             }
             std::array<std::uint32_t, 524288u> dma_ram{};
             dma_ram[0x100u >> 2u] =

@@ -256,6 +256,49 @@ bool is_supported_ps1_bios_call(
     }
 }
 
+Ps1BiosSemanticPlan describe_ps1_bios_call(
+    std::uint32_t vector,
+    std::uint32_t function)
+{
+    const Ps1BiosCallPlan plan = map_ps1_bios_call(vector, function);
+    if (!is_supported_ps1_bios_call(vector, function)) {
+        return {plan.kind, Ps1BiosSemanticState::Unsupported,
+                "unsupported"};
+    }
+    switch (plan.kind) {
+    case Ps1BiosCallKind::A0Setjmp:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "save-register-context"};
+    case Ps1BiosCallKind::A0SetMemSize:
+    case Ps1BiosCallKind::InitHeap:
+    case Ps1BiosCallKind::B0InitHeap:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "initialize-heap-state"};
+    case Ps1BiosCallKind::B0InitTimer:
+    case Ps1BiosCallKind::B0GetTimer:
+    case Ps1BiosCallKind::B0EnableTimer:
+    case Ps1BiosCallKind::B0DisableTimer:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "timer-register-state"};
+    case Ps1BiosCallKind::B0HookEntryInt:
+    case Ps1BiosCallKind::B0ResetEntryInt:
+    case Ps1BiosCallKind::B0ReturnFromException:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "interrupt-context-state"};
+    case Ps1BiosCallKind::C0ChangeClearRCnt:
+    case Ps1BiosCallKind::C0FlushCache:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "host-counter-or-cache-state"};
+    case Ps1BiosCallKind::B0Alloc:
+    case Ps1BiosCallKind::B0Free:
+        return {plan.kind, Ps1BiosSemanticState::Stubbed,
+                "allocated-or-freed-without-verified-layout"};
+    default:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "host-service-state"};
+    }
+}
+
 HostServiceMapping map_host_service(HostServiceKind kind)
 {
     switch (kind) {

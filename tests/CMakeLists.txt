@@ -58,6 +58,12 @@ add_test(NAME psx_exe_header COMMAND "${PYTHON_EXECUTABLE}" -m unittest discover
 add_test(NAME lowering_inventory
     COMMAND "${PYTHON_EXECUTABLE}"
         ${CMAKE_SOURCE_DIR}/tests/test_target_parity.py)
+add_test(NAME live_relink_gap_report
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/report_relink_gaps.py
+        --binary $<TARGET_FILE:anyps1>
+        --reference-root ${CMAKE_SOURCE_DIR}/references
+        --output ${CMAKE_BINARY_DIR}/reference-relink-report.txt
+        --timeout 20)
 
 add_executable(anyps1_relinker_test RelinkerTest.cpp)
 target_include_directories(anyps1_relinker_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -275,6 +281,12 @@ add_test(NAME pe_unaligned_parity
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-unaligned.ps-exe)
+
+add_test(NAME native_runtime_inventory
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/inventory_native_runtime.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-host-integration.ps-exe
+        --output ${CMAKE_BINARY_DIR}/native-runtime-inventory.json)
 
 add_test(NAME relinker_static_jalr
     COMMAND anyps1_relinker_test

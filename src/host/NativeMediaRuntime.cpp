@@ -412,6 +412,15 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
     if (cycles) cd_port.advance(interrupt_status);
     timer_cycles += cycles;
+    for (std::uint32_t timer = 0u; timer < timer_current.size(); ++timer) {
+        if (timer_mode[timer] & 0x100u) continue;
+        timer_current[timer] =
+            (timer_current[timer] + cycles) & 0xFFFFu;
+        if (timer_target[timer] != 0u &&
+            timer_current[timer] >= timer_target[timer]) {
+            timer_mode[timer] |= 0x800u;
+        }
+    }
     frame_cycles += cycles;
     while (frame_cycles >= 1024u) {
         frame_cycles -= 1024u;
@@ -438,6 +447,36 @@ std::uint32_t NativeMediaRuntime::gpu_command_count_value() const
 std::uint32_t NativeMediaRuntime::gpu_dma_count_value() const
 {
     return gpu_dma_count;
+}
+
+std::uint32_t NativeMediaRuntime::dma_source_value() const
+{
+    return dma_source;
+}
+
+std::uint32_t NativeMediaRuntime::dma_block_count_value() const
+{
+    return dma_bcr;
+}
+
+std::uint32_t NativeMediaRuntime::dma_control_value() const
+{
+    return dma_chcr;
+}
+
+std::uint32_t NativeMediaRuntime::timer_current_value(std::uint32_t timer) const
+{
+    return timer < timer_current.size() ? timer_current[timer] : 0u;
+}
+
+std::uint32_t NativeMediaRuntime::timer_mode_value(std::uint32_t timer) const
+{
+    return timer < timer_mode.size() ? timer_mode[timer] : 0u;
+}
+
+std::uint32_t NativeMediaRuntime::timer_target_value(std::uint32_t timer) const
+{
+    return timer < timer_target.size() ? timer_target[timer] : 0u;
 }
 
 void NativeMediaRuntime::submit_cd_audio(

@@ -257,6 +257,19 @@ class LoweringInventoryTest(unittest.TestCase):
                 linux_text,
                 f"Linux BIOS parity fixture is missing vector {vector_name}",
             )
+        for entry in fixture["bios_semantics"]["implemented"]:
+            vector = {"a0": 0xA0, "b0": 0xB0, "c0": 0xC0}[entry["vector"]]
+            function = int(entry["function"], 16)
+            self.assertIn(
+                "describe_ps1_bios_call",
+                host_text,
+                "Shared BIOS semantic descriptions must be available",
+            )
+        self.assertEqual(
+            fixture["dma"],
+            ["0", "1", "2", "3"],
+            "DMA audit fixture must cover channels 0 through 3",
+        )
 
 
 if __name__ == "__main__":

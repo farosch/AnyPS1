@@ -125,6 +125,20 @@
 
 ## Real gameplay output
 
+- [ ] Complete BIOS semantic execution parity for A0/B0/C0 calls. Dispatch
+  parity is fixture-enforced, but allocation/layout, event delivery, card,
+  pad, timer, cache, and exception state still need cross-platform
+  implementation-depth fixtures rather than catalog-only recognition.
+- [ ] Automate DMA0/DMA1/DMA2/DMA3 and linked-list audits across Linux and
+  Windows. Host state counters exist, but channel completion, blocking
+  transfers, SPU DMA, MDEC chains, and VRAM-to-RAM limits need fixture parity.
+- [ ] Add CI live-smoke automation that inventories instruction coverage,
+  DMA/IRQ/CD/SPU activity, VRAM checksums, presented frames, and changed
+  frames for every locally available extracted boot executable.
+- [ ] Harden ELF and PE release validation: verify clean-machine runtime
+  dependencies, entry points, section/layout invariants, and structured
+  unsupported-state exits across both targets.
+
 - [ ] Implement real game graphics through relinking: lower PS1 VRAM/framebuffer
   writes and GP0/GP1 drawing commands into native framebuffer presentation,
   preserve no emulator-style MIPS or BIOS runtime, and verify gameplay frames

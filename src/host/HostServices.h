@@ -140,11 +140,27 @@ struct Ps1BiosCallPlan {
     std::uint32_t function = 0;
 };
 
+enum class Ps1BiosSemanticState {
+    Unsupported,
+    Stubbed,
+    Implemented
+};
+
+struct Ps1BiosSemanticPlan {
+    Ps1BiosCallKind kind = Ps1BiosCallKind::Unsupported;
+    Ps1BiosSemanticState state = Ps1BiosSemanticState::Unsupported;
+    const char* semantics = "unsupported";
+};
+
 Ps1BiosCallPlan map_ps1_bios_call(
     std::uint32_t vector,
     std::uint32_t function);
 
 bool is_supported_ps1_bios_call(
+    std::uint32_t vector,
+    std::uint32_t function);
+
+Ps1BiosSemanticPlan describe_ps1_bios_call(
     std::uint32_t vector,
     std::uint32_t function);
 

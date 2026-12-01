@@ -90,20 +90,22 @@ diagnostics:
 ./build/anyps1 --target windows "/path/to/extracted/disc1"
 ```
 
-Native Windows MIPS lowering is still in progress; the generated executable
-reports the lowering gap explicitly and exits rather than silently interpreting
-or emulating the PS1 executable.
+Windows output is PE32+ and uses the same native lowering IR, host-device
+catalog, and explicit unsupported-state reporting as Linux. It has fixture
+coverage for native instructions, BIOS dispatch, GPU/VRAM, CD-ROM, DMA/MMIO,
+and interrupt hooks.
 
 ## Current status
 
-- Native Linux ELF lowering is implemented for a tested MIPS subset.
+- Native Linux ELF and Windows PE lowering are implemented for a tested MIPS subset.
 - Partial lowerings produce a valid native ELF and report the unsupported
   instruction/address in terminal diagnostics. Execution exits explicitly
   when it reaches an unsupported operation instead of silently substituting
   emulator behavior.
 - Malformed and unsupported executable layouts fail explicitly at relink time.
 - PS1 BIOS and emulator fallback behavior are not part of relinking.
-- Windows output is planned, not currently supported.
+- Windows PE lowering is implemented for the tested native subset; unsupported
+  instructions and host-device states fail explicitly.
 - Generic GP0/GP1 graphics IR and SPIR-V conversion structures are implemented;
   a complete Vulkan runtime and window backend remains under development.
 
