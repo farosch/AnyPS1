@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -292,6 +293,13 @@ void split_leader_assembly(
         for (std::size_t block_index = block_start;
              block_index < block_end;
              ++block_index) {
+            if (lines[block_index].back() == ':' &&
+                is_shared_runtime_symbol(lines[block_index])) {
+                const std::string symbol =
+                    lines[block_index].substr(
+                        0u, lines[block_index].size() - 1u);
+                chunk_lines.push_back(".globl " + symbol);
+            }
             chunk_lines.push_back(lines[block_index]);
         }
         last_leader_address =
@@ -525,8 +533,21 @@ void MipsLinuxLowerer::lower(
     source << "divide_zero_exit:\nmov $11, %edi\nmov $60, %eax\nsyscall\n";
     source << "memory_fault_exit:\nmov $13, %edi\nmov $60, %eax\nsyscall\n";
     source << "mmio_exit:\nmov $14, %edi\nmov $60, %eax\nsyscall\n";
-    source << "unsupported_jump_exit:\nmov $15, %edi\nmov $60, %eax\nsyscall\n";
-    source << "unsupported_bios_exit:\nmov $17, %edi\nmov $60, %eax\nsyscall\n";
+    source << "unsupported_jump_exit:\n";
+    source << "movl $15, %edi\n";
+    source << "movl trace_source_pc(%rip), %esi\n";
+    source << "movl trace_target_register(%rip), %edx\n";
+    source << "movl trace_target_value(%rip), %ecx\n";
+    source << "movl trace_stack_depth(%rip), %r8d\n";
+    source << "call anyps1_host_loop_trace_runtime_gap\n";
+    source << "mov $15, %edi\nmov $60, %eax\nsyscall\n";
+    source << "unsupported_bios_exit:\n";
+    source << "movl $17, %edi\n";
+    source << "movl trace_source_pc(%rip), %esi\n";
+    source << "movl trace_target_value(%rip), %edx\n";
+    source << "movl 36(%r12), %ecx\n";
+    source << "call anyps1_host_loop_trace_bios_gap\n";
+    source << "mov $17, %edi\nmov $60, %eax\nsyscall\n";
     source << "unsupported_instruction_exit:\n";
     source << "leaq diag_first_gap(%rip), %rsi\n";
     source << "mov $" << first_gap.size() << ", %rdx\n";
@@ -1961,8 +1982,14 @@ void MipsLinuxLowerer::lower(
                 source << "je bios_save_regs\n";
                 source << "jmp bios_dynamic_return\n";
                 source << "bios_c0_dynamic:\n";
-                source << "cmpl $0x39, 36(%r12)\n";
-                source << "jne unsupported_bios_exit\n";
+                source << "movl 36(%r12), %eax\n";
+                source << "cmpl $0x39, %eax\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0x0A, %eax\n";
+                source << "je bios_dynamic_return\n";
+                source << "cmpl $0x13, %eax\n";
+                source << "je bios_dynamic_return\n";
+                source << "jmp unsupported_bios_exit\n";
                 source << "bios_dynamic_return:\n";
                 source << "movl $0, 8(%r12)\n";
                 source << "movl 124(%r12), %eax\n";
@@ -1970,6 +1997,13 @@ void MipsLinuxLowerer::lower(
                 }
             }
         } else if (jalr) {
+            std::ostringstream suffix;
+            suffix << "_" << std::hex << address;
+            const std::string b0_label = "bios_b0_jalr" + suffix.str();
+            const std::string c0_label = "bios_c0_jalr" + suffix.str();
+            const std::string a0_label = "bios_a0_jalr" + suffix.str();
+            const std::string return_label = "bios_jalr_return" + suffix.str();
+            const std::string dispatch_label = "jalr_dispatch" + suffix.str();
             source << "movl " << rs * 4 << "(%r12), %eax\n";
             source << "pushq %rax\n";
             if (address + 4u >= load_address &&
@@ -1991,48 +2025,48 @@ void MipsLinuxLowerer::lower(
             source << "popq %rax\n";
             source << "movl $" << address + 8 << ", " << rd * 4 << "(%r12)\n";
             source << "cmpl $0xB0, %eax\n";
-            source << "je bios_b0_jalr\n";
+            source << "je " << b0_label << "\n";
             source << "cmpl $0xB0000000, %eax\n";
-            source << "je bios_b0_jalr\n";
+            source << "je " << b0_label << "\n";
             source << "cmpl $0xC0, %eax\n";
-            source << "je bios_c0_jalr\n";
+            source << "je " << c0_label << "\n";
             source << "cmpl $0xC0000000, %eax\n";
-            source << "je bios_c0_jalr\n";
+            source << "je " << c0_label << "\n";
             source << "cmpl $0xA0, %eax\n";
-            source << "je bios_a0_jalr\n";
+            source << "je " << a0_label << "\n";
             source << "cmpl $0xA0000000, %eax\n";
-            source << "je bios_a0_jalr\n";
-            source << "jmp jalr_dispatch\n";
-            source << "bios_b0_jalr:\n";
+            source << "je " << a0_label << "\n";
+            source << "jmp " << dispatch_label << "\n";
+            source << b0_label << ":\n";
             source << "movl 36(%r12), %ecx\n";
             source << "cmpl $0x70, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x9F, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0xA1, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x2A, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x5B, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x20, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x4A, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x44, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x4B, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x38, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x13, %ecx\n";
-            source << "je bios_jalr_return\n";
+            source << "je " << return_label << "\n";
             source << "cmpl $0x15, %ecx\n";
-            source << "je bios_jalr_return\n";
-            source << "bios_a0_jalr:\n";
+            source << "je " << return_label << "\n";
+            source << a0_label << ":\n";
             source << "cmpl $0x13, %ecx\n";
             source << "je bios_save_regs\n";
-            source << "jmp bios_jalr_return\n";
+            source << "jmp " << return_label << "\n";
             source << "cmpl $0x17, %ecx\n";
             source << "je bios_irq_return\n";
             source << "cmpl $0x18, %ecx\n";
@@ -2040,13 +2074,19 @@ void MipsLinuxLowerer::lower(
             source << "cmpl $0x19, %ecx\n";
             source << "je bios_irq_hook\n";
             source << "jmp unsupported_bios_exit\n";
-            source << "bios_c0_jalr:\n";
-            source << "cmpl $0x39, 36(%r12)\n";
-            source << "jne unsupported_bios_exit\n";
-            source << "bios_jalr_return:\n";
+            source << c0_label << ":\n";
+            source << "movl 36(%r12), %eax\n";
+            source << "cmpl $0x39, %eax\n";
+            source << "je " << return_label << "\n";
+            source << "cmpl $0x0A, %eax\n";
+            source << "je " << return_label << "\n";
+            source << "cmpl $0x13, %eax\n";
+            source << "je " << return_label << "\n";
+            source << "jmp unsupported_bios_exit\n";
+            source << return_label << ":\n";
             source << "movl $0, 8(%r12)\n";
             emit_label_jump(address + 8);
-            source << "jalr_dispatch:\n";
+            source << dispatch_label << ":\n";
             const std::uint32_t resolved_target =
                 resolve_static_indirect_target(
                     data,

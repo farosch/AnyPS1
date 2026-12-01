@@ -113,8 +113,24 @@ int anyps1_host_loop_mmio_write(
 {
     if (!native_host_loop) return host_runtime_error();
     const int status = native_host_loop->mmio_write(address, value, ram);
-    if (status || address != 0x1F8010A8u) return status;
-    return native_host_loop->dma_execute(ram);
+    if (status) {
+        std::fprintf(stderr,
+            "runtime_mmio_write_error address=0x%08x value=0x%08x status=%d\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value),
+            status);
+        return status;
+    }
+    if (address != 0x1F8010A8u) return status;
+    const int dma_status = native_host_loop->dma_execute(ram);
+    if (dma_status) {
+        std::fprintf(stderr,
+            "runtime_dma_error address=0x%08x value=0x%08x status=%d\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value),
+            dma_status);
+    }
+    return dma_status;
 }
 
 int anyps1_host_loop_dma_execute(
@@ -134,6 +150,40 @@ int anyps1_host_loop_tick(std::uint32_t cycles)
 void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
 {
     std::fprintf(stderr, "runtime_irq_entries=0x%08x\n", count);
+}
+
+void anyps1_host_loop_trace_runtime_gap(
+    std::uint32_t status,
+    std::uint32_t source_pc,
+    std::uint32_t target_register,
+    std::uint32_t target_value,
+    std::uint32_t stack_depth)
+{
+    std::fprintf(
+        stderr,
+        "runtime_gap status=0x%08x source_pc=0x%08x "
+        "target_register=%u target_value=0x%08x stack_depth=%u\n",
+        static_cast<unsigned>(status),
+        static_cast<unsigned>(source_pc),
+        static_cast<unsigned>(target_register),
+        static_cast<unsigned>(target_value),
+        static_cast<unsigned>(stack_depth));
+}
+
+void anyps1_host_loop_trace_bios_gap(
+    std::uint32_t status,
+    std::uint32_t source_pc,
+    std::uint32_t vector,
+    std::uint32_t function)
+{
+    std::fprintf(
+        stderr,
+        "runtime_bios_gap status=0x%08x source_pc=0x%08x "
+        "vector=0x%08x function=0x%08x\n",
+        static_cast<unsigned>(status),
+        static_cast<unsigned>(source_pc),
+        static_cast<unsigned>(vector),
+        static_cast<unsigned>(function));
 }
 
 std::uint32_t anyps1_host_loop_frame_count()

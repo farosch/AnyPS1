@@ -14,6 +14,16 @@ void NativeMediaRuntime::set_controller_state(std::uint32_t buttons)
 std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 {
     if (address >= 0x1F801800u && address <= 0x1F801803u) return cd_port.read(address & 3u);
+    if (address >= 0x1F801100u && address < 0x1F801128u) {
+        const std::uint32_t timer = (address - 0x1F801100u) / 0x10u;
+        const std::uint32_t register_offset =
+            (address - 0x1F801100u) % 0x10u;
+        if (timer < 3u) {
+            if (register_offset == 0u) return timer_current[timer];
+            if (register_offset == 4u) return timer_mode[timer];
+            if (register_offset == 8u) return timer_target[timer];
+        }
+    }
     if (address == 0x1F801070u) return interrupt_status;
     if (address == 0x1F801074u) return interrupt_mask;
     if (address == 0x1F801810u) {
@@ -55,6 +65,25 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 
 int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const std::uint32_t* ram)
 {
+    if (address >= 0x1F801100u && address < 0x1F801128u) {
+        const std::uint32_t timer = (address - 0x1F801100u) / 0x10u;
+        const std::uint32_t register_offset =
+            (address - 0x1F801100u) % 0x10u;
+        if (timer < 3u) {
+            if (register_offset == 0u) {
+                timer_current[timer] = 0u;
+                return 0;
+            }
+            if (register_offset == 4u) {
+                timer_mode[timer] = value;
+                return 0;
+            }
+            if (register_offset == 8u) {
+                timer_target[timer] = value & 0xFFFFu;
+                return 0;
+            }
+        }
+    }
     if (address == 0x1F801820u) return mdec.write_word(value);
     if (address == 0x1F801824u) {
         mdec.write_control(value);

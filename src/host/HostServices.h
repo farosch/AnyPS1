@@ -364,6 +364,17 @@ int anyps1_host_loop_mmio_write(
     const std::uint32_t* ram);
 int anyps1_host_loop_tick(std::uint32_t cycles);
 void anyps1_host_loop_trace_irq_entry(std::uint32_t count);
+void anyps1_host_loop_trace_runtime_gap(
+    std::uint32_t status,
+    std::uint32_t source_pc,
+    std::uint32_t target_register,
+    std::uint32_t target_value,
+    std::uint32_t stack_depth);
+void anyps1_host_loop_trace_bios_gap(
+    std::uint32_t status,
+    std::uint32_t source_pc,
+    std::uint32_t vector,
+    std::uint32_t function);
 std::uint32_t anyps1_host_loop_frame_count();
 std::uint32_t anyps1_host_loop_presented_frame_count();
 std::uint32_t anyps1_host_loop_changed_frame_count();

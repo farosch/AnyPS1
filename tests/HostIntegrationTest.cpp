@@ -192,6 +192,11 @@ int main()
         if (c0_change_clear.kind != anyps1::Ps1BiosCallKind::C0ChangeClearRCnt) {
             throw std::runtime_error("C0 ChangeClearRCnt BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan c0_card_auto =
+            anyps1::map_ps1_bios_call(0xC0u, 0x0Au);
+        if (c0_card_auto.kind != anyps1::Ps1BiosCallKind::C0CardAuto) {
+            throw std::runtime_error("C0 CardAuto BIOS call mapping failed");
+        }
         anyps1::NativeFileRuntime files;
         std::string host_error;
         const std::filesystem::path temp =

@@ -7,6 +7,14 @@
   bridge pass fixtures. FFVII is the first live case with DMA/GP1 state and
   VRAM lowering, but it remains at zero nonzero-VRAM pixels in the startup
   smoke.
+  Linux cross-game smokes now relink and advance without instruction gaps for
+  FFVII, Castlevania, and MGS. In unchanged-source host smokes, FFVII emitted
+  247 repeated viewport checksums, Castlevania 406, and MGS 94, all at the
+  unchanged checksum `0x2dfd0383`; Spyro stopped at reserved SPECIAL
+  `0x004236AD`, and Tekken stopped at COP0 `LWC0 0xC000C000`. Generic timer
+  MMIO, runtime/MMIO gap tracing, chunk-safe JALR BIOS labels, and C0
+  CardAuto return lowering now pass fixtures and the 20-second FFVII smoke
+  completes, but no live changed VRAM frame is claimed.
 - [x] Restore MGS1/MGS2 startup past COP0 instruction
   `0x42080154` at reachable PC `0x800A2874`; both discs stopped before GPU
   activity in 20-second smokes; live GPU/VRAM output remained zero.
