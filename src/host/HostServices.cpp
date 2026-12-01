@@ -887,6 +887,27 @@ struct NativeHostLoopRuntime::Impl {
     }
 };
 
+static bool open_configured_disc(
+    DiscImageRuntime& disc,
+    std::string& error)
+{
+    const std::string raw_track =
+        environment_value("ANYPS1_CD_RAW_TRACK");
+    if (!raw_track.empty()) {
+        return disc.open_disc(raw_track, true, error);
+    }
+    const std::string disc_image =
+        environment_value("ANYPS1_DISC_IMAGE");
+    if (!disc_image.empty()) {
+        return disc.open_disc(disc_image, false, error);
+    }
+    if (std::filesystem::exists("disc.bin")) {
+        return disc.open_disc("disc.bin", false, error);
+    }
+    error.clear();
+    return true;
+}
+
 NativeHostLoopRuntime::NativeHostLoopRuntime()
     : impl_(new Impl{})
 {
@@ -913,23 +934,14 @@ bool NativeHostLoopRuntime::initialize(
     impl_->devices.cd_port.enable = CdStatusPort::executable_entry_enable;
     if (!environment_value("ANYPS1_TEST_HEADLESS").empty()) {
         impl_->headless = true;
-        impl_->initialized = true;
         impl_->gpu_vram.assign(1024u * 512u, 0u);
         impl_->last_frame_time = std::chrono::steady_clock::now();
         std::string storage_error;
-        const std::string disc_path =
-            environment_value("ANYPS1_DISC_IMAGE");
-        if (!disc_path.empty()) {
-            if (!impl_->disc.open_disc(disc_path, true, storage_error)) {
-                error = storage_error;
-                return false;
-            }
-        } else if (std::filesystem::exists("disc.bin")) {
-            if (!impl_->disc.open_disc("disc.bin", true, storage_error)) {
-                error = storage_error;
-                return false;
-            }
+        if (!open_configured_disc(impl_->disc, storage_error)) {
+            error = storage_error;
+            return false;
         }
+        impl_->initialized = true;
         error.clear();
         return true;
     }
@@ -937,9 +949,14 @@ bool NativeHostLoopRuntime::initialize(
     if (environment_value("DISPLAY").empty() &&
         environment_value("WAYLAND_DISPLAY").empty()) {
         impl_->headless = true;
-        impl_->initialized = true;
         impl_->gpu_vram.assign(1024u * 512u, 0u);
         impl_->last_frame_time = std::chrono::steady_clock::now();
+        std::string storage_error;
+        if (!open_configured_disc(impl_->disc, storage_error)) {
+            error = storage_error;
+            return false;
+        }
+        impl_->initialized = true;
         error.clear();
         return true;
     }
@@ -962,11 +979,11 @@ bool NativeHostLoopRuntime::initialize(
     std::string storage_error;
     impl_->memory_card.open_slot(0, card1_path, storage_error);
     impl_->memory_card.open_slot(1, card2_path, storage_error);
-    std::string disc_path = environment_value("ANYPS1_DISC_IMAGE");
-    if (!disc_path.empty()) {
-        impl_->disc.open_disc(disc_path, false, storage_error);
-    } else if (std::filesystem::exists("disc.bin")) {
-        impl_->disc.open_disc("disc.bin", false, storage_error);
+    if (!open_configured_disc(impl_->disc, storage_error)) {
+        impl_->host.shutdown();
+        impl_->input.shutdown();
+        error = storage_error;
+        return false;
     }
     impl_->gpu_vram.assign(1024u * 512u, 0u);
     impl_->initialized = true;
@@ -1618,11 +1635,17 @@ bool DiscImageRuntime::open_disc(
     bool mode2,
     std::string& error)
 {
-    std::ifstream disc(bin_path, std::ios::binary);
+    std::ifstream disc(bin_path, std::ios::binary | std::ios::ate);
     if (!disc) {
         error = "cannot open disc image";
         return false;
     }
+    const std::streamoff image_size = disc.tellg();
+    if (image_size <= 0) {
+        error = "disc image is empty";
+        return false;
+    }
+    disc.seekg(0);
     if (!mode2) {
         std::array<std::uint8_t, 12u> sync{};
         disc.read(reinterpret_cast<char*>(sync.data()),
@@ -1636,15 +1659,20 @@ bool DiscImageRuntime::open_disc(
             sync.back() == 0u) {
             mode2 = true;
         } else {
-            disc.seekg(0, std::ios::end);
-            const std::streamoff size = disc.tellg();
-            mode2 = size > 0 &&
-                size % 2352u == 0u &&
-                size % 2048u != 0u;
+            mode2 = image_size % 2352u == 0u &&
+                image_size % 2048u != 0u;
         }
+    }
+    const std::streamoff sector_size = mode2 ? 2352 : 2048;
+    if (image_size % sector_size != 0) {
+        error = mode2
+            ? "raw disc track length is not a multiple of 2352 bytes"
+            : "disc track length is not a multiple of 2048 or 2352 bytes";
+        return false;
     }
     bin_path_ = bin_path;
     mode2_ = mode2;
+    image_size_ = static_cast<std::uint64_t>(image_size);
     error.clear();
     return true;
 }
@@ -1661,13 +1689,17 @@ bool DiscImageRuntime::read_sector(
     }
     const std::size_t sector_size =
         mode2_ ? 2352u : 2048u;
+    const bool expand_user_sector =
+        !mode2_ && size == 2340u;
+    const std::size_t read_size =
+        expand_user_sector ? 2048u : size;
     const std::streamoff payload_offset =
-        mode2_ && size != sector_size ? 24u : 0u;
-    if (payload_offset + size > sector_size) {
-        error = "disc sector buffer exceeds MODE2 payload";
-        return false;
-    }
-    if (size > sector_size - payload_offset) {
+        mode2_
+            ? (size == sector_size ? 0u :
+               size == 2340u ? 12u : 24u)
+            : 0u;
+    if ((!mode2_ && size > 2048u && !expand_user_sector) ||
+        (mode2_ && payload_offset + read_size > sector_size)) {
         error = "disc sector buffer is too large";
         return false;
     }
@@ -1678,21 +1710,15 @@ bool DiscImageRuntime::read_sector(
         error = "disc sector LBA overflow";
         return false;
     }
-    std::ifstream size_probe(bin_path_, std::ios::binary | std::ios::ate);
-    if (!size_probe) {
-        error = "cannot reopen disc image";
-        return false;
-    }
-    const std::streamoff image_size = size_probe.tellg();
-    if (image_size < 0) {
-        error = "cannot determine disc image size";
-        return false;
-    }
     const std::streamoff sector_offset =
         static_cast<std::streamoff>(absolute_sector) * sector_size +
         payload_offset;
+    const std::size_t destination_offset =
+        expand_user_sector ? 12u : 0u;
     if (sector_offset < 0 ||
-        sector_offset + static_cast<std::streamoff>(size) > image_size) {
+        static_cast<std::uint64_t>(
+            sector_offset + static_cast<std::streamoff>(read_size)) >
+        image_size_) {
         error = "disc sector read is outside disc image";
         return false;
     }
@@ -1702,9 +1728,22 @@ bool DiscImageRuntime::read_sector(
         return false;
     }
     disc.seekg(sector_offset);
-    disc.read(reinterpret_cast<char*>(data),
-              static_cast<std::streamsize>(size));
-    if (disc.gcount() != static_cast<std::streamsize>(size)) {
+    if (expand_user_sector) {
+        std::fill_n(data, size, 0u);
+        const std::uint32_t absolute_frame = lba + 150u;
+        const auto bcd = [](std::uint32_t value) {
+            return static_cast<std::uint8_t>(
+                (value / 10u) * 16u + value % 10u);
+        };
+        data[0] = bcd((absolute_frame / 75u) / 60u);
+        data[1] = bcd((absolute_frame / 75u) % 60u);
+        data[2] = bcd(absolute_frame % 75u);
+        data[3] = 2u;
+    }
+    disc.read(
+        reinterpret_cast<char*>(data + destination_offset),
+        static_cast<std::streamsize>(read_size));
+    if (disc.gcount() != static_cast<std::streamsize>(read_size)) {
         error = "disc sector read failed";
         return false;
     }
@@ -1715,6 +1754,7 @@ bool DiscImageRuntime::read_sector(
 void DiscImageRuntime::close_disc()
 {
     bin_path_.clear();
+    image_size_ = 0;
 }
 
 bool DiscImageRuntime::is_open() const

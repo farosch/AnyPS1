@@ -527,7 +527,7 @@ int main()
             }
             const std::filesystem::path disc =
                 std::filesystem::current_path() /
-                "fixtures" / "disc" / "sector.bin";
+                "fixtures" / "disc" / "user-data-sector.bin";
             if (!runtime.open_disc(disc.string(), false, host_error)) {
                 throw std::runtime_error(
                     host_error.empty()
@@ -947,32 +947,24 @@ int main()
 
         const std::filesystem::path disc =
             std::filesystem::current_path() /
-            "fixtures" / "disc" / "sector.bin";
+            "fixtures" / "disc" / "user-data-sector.bin";
         anyps1::DiscImageRuntime disc_runtime;
         if (!disc_runtime.open_disc(disc.string(), false, host_error)) {
             throw std::runtime_error(host_error);
         }
         std::uint8_t sector[4]{};
         if (!disc_runtime.read_sector(0, sector, sizeof(sector), host_error) ||
-            sector[0] != 0xA1u) {
+            sector[0] != 0u) {
             throw std::runtime_error(
                 host_error.empty()
                     ? "disc runtime sector read failed"
                     : host_error);
         }
         anyps1::DiscImageRuntime raw_disc_runtime;
-        if (!raw_disc_runtime.open_disc(disc.string(), true, host_error)) {
-            throw std::runtime_error(host_error);
-        }
-        std::uint8_t raw_sector[4]{};
-        if (raw_disc_runtime.read_sector(
-                0,
-                raw_sector,
-                sizeof(raw_sector),
-                host_error) ||
-            host_error.find("outside disc image") == std::string::npos) {
+        if (raw_disc_runtime.open_disc(disc.string(), true, host_error) ||
+            host_error.find("2352") == std::string::npos) {
             throw std::runtime_error(
-                "raw disc mode did not reject a mismatched 2048 fixture");
+                "raw disc mode did not reject a truncated raw track");
         }
         const std::filesystem::path raw_track =
             std::filesystem::path(__FILE__).parent_path() /
@@ -995,6 +987,15 @@ int main()
                 "raw disc auto-detection did not allow a full sector: " +
                 host_error);
         }
+        std::array<std::uint8_t, 2048u> raw_payload{};
+        if (!auto_raw_disc_runtime.read_sector(
+                0,
+                raw_payload.data(),
+                raw_payload.size(),
+                host_error)) {
+            throw std::runtime_error(
+                "raw disc payload extraction failed: " + host_error);
+        }
         const std::filesystem::path user_track =
             std::filesystem::current_path() /
             "fixtures" / "disc" / "user-data-sector.bin";
@@ -1014,6 +1015,20 @@ int main()
                 host_error)) {
             throw std::runtime_error(
                 "2048-byte user-data sector read failed: " + host_error);
+        }
+        std::array<std::uint8_t, 2340u> complete_user_sector_with_header{};
+        if (!user_data_disc_runtime.read_sector(
+                0,
+                complete_user_sector_with_header.data(),
+                complete_user_sector_with_header.size(),
+                host_error) ||
+            complete_user_sector_with_header[0] != 0x00u ||
+            complete_user_sector_with_header[1] != 0x02u ||
+            complete_user_sector_with_header[2] != 0x00u ||
+            complete_user_sector_with_header[3] != 0x02u) {
+            throw std::runtime_error(
+                "2048-byte user-data whole-sector expansion failed: " +
+                host_error);
         }
         disc_runtime.close_disc();
         auto_raw_disc_runtime.close_disc();

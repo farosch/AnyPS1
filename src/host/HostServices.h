@@ -281,6 +281,7 @@ public:
 private:
     std::string bin_path_;
     bool mode2_ = false;
+    std::uint64_t image_size_ = 0;
 };
 
 bool is_supported_bios_vector(std::uint32_t vector);

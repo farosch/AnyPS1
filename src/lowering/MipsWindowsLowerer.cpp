@@ -115,6 +115,7 @@ void MipsWindowsLowerer::lower(
     source << "extern \"C\" __declspec(dllimport) void* __stdcall CreateFileA(const char*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall SetFilePointer(void*, long, long*, unsigned long);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char*,char*,unsigned long);\n";
+    source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(void*,char*,unsigned long);\n";
     source << "extern \"C\" __declspec(dllimport) uint32_t __stdcall GetFileSize(void*,uint32_t*);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetLastError();\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall CloseHandle(void*);\n";
@@ -222,6 +223,7 @@ void MipsWindowsLowerer::lower(
     source << cd_status_source << "\nstatic anyps1::CdStatusPort cd_port;\n";
     source << R"(static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
         static void* image;
+        static uint64_t image_size;
         static unsigned sector_stride;
         if(!image){
             char path[1024];
@@ -232,12 +234,26 @@ void MipsWindowsLowerer::lower(
                 n=GetEnvironmentVariableA("ANYPS1_DISC_IMAGE",path,sizeof(path));
             }
             if(!n){
-                const char* default_path="disc.bin";
-                n=sizeof("disc.bin")-1u;
-                memcpy(path,default_path,n+1u);
+                n=GetModuleFileNameA(0,path,sizeof(path));
+                if(n&&n<sizeof(path)){
+                    unsigned name=n;
+                    while(name&&path[name-1u]!='\\'&&path[name-1u]!='/')--name;
+                    const char* default_name="disc.bin";
+                    const unsigned default_length=sizeof("disc.bin")-1u;
+                    if(name+default_length<sizeof(path)){
+                        memcpy(path+name,default_name,default_length+1u);
+                        image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+                    }
+                }
+                if(!image||image==(void*)-1){
+                    image=0;
+                    const char* default_path="disc.bin";
+                    n=sizeof("disc.bin")-1u;
+                    memcpy(path,default_path,n+1u);
+                }
             }
             if(n>=sizeof(path)){write_windows_trace("cd_track_path_too_long_lba=",lba);return false;}
-            image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+            if(!image)image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
             if(image==(void*)-1){write_windows_trace("cd_track_open_failed_lba=",lba);return false;}
             uint32_t high=0;
             const uint32_t low=GetFileSize(image,(uint32_t*)&high);
@@ -245,6 +261,7 @@ void MipsWindowsLowerer::lower(
                 CloseHandle(image);image=0;
                 write_windows_trace("cd_track_size_failed_lba=",lba);return false;
             }
+            image_size=((uint64_t)high<<32u)|low;
             if(raw_track)sector_stride=2352u;
             else{
                 uint8_t sync[12]{};uint32_t sync_size=0;
@@ -253,21 +270,45 @@ void MipsWindowsLowerer::lower(
                 for(uint32_t i=1u;raw_sync&&i<11u;++i)raw_sync=sync[i]==0xffu;
                 SetFilePointer(image,0,0,0);
                 if(raw_sync)sector_stride=2352u;
-                else if(low%2048u==0u)sector_stride=2048u;
-                else if(low%2352u==0u)sector_stride=2352u;
-                else{
-                    CloseHandle(image);image=0;
-                    write_windows_trace("cd_track_sector_size_invalid_lba=",lba);return false;
-                }
+                else if(image_size%2048u==0u)sector_stride=2048u;
+                else if(image_size%2352u==0u)sector_stride=2352u;
+            }
+            if(!image_size || !sector_stride ||
+               image_size%sector_stride!=0u){
+                CloseHandle(image);image=0;
+                write_windows_trace("cd_track_sector_size_invalid_lba=",lba);
+                return false;
             }
         }
         unsigned data_offset=sector_stride==2352u?(size==2340u?12u:24u):0u;
-        if(sector_stride==2048u&&size!=2048u){
+        unsigned read_size=size;
+        unsigned destination_offset=0u;
+        if(sector_stride==2048u&&size==2340u){
+            read_size=2048u;
+            destination_offset=12u;
+            for(unsigned i=0;i<size;++i)data[i]=0u;
+            const unsigned absolute_frame=lba+150u;
+            const unsigned minute=(absolute_frame/75u)/60u;
+            const unsigned second=(absolute_frame/75u)%60u;
+            const unsigned frame=absolute_frame%75u;
+            data[0]=(unsigned char)((minute/10u)*16u+minute%10u);
+            data[1]=(unsigned char)((second/10u)*16u+second%10u);
+            data[2]=(unsigned char)((frame/10u)*16u+frame%10u);
+            data[3]=2u;
+        }else if(sector_stride==2048u&&size!=2048u){
             write_windows_trace("cd_user_track_mode_unsupported_lba=",lba);return false;
         }
-        unsigned offset=lba*sector_stride+data_offset;
+        const uint64_t offset=(uint64_t)lba*sector_stride+data_offset;
+        if(offset>image_size||read_size>image_size-offset){
+            write_windows_trace("cd_track_read_outside_image_lba=",lba);return false;
+        }
+        long offset_high=(long)(offset>>32u);
+        const uint32_t offset_low=(uint32_t)offset;
         uint32_t count=0;
-        if(SetFilePointer(image,(long)offset,0,0)!=offset || !ReadFile(image,data,size,&count,0) || count!=size){
+        if(SetFilePointer(image,(long)offset_low,&offset_high,0)!=offset_low ||
+           offset_high!=(long)(offset>>32u) ||
+           !ReadFile(image,data+destination_offset,read_size,&count,0) ||
+           count!=read_size){
             write_windows_trace("cd_track_read_failed_lba=",lba);return false;
         }
         return true;

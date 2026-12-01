@@ -61,9 +61,14 @@
 - [ ] Supply real-disc sectors to live CD-dependent startup and continue
   FFVII gameplay verification. The live PE now passes A0 `CdRemove`,
   `printf`, `GPU_cw`, and `FlushCache`, accepts stopped DMA1 setup, and
-  reaches the first CD data read at LBA 16. Windows now accepts
+  passes the first CD data read at LBA 16. Windows now accepts
   `ANYPS1_DISC_IMAGE`, `ANYPS1_CD_RAW_TRACK`, or a neighboring `disc.bin`;
-  verify real raw/user-data tracks and resulting DMA3/GPU progress.
+  synthetic 2352-byte raw and 2048-byte user-data tracks both complete
+  CD-to-RAM DMA3 and change the GPU viewport. A rebuilt 2048-byte FFVII
+  disc also advances beyond that read and reaches 0x18 DMA register
+  accesses, but still has no GPU writes: live startup now stops
+  explicitly at unsupported A0 function `0x18`. Verify an original raw
+  track and continue from that BIOS gap to a changed first frame.
 - [x] Implement generic COP0 `LWC0` lowering. A synthetic fixture now
   verifies Linux ELF and Windows PE lowering.
 

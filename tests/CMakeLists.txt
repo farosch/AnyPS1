@@ -47,6 +47,8 @@ if(WIN32)
         "-DRELINKER=$<TARGET_FILE:anyps1>"
         "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/read-sector-frame.ps-exe"
         "-DSHORT_TRACK=${FIXTURE_OUTPUT_DIR}/disc/sector.bin"
+        "-DRAW_TRACK=${FIXTURE_OUTPUT_DIR}/disc/raw-data-track.bin"
+        "-DUSER_TRACK=${FIXTURE_OUTPUT_DIR}/disc/user-data-track.bin"
         -DCHECKSUM=f47b2657 -DEND_PC=80010100 -DEXPECT_CHANGED=1
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
     set_tests_properties(relinked_cd_sector_viewport PROPERTIES ENVIRONMENT

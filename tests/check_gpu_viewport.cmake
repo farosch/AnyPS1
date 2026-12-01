@@ -51,8 +51,35 @@ if(DEFINED SHORT_TRACK)
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env "ANYPS1_CD_RAW_TRACK=${SHORT_TRACK}" "${work}/${binary}"
         WORKING_DIRECTORY "${work}" RESULT_VARIABLE short_status
         OUTPUT_VARIABLE short_trace ERROR_VARIABLE short_trace TIMEOUT 10)
-    if(NOT short_status STREQUAL "17" OR NOT short_trace MATCHES "cd_track_read_failed_lba=0x00000001"
+    if(NOT short_status STREQUAL "17" OR NOT short_trace MATCHES "cd_track_sector_size_invalid_lba=0x00000001"
         OR short_trace MATCHES "runtime_viewport_checksum=0x${CHECKSUM}")
         message(FATAL_ERROR "Short track did not fail before drawing: ${short_status}: ${short_trace}")
     endif()
+endif()
+if(WIN32 AND DEFINED RAW_TRACK AND DEFINED USER_TRACK)
+    function(check_cd_delivery label cwd)
+        execute_process(
+            COMMAND "${CMAKE_COMMAND}" -E env ${ARGN} "${work}/${binary}"
+            WORKING_DIRECTORY "${cwd}" RESULT_VARIABLE cd_status
+            OUTPUT_VARIABLE cd_trace ERROR_VARIABLE cd_trace TIMEOUT 10)
+        if(NOT cd_trace MATCHES "runtime_viewport_checksum=0x${CHECKSUM}"
+            OR NOT cd_trace MATCHES "runtime_changed_frames=0x00000001")
+            message(FATAL_ERROR
+                "${label} did not complete CD DMA3/GPU delivery (${cd_status}): ${cd_trace}")
+        endif()
+    endfunction()
+
+    check_cd_delivery("explicit raw track" "${work}"
+        "ANYPS1_CD_RAW_TRACK=${RAW_TRACK}" "ANYPS1_DISC_IMAGE=")
+    check_cd_delivery("auto-detected raw track" "${work}"
+        "ANYPS1_CD_RAW_TRACK=" "ANYPS1_DISC_IMAGE=${RAW_TRACK}")
+    check_cd_delivery("2048-byte user-data track" "${work}"
+        "ANYPS1_CD_RAW_TRACK=" "ANYPS1_DISC_IMAGE=${USER_TRACK}")
+
+    file(COPY "${USER_TRACK}" DESTINATION "${work}")
+    file(REMOVE "${work}/disc.bin")
+    file(RENAME "${work}/user-data-track.bin" "${work}/disc.bin")
+    file(MAKE_DIRECTORY "${work}/different-cwd")
+    check_cd_delivery("neighboring disc.bin" "${work}/different-cwd"
+        "ANYPS1_CD_RAW_TRACK=" "ANYPS1_DISC_IMAGE=")
 endif()

@@ -262,7 +262,9 @@ void write_pe_ir(
         def_output << "LIBRARY kernel32.dll\n";
         def_output << "EXPORTS\n";
         def_output << "GetStdHandle\n";
-        def_output << "CreateFileA\nCloseHandle\nReadFile\nSetFilePointer\nGetEnvironmentVariableA\n";
+        def_output << "CreateFileA\nCloseHandle\nReadFile\nSetFilePointer\n"
+                      "GetEnvironmentVariableA\nGetModuleFileNameA\n"
+                      "GetFileSize\nGetLastError\n";
         def_output << "WriteFile\n";
         def_output << "ExitProcess\n";
         def_output.close();
