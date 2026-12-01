@@ -238,6 +238,42 @@ int main()
             std::string(timer.semantics) != "timer-register-state") {
             throw std::runtime_error("B0 timer semantic description failed");
         }
+        const anyps1::Ps1BiosExecutionPlan heap =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x02u);
+        const anyps1::Ps1BiosExecutionPlan event =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x07u);
+        const anyps1::Ps1BiosExecutionPlan pad =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x12u);
+        const anyps1::Ps1BiosExecutionPlan card_plan =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x32u);
+        const anyps1::Ps1BiosExecutionPlan timer_enable =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x42u);
+        const anyps1::Ps1BiosExecutionPlan cache =
+            anyps1::build_ps1_bios_execution_plan(0xC0u, 0x10u);
+        const anyps1::Ps1BiosExecutionPlan exception =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x17u);
+        if (heap.effect != anyps1::Ps1BiosEffect::InitializeHeap ||
+            event.effect != anyps1::Ps1BiosEffect::SetV0 ||
+            event.result_value != 1u ||
+            pad.effect != anyps1::Ps1BiosEffect::InitializePad ||
+            card_plan.effect != anyps1::Ps1BiosEffect::InitializeCard ||
+            timer_enable.effect != anyps1::Ps1BiosEffect::EnableTimer ||
+            cache.effect != anyps1::Ps1BiosEffect::FlushCache ||
+            exception.effect != anyps1::Ps1BiosEffect::RestoreException) {
+            throw std::runtime_error(
+                "cross-platform BIOS execution-plan parity failed");
+        }
+        const anyps1::Ps1BiosExecutionPlan unsupported =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0xFEu);
+        const anyps1::Ps1BiosExecutionPlan alloc =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x00u);
+        if (unsupported.effect != anyps1::Ps1BiosEffect::None ||
+            alloc.kind != anyps1::Ps1BiosCallKind::B0Alloc ||
+            alloc.effect != anyps1::Ps1BiosEffect::SetV0 ||
+            alloc.result_value != 0u) {
+            throw std::runtime_error(
+                "unsupported or allocation BIOS execution-plan failed");
+        }
         anyps1::NativeFileRuntime files;
         std::string host_error;
         const std::filesystem::path temp =
@@ -550,13 +586,27 @@ int main()
                 devices.gpu_display_height != 240u) {
                 throw std::runtime_error("native GP1 display mode failed");
             }
-            devices.write(0x1F8010A0u, 0x00100000u);
-            devices.write(0x1F8010A4u, 0x00000401u);
-            devices.write(0x1F8010A8u, 0x00000401u);
+            const int dma_madr_status =
+                devices.write(0x1F8010A0u, 0x00100000u);
+            const int dma_bcr_status =
+                devices.write(0x1F8010A4u, 0x00000401u);
+            const int dma_chcr_status =
+                devices.write(0x1F8010A8u, 0x00000401u);
+            if (dma_madr_status || dma_bcr_status || dma_chcr_status) {
+                throw std::runtime_error(
+                    "native DMA2 register writes failed: status=" +
+                    std::to_string(dma_madr_status) + "/" +
+                    std::to_string(dma_bcr_status) + "/" +
+                    std::to_string(dma_chcr_status));
+            }
             if (devices.dma_source != 0x100000u ||
                 devices.dma_bcr != 0x401u ||
                 devices.dma_chcr != 0x401u) {
-                throw std::runtime_error("native DMA2 setup state failed");
+                throw std::runtime_error(
+                    "native DMA2 setup state failed: source=" +
+                    std::to_string(devices.dma_source) +
+                    ", bcr=" + std::to_string(devices.dma_bcr) +
+                    ", chcr=" + std::to_string(devices.dma_chcr));
             }
             if ((devices.dma_chcr & (1u << 24u)) != 0u) {
                 throw std::runtime_error(
@@ -566,6 +616,57 @@ int main()
                 devices.dma_block_count_value() != devices.dma_bcr ||
                 devices.dma_control_value() != devices.dma_chcr) {
                 throw std::runtime_error("native DMA audit accessor mismatch");
+            }
+            devices.write(0x1F8010F0u, 0u);
+            devices.write(0x1F8010F4u, (1u << 23u) | (1u << 18u));
+            devices.write(0x1F8010A0u, 0x00000100u);
+            devices.write(0x1F8010A4u, 0x00010002u);
+            devices.write(0x1F8010A8u, 0x01000401u);
+            if (devices.dma_channel_source_value(2u) != 0x100u ||
+                devices.dma_channel_block_value(2u) != 0x00010002u ||
+                devices.dma_channel_control_value(2u) != 0x01000401u) {
+                throw std::runtime_error("DMA channel audit register mismatch");
+            }
+            devices.write(0x1F801090u, 0x00000200u);
+            devices.write(0x1F801094u, 0x00010001u);
+            devices.write(0x1F801098u, 0x01000401u);
+            devices.write(0x1F8010B0u, 0x00000300u);
+            devices.write(0x1F8010B4u, 0x00010001u);
+            devices.write(0x1F8010B8u, 0x01000401u);
+            if (devices.dma_channel_source_value(1u) != 0x200u ||
+                devices.dma_channel_source_value(3u) != 0x300u ||
+                devices.dma_channel_completed_value(1u) ||
+                devices.dma_channel_completed_value(3u)) {
+                throw std::runtime_error("DMA1/DMA3 channel audit mismatch");
+            }
+            {
+                std::array<std::uint32_t, 524288u> cycle_ram{};
+                cycle_ram[0x100u >> 2u] = 0x01000000u | 0x100u;
+                cycle_ram[0x104u >> 2u] = 0u;
+                if (devices.execute_dma_channel(2u, cycle_ram.data()) != 17) {
+                    throw std::runtime_error(
+                        "linked-list DMA chain did not reject an out-of-bounds header");
+                }
+                if (devices.dma_channel_completed_value(2u)) {
+                    throw std::runtime_error(
+                        "failed DMA chain was marked completed");
+                }
+            }
+            devices.write(0x1F8010F4u, (1u << 23u) | (1u << 18u));
+            {
+                std::array<std::uint32_t, 524288u> dma_ram{};
+                dma_ram[0x100u >> 2u] = 0x01800001u;
+                dma_ram[0x104u >> 2u] = 0x00200020u;
+                dma_ram[0x108u >> 2u] = 0x00010001u;
+                dma_ram[0x10Cu >> 2u] = 0x12340001u;
+                devices.write(0x1F8010A0u, 0x00000100u);
+                devices.write(0x1F8010A4u, 0x00010001u);
+                devices.write(0x1F8010A8u, 0x01000401u);
+                if (devices.execute_dma_channel(2u, dma_ram.data()) != 0 ||
+                    !devices.dma_channel_completed_value(2u)) {
+                    throw std::runtime_error(
+                        "bounded DMA2 linked-list completion failed");
+                }
             }
             devices.write(0x1F801100u, 0u);
             devices.write(0x1F801104u, 0x00000023u);
@@ -590,6 +691,7 @@ int main()
             dma_ram[(0x10Cu >> 2u)] = 0x00010001u;
             dma_ram[(0x110u >> 2u)] = 0x1234ABCDu;
             devices.write(0x1F8010A0u, 0x00000100u);
+            devices.write(0x1F8010A8u, 0x00000401u);
             if (devices.execute_dma_from_ram(dma_ram.data()) != 0 ||
                 devices.dma_count != 0u || devices.gpu_vram_write_count_value() != 0u) {
                 throw std::runtime_error("DMA started with CHCR start bit clear");
@@ -706,10 +808,10 @@ int main()
             throw std::runtime_error("peripheral host mappings are incomplete");
         }
 
-        const std::filesystem::path card =
+        const std::filesystem::path card_path =
             std::filesystem::temp_directory_path() /
             "anyps1-memory-card-test.bin";
-        std::filesystem::remove(card);
+        std::filesystem::remove(card_path);
         anyps1::MemoryCardRuntime memory_card;
         std::uint8_t write_block[128]{};
         const char text[] = "memory-card";
@@ -719,7 +821,7 @@ int main()
             write_block[index] =
                 static_cast<std::uint8_t>(text[index]);
         }
-        if (!memory_card.open_slot(0, card.string(), host_error) ||
+        if (!memory_card.open_slot(0, card_path.string(), host_error) ||
             !memory_card.write_block(
                 0,
                 0,
@@ -734,7 +836,7 @@ int main()
             throw std::runtime_error("memory card runtime read/write failed");
         }
         memory_card.close_slot(0);
-        std::filesystem::remove(card);
+        std::filesystem::remove(card_path);
 
         const std::filesystem::path disc =
             std::filesystem::current_path() /

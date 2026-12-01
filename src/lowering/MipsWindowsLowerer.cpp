@@ -157,6 +157,11 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t dma_count_native;\n";
     source << "uint32_t dma_bcr_native;\n";
     source << "uint32_t dma_chcr_native;\n";
+    source << "uint32_t dma_channel_source_native[4];\n";
+    source << "uint32_t dma_channel_bcr_native[4];\n";
+    source << "uint32_t dma_channel_chcr_native[4];\n";
+    source << "uint32_t dma_channel_completed_native[4];\n";
+    source << "uint32_t dma_interrupt_control_native;\n";
     source << "uint32_t pc;\n";
     source << "uint32_t next_pc;\n";
     source << "uint32_t pending_target;\n";
@@ -207,6 +212,7 @@ void MipsWindowsLowerer::lower(
     source << "if(address==0x1F801810u){uint32_t width=gpu_read_width_native?gpu_read_width_native:1u;uint32_t height=gpu_read_height_native?gpu_read_height_native:1u;uint32_t total=width*height;if(gpu_read_cursor_native>=total)return 0u;uint32_t first=gpu_read_cursor_native++;uint32_t fx=(gpu_read_x_native+first%width)&1023u;uint32_t fy=(gpu_read_y_native+first/width)&511u;uint32_t second=0u;if(gpu_read_cursor_native<total){uint32_t second_index=gpu_read_cursor_native++;uint32_t sx=(gpu_read_x_native+second_index%width)&1023u;uint32_t sy=(gpu_read_y_native+second_index/width)&511u;second=gpu_vram_native[sy*1024u+sx];}return gpu_vram_native[fy*1024u+fx]|(second<<16);}\n";
     source << "if(address==0x1F801824u)return mdec.status;\n";
     source << "if(address==0x1F801080u)return mdec.dma_address;if(address==0x1F801084u)return mdec.dma_blocks;if(address==0x1F801088u)return mdec.dma_control;\n";
+    source << "if(address==0x1F8010F4u)return dma_interrupt_control_native;\n";
     source << "if(address==0x1F801814u)return 0x1C000000u|gpu_draw_status_native;\n";
     source << "if(address>=0x1F801800u&&address<=0x1F801803u)return cd_port.read(address&3u);\n";
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u)return mmio_state[(offset>>2u)];\n";
@@ -317,12 +323,44 @@ void MipsWindowsLowerer::lower(
             if(error)write_windows_trace("unsupported_mdec_dma=",value);
             return error;
         }
-        if(address==0x1F8010A0u)dma_source_native=value&0x1fffffu;
-        if(address==0x1F8010A4u)dma_bcr_native=value;
-        if(address==0x1F8010A8u){
-            dma_chcr_native=value;
-            return anyps1::transfer_gpu_dma(ram,dma_source_native,dma_bcr_native,mmio_state[offset>>2],dma_count_native,
-                [](unsigned word){return host_mmio_write(0x1F801810u,word);});
+        uint32_t channel=4u,base=0u;
+        if(address>=0x1F801080u&&address<0x1F801090u){channel=0u;base=0x1F801080u;}
+        else if(address>=0x1F801090u&&address<0x1F8010A0u){channel=1u;base=0x1F801090u;}
+        else if(address>=0x1F8010A0u&&address<0x1F8010B0u){channel=2u;base=0x1F8010A0u;}
+        else if(address>=0x1F8010B0u&&address<0x1F8010C0u){channel=3u;base=0x1F8010B0u;}
+        if(channel<4u){
+            uint32_t register_offset=(address-base)&0xCu;
+            if(register_offset==0u)dma_channel_source_native[channel]=value&0x00ffffffu;
+            else if(register_offset==4u)dma_channel_bcr_native[channel]=value;
+            else if(register_offset==8u){
+                dma_channel_chcr_native[channel]=value;
+                if(channel==2u){
+                    dma_source_native=dma_channel_source_native[channel];
+                    dma_bcr_native=dma_channel_bcr_native[channel];
+                    dma_chcr_native=dma_channel_chcr_native[channel];
+                    int status=anyps1::transfer_gpu_dma(ram,dma_source_native,dma_bcr_native,mmio_state[offset>>2],dma_count_native,
+                        [](unsigned word){return host_mmio_write(0x1F801810u,word);});
+                    if(status==0){
+                        dma_channel_completed_native[channel]=1u;
+                        dma_interrupt_control_native|=1u<<(24u+channel);
+                    }
+                    return status;
+                }
+                if(channel==0u){
+                    int status=mdec.start_dma(value,ram);
+                    if(status==0){
+                        dma_channel_completed_native[channel]=1u;
+                        dma_interrupt_control_native|=1u<<(24u+channel);
+                    }
+                    return status;
+                }
+                write_windows_trace("unsupported_dma_channel=",channel);
+                return 17;
+            }
+        }
+        if(address==0x1F8010F4u){
+            dma_interrupt_control_native=value;
+            return 0;
         }
         return 0;
     }
@@ -388,6 +426,17 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         memcpy(regs,irq_saved_regs,sizeof(regs));
         hi_value=irq_saved_hi;lo_value=irq_saved_lo;cop0[12]=irq_saved_status;
         irq_active=0;next_pc=irq_saved_pc;delay_remaining=0;return;
+    }else if(vector==0xb0u&&(function==0x32u||function==0x33u||function==0x34u||function==0x35u||function==0x36u||function==0x37u||function==0x45u)){
+        regs[2]=0;
+    }else if(vector==0xb0u&&(function==0x12u||function==0x13u||function==0x14u||function==0x15u||function==0x16u)){
+        regs[2]=0;
+    }else if(vector==0xb0u&&(function==0x40u||function==0x42u||function==0x43u)){
+        regs[2]=0;
+    }else if(vector==0xc0u&&function==0x10u){
+        cop0[12]&=~1u;
+        regs[2]=0;
+    }else if(vector==0xb0u&&(function>=0x07u&&function<=0x0du)){
+        regs[2]=1;
     }
     regs[2]=0;next_pc=resume;delay_remaining=0;
 }

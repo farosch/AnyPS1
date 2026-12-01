@@ -163,7 +163,7 @@ endif()
 add_test(NAME host_integration_ir
     COMMAND anyps1_host_integration_test)
 set_tests_properties(host_integration_ir PROPERTIES
-    ENVIRONMENT "ANYPS1_TEST_HEADLESS=1")
+    ENVIRONMENT "ANYPS1_TEST_HEADLESS=1;PATH=$<TARGET_FILE_DIR:SDL3::SDL3>;$ENV{PATH}")
 
 add_test(NAME unsupported_instruction_inventory
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/inventory_unsupported_instructions.py
@@ -253,6 +253,13 @@ add_test(NAME pe_bios_next_blockers
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-next-blockers.ps-exe)
+add_test(NAME relinker_native_bios_execution_parity
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-bios-execution-parity.ps-exe)
+add_test(NAME pe_bios_execution_parity
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-execution-parity.ps-exe)
 add_test(NAME pe_startup_loop
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>

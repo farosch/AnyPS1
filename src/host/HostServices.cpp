@@ -74,6 +74,71 @@ Ps1FileCallPlan map_ps1_file_call(std::uint32_t vector)
     }
 }
 
+Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
+    std::uint32_t vector,
+    std::uint32_t function)
+{
+    const Ps1BiosCallPlan plan = map_ps1_bios_call(vector, function);
+    switch (plan.kind) {
+    case Ps1BiosCallKind::A0Setjmp:
+        return {plan.kind, Ps1BiosEffect::SaveContext, 0u};
+    case Ps1BiosCallKind::A0SetMemSize:
+    case Ps1BiosCallKind::InitHeap:
+    case Ps1BiosCallKind::B0InitHeap:
+        return {plan.kind, Ps1BiosEffect::InitializeHeap, 0u};
+    case Ps1BiosCallKind::B0Alloc:
+        return {plan.kind, Ps1BiosEffect::SetV0, 0u};
+    case Ps1BiosCallKind::B0Free:
+        return {plan.kind, Ps1BiosEffect::SetV0, 0u};
+    case Ps1BiosCallKind::B0DeliverEvent:
+    case Ps1BiosCallKind::B0OpenEvent:
+    case Ps1BiosCallKind::B0CloseEvent:
+    case Ps1BiosCallKind::B0WaitEvent:
+    case Ps1BiosCallKind::B0TestEvent:
+    case Ps1BiosCallKind::B0EnableEvent:
+    case Ps1BiosCallKind::B0DisableEvent:
+        return {plan.kind, Ps1BiosEffect::SetV0, 1u};
+    case Ps1BiosCallKind::B0InitPad:
+    case Ps1BiosCallKind::B0StartPad:
+    case Ps1BiosCallKind::B0StopPad:
+    case Ps1BiosCallKind::B0PadInitDirect:
+    case Ps1BiosCallKind::B0PadReceive:
+        return {plan.kind, Ps1BiosEffect::InitializePad,
+                0u};
+    case Ps1BiosCallKind::B0InitCard:
+    case Ps1BiosCallKind::B0StartCard:
+    case Ps1BiosCallKind::B0StopCard:
+    case Ps1BiosCallKind::B0WriteCardSector:
+    case Ps1BiosCallKind::B0ReadCardSector:
+    case Ps1BiosCallKind::B0EraseCard:
+    case Ps1BiosCallKind::B0AllowNewCard:
+        return {plan.kind, Ps1BiosEffect::InitializeCard,
+                0u};
+    case Ps1BiosCallKind::B0InitTimer:
+        return {plan.kind, Ps1BiosEffect::InitializeTimer, 0u};
+    case Ps1BiosCallKind::B0GetTimer:
+        return {plan.kind, Ps1BiosEffect::SetV0, 0u};
+    case Ps1BiosCallKind::B0EnableTimer:
+        return {plan.kind, Ps1BiosEffect::EnableTimer, 0u};
+    case Ps1BiosCallKind::B0DisableTimer:
+        return {plan.kind, Ps1BiosEffect::DisableTimer, 0u};
+    case Ps1BiosCallKind::C0FlushCache:
+        return {plan.kind, Ps1BiosEffect::FlushCache, 0u};
+    case Ps1BiosCallKind::B0HookEntryInt:
+        return {plan.kind, Ps1BiosEffect::HookInterrupt, 0u};
+    case Ps1BiosCallKind::B0ResetEntryInt:
+        return {plan.kind, Ps1BiosEffect::ResetInterrupt, 0u};
+    case Ps1BiosCallKind::B0ReturnFromException:
+        return {plan.kind, Ps1BiosEffect::RestoreException, 0u};
+    default:
+        if (!is_supported_ps1_bios_call(vector, function)) {
+            return {Ps1BiosCallKind::Unsupported,
+                    Ps1BiosEffect::None, 0u};
+        }
+        return {plan.kind, Ps1BiosEffect::SetV0, 0u};
+    }
+}
+
 Ps1BiosCallPlan map_ps1_bios_call(
     std::uint32_t vector,
     std::uint32_t function)

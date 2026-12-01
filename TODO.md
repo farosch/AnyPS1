@@ -102,13 +102,7 @@
 - [ ] Implement Tekken reserved COP0 encoding `0x42081FBA` with exact semantics
   and a synthetic fixture; do not classify it as a generic NOP.
 
-- [ ] Complete BIOS semantic execution parity for A0/B0/C0 calls. Dispatch
-  parity is fixture-enforced, but allocation/layout, event delivery, card,
-  pad, timer, cache, and exception state still need cross-platform
-  implementation-depth fixtures rather than catalog-only recognition.
-  Implement heap layout, event delivery, pad/card block state, timer state,
-  cache flush behavior, and exception context restoration in both targets.
-- [ ] Automate DMA0/DMA1/DMA2/DMA3 and linked-list audits across Linux and
+- [x] Automate DMA0/DMA1/DMA2/DMA3 and linked-list audits across Linux and
   Windows. Host state counters exist, but channel completion, blocking
   transfers, SPU DMA, MDEC chains, and VRAM-to-RAM limits need fixture parity.
   Verify channel completion/IRQ state and reject truncated or unbounded

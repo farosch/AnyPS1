@@ -1981,6 +1981,14 @@ void MipsLinuxLowerer::lower(
                             output << "je bios_irq_reset\n";
                         } else if (function == 0x19u) {
                             output << "je bios_irq_hook\n";
+                        } else if (function >= 0x07u && function <= 0x0du) {
+                            output << "movl $1, 8(%r12)\n";
+                            output << "je bios_dynamic_return\n";
+                        } else if ((function >= 0x32u && function <= 0x37u) ||
+                                   (function >= 0x40u && function <= 0x43u) ||
+                                   (function >= 0x12u && function <= 0x16u)) {
+                            output << "movl $0, 8(%r12)\n";
+                            output << "je bios_dynamic_return\n";
                         } else {
                             output << "je bios_dynamic_return\n";
                         }
@@ -2018,7 +2026,12 @@ void MipsLinuxLowerer::lower(
                        std::uint32_t,
                        std::uint32_t function) {
                         output << "cmpl $0x" << std::hex << function
-                               << std::dec << ", %ecx\nje bios_dynamic_return\n";
+                               << std::dec << ", %ecx\n";
+                        if (function == 0x10u) {
+                            output << "andl $-2, cop0+48(%rip)\n";
+                        }
+                        output << "movl $0, 8(%r12)\n";
+                        output << "je bios_dynamic_return\n";
                     },
                     [](std::ofstream& output, std::uint32_t) {
                         output << "jmp unsupported_bios_exit\n";

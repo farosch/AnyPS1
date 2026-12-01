@@ -158,6 +158,20 @@ class LoweringInventoryTest(unittest.TestCase):
             "GPU DMA lowering must reject RAM addresses outside PS1 RAM",
         )
         self.assertIn(
+            "dma_channel_source",
+            (
+                ROOT / "src" / "host" / "NativeMediaRuntime.h"
+            ).read_text(encoding="utf-8"),
+            "Host DMA state must audit all four channels",
+        )
+        self.assertIn(
+            "dma_interrupt_control",
+            (
+                ROOT / "src" / "host" / "NativeMediaRuntime.h"
+            ).read_text(encoding="utf-8"),
+            "Host DMA state must include DICR completion/IRQ state",
+        )
+        self.assertIn(
             "indirect_jump",
             linux_text,
             "Linux lowering must retain sparse indirect dispatch",
@@ -245,6 +259,21 @@ class LoweringInventoryTest(unittest.TestCase):
             "EmitFallback",
             host_header,
             "Reusable BIOS dispatch must emit a complete block with fallback",
+        )
+        self.assertIn(
+            "build_ps1_bios_execution_plan",
+            host_text,
+            "Shared BIOS execution effects must be defined",
+        )
+        self.assertIn(
+            "InitializeHeap",
+            host_header,
+            "Heap execution effect must be catalogued",
+        )
+        self.assertIn(
+            "RestoreException",
+            host_header,
+            "Exception restoration effect must be catalogued",
         )
         self.assertNotIn(
             "for (std::uint32_t function = 0u; function <= 0xFFu",

@@ -152,6 +152,29 @@ struct Ps1BiosSemanticPlan {
     const char* semantics = "unsupported";
 };
 
+enum class Ps1BiosEffect {
+    None,
+    SetV0,
+    SetV0MinusOne,
+    SaveContext,
+    RestoreException,
+    HookInterrupt,
+    ResetInterrupt,
+    InitializeHeap,
+    InitializeCard,
+    InitializePad,
+    InitializeTimer,
+    EnableTimer,
+    DisableTimer,
+    FlushCache
+};
+
+struct Ps1BiosExecutionPlan {
+    Ps1BiosCallKind kind = Ps1BiosCallKind::Unsupported;
+    Ps1BiosEffect effect = Ps1BiosEffect::None;
+    std::uint32_t result_value = 0;
+};
+
 Ps1BiosCallPlan map_ps1_bios_call(
     std::uint32_t vector,
     std::uint32_t function);
@@ -161,6 +184,10 @@ bool is_supported_ps1_bios_call(
     std::uint32_t function);
 
 Ps1BiosSemanticPlan describe_ps1_bios_call(
+    std::uint32_t vector,
+    std::uint32_t function);
+
+Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
     std::uint32_t vector,
     std::uint32_t function);
 

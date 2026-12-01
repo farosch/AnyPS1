@@ -137,7 +137,12 @@ int anyps1_host_loop_mmio_write(
             status);
         return status;
     }
-    if (address != 0x1F8010A8u) return status;
+    if (address != 0x1F801088u &&
+        address != 0x1F801098u &&
+        address != 0x1F8010A8u &&
+        address != 0x1F8010B8u) {
+        return status;
+    }
     const int dma_status = native_host_loop->dma_execute(ram);
     if (dma_status) {
         std::fprintf(stderr,
