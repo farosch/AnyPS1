@@ -84,6 +84,13 @@ add_test(NAME compare_real_audio_inventory
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/compare_real_audio_inventories.py
         ${CMAKE_BINARY_DIR}/real-audio-inventory.json
         ${CMAKE_BINARY_DIR}/real-audio-inventory-repeat.json)
+add_test(NAME analyze_real_audio_cross_game
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/analyze_real_audio_cross_game.py
+        --reference-root ${CMAKE_SOURCE_DIR}/references
+        --output ${CMAKE_BINARY_DIR}/real-audio-cross-game.json)
+set_tests_properties(analyze_real_audio_cross_game PROPERTIES
+    TIMEOUT 600
+    RUN_SERIAL TRUE)
 set_tests_properties(live_real_audio_inventory PROPERTIES
     TIMEOUT 600
     RUN_SERIAL TRUE)

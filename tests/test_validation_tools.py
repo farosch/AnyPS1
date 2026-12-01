@@ -104,6 +104,21 @@ class RelinkGapReportTest(unittest.TestCase):
 
 
 class RealAudioInventoryTest(unittest.TestCase):
+    def test_cross_game_audio_auditor_uses_real_reference_root(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "tools" / "analyze_real_audio_cross_game.py"
+        spec = importlib.util.spec_from_file_location(
+            "analyze_real_audio_cross_game", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        executables = module.boot_executables(root / "references")
+        self.assertTrue(executables)
+        for executable in executables:
+            evidence = module.executable_hardware_evidence(executable)
+            self.assertIn("cd", evidence)
+            self.assertIn("spu", evidence)
+            self.assertIn("dma", evidence)
+
     def test_real_audio_report_requires_playable_sectors(self):
         root = Path(__file__).resolve().parents[1]
         report = root / "build-windows-current" / "real-audio-inventory.json"

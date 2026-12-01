@@ -132,6 +132,11 @@
 - [ ] Implement real game audio through relinking: lower PS1 SPU/XA/CD-DA state
   into native SDL3 audio output, preserve no emulator-style runtime loop, and
   verify audio generation for the available reference games.
+  Cross-game boot-executable analysis now finds CD-ROM, SPU, and DMA references
+  in all 10 available reference games. Repeated real-disc inventory finds
+  deterministic XA/CD-DA sector, peak, FNV-1a, and SHA-256 evidence across
+  984 playable images. Synthetic host, SPU, CD-DA, XA timing, and PE fixtures
+  pass, but relinked gameplay audio peak/checksum equivalence remains open.
   Real-disc XA/CD-DA inventory is reproducible across repeated 1263-image
   runs, with deterministic peak and SHA-256 evidence. Cross-game relinked
   SDL/peak/checksum output remains open until real gameplay smoke is verified.
