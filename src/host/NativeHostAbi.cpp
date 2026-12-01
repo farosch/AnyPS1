@@ -112,6 +112,15 @@ int anyps1_host_loop_mmio_write(
     const std::uint32_t* ram)
 {
     if (!native_host_loop) return host_runtime_error();
+    if (address == 0x1F8010A0u ||
+        address == 0x1F8010A4u ||
+        address == 0x1F8010A8u) {
+        std::fprintf(
+            stderr,
+            "runtime_dma_register address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
     const int status = native_host_loop->mmio_write(address, value, ram);
     if (status) {
         std::fprintf(stderr,
@@ -136,9 +145,21 @@ int anyps1_host_loop_mmio_write(
 int anyps1_host_loop_dma_execute(
     const std::uint32_t* ram)
 {
-    return native_host_loop == nullptr
-        ? host_runtime_error()
-        : native_host_loop->dma_execute(ram);
+    if (native_host_loop == nullptr) return host_runtime_error();
+    std::fprintf(
+        stderr,
+        "runtime_dma_execute source=0x%08x bcr=0x%08x chcr=0x%08x\n",
+        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A0u)),
+        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A4u)),
+        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A8u)));
+    const int status = native_host_loop->dma_execute(ram);
+    std::fprintf(
+        stderr,
+        "runtime_dma_result status=%d gpu_dma=%u gpu_vram_write=%u\n",
+        status,
+        static_cast<unsigned>(native_host_loop->gpu_dma_count()),
+        static_cast<unsigned>(native_host_loop->gpu_vram_write_count()));
+    return status;
 }
 
 int anyps1_host_loop_tick(std::uint32_t cycles)
@@ -247,6 +268,19 @@ std::uint32_t anyps1_host_loop_gpu_vram_write_count()
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->gpu_vram_write_count();
+}
+
+void anyps1_host_loop_trace_dma_state()
+{
+    if (native_host_loop == nullptr) return;
+    std::fprintf(
+        stderr,
+        "runtime_dma_state madr=0x%08x bcr=0x%08x chcr=0x%08x gpu_dma=%u gpu_vram_write=%u\n",
+        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A0u)),
+        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A4u)),
+        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A8u)),
+        static_cast<unsigned>(native_host_loop->gpu_dma_count()),
+        static_cast<unsigned>(native_host_loop->gpu_vram_write_count()));
 }
 
 std::uint32_t anyps1_host_loop_spu_write_count()

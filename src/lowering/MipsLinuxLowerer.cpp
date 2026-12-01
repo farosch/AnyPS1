@@ -72,6 +72,13 @@ bool is_shared_runtime_symbol(const std::string& line)
     for (const char* symbol : symbols) {
         if (line == symbol) return true;
     }
+    if (line.find("bios_b0_jalr_") == 0u ||
+        line.find("bios_a0_jalr_") == 0u ||
+        line.find("bios_c0_jalr_") == 0u ||
+        line.find("bios_jalr_return_") == 0u ||
+        line.find("jalr_dispatch_") == 0u) {
+        if (!line.empty() && line.back() == ':') return true;
+    }
     if (line.size() > 12u &&
         line.compare(0u, 11u, "unsupported") == 0 &&
         line.back() == ':') {
@@ -1663,6 +1670,7 @@ void MipsLinuxLowerer::lower(
             source << "call anyps1_host_loop_tick\n";
             source << "testl %eax, %eax\n";
             source << "jne host_shutdown_exit\n";
+            source << "call anyps1_host_loop_trace_dma_state\n";
             source << "movl $" << address << ", irq_dispatch_pc(%rip)\n";
             source << "call dispatch_pending_irq\n";
             source << "movl $0x1F801070, %edi\n";
@@ -2057,9 +2065,9 @@ void MipsLinuxLowerer::lower(
                 [](std::ofstream& output, std::uint32_t) {
                     output << "movl 36(%r12), %ecx\n";
                 },
-                [](std::ofstream& output,
-                   std::uint32_t,
-                   std::uint32_t function) {
+                [&return_label](std::ofstream& output,
+                                std::uint32_t,
+                                std::uint32_t function) {
                     output << "cmpl $0x" << std::hex << function
                            << std::dec << ", %ecx\n";
                     if (function == 0x17u) {
@@ -2069,7 +2077,7 @@ void MipsLinuxLowerer::lower(
                     } else if (function == 0x19u) {
                         output << "je bios_irq_hook\n";
                     } else {
-                        output << "je bios_jalr_return\n";
+                        output << "je " << return_label << "\n";
                     }
                 },
                 [](std::ofstream& output, std::uint32_t) {

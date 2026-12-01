@@ -144,6 +144,19 @@ class LoweringInventoryTest(unittest.TestCase):
             windows_text,
             "Windows lowering must consume bounded leader chunks",
         )
+        dma_header = (
+            ROOT / "src" / "host" / "GpuDma.h"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "mode == 2u",
+            dma_header,
+            "GPU DMA lowering must cover linked-list mode",
+        )
+        self.assertIn(
+            "address >= 0x200000u",
+            dma_header,
+            "GPU DMA lowering must reject RAM addresses outside PS1 RAM",
+        )
         self.assertIn(
             "indirect_jump",
             linux_text,

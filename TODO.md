@@ -15,6 +15,10 @@
   MMIO, runtime/MMIO gap tracing, chunk-safe JALR BIOS labels, and C0
   CardAuto return lowering now pass fixtures and the 20-second FFVII smoke
   completes, but no live changed VRAM frame is claimed.
+  Live FFVII DMA tracing now reports MADR/BCR/CHCR all zero, with GPU DMA
+  counter 1 and zero GPU VRAM writes across 247 viewport samples. This isolates
+  the live blocker before the GPU DMA registers, not in linked-list payload
+  execution: store lowering and DMA register delivery must be verified next.
 - [x] Restore MGS1/MGS2 startup past COP0 instruction
   `0x42080154` at reachable PC `0x800A2874`; both discs stopped before GPU
   activity in 20-second smokes; live GPU/VRAM output remained zero.

@@ -12,15 +12,20 @@ int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
     transferred = 0;
     if (!(control & (1u << 24))) return 0;
     if (!ram || !(control & 1u) || mode == 3u) return 17;
+    if ((address & 3u) != 0u) return 17;
+    if (address >= 0x200000u) return 17;
 
     constexpr unsigned ram_mask = 0x1ffffcu;
     if (mode == 2u) {
         // A terminating chain cannot visit more headers than there are RAM words.
         for (unsigned nodes = 0; nodes < 524288u; ++nodes) {
-            const unsigned header = ram[(address & ram_mask) >> 2];
+            if (address >= 0x200000u) return 17;
+            const unsigned header = ram[address >> 2];
             if ((header >> 24) > 0x100000u - transferred) return 17;
             for (unsigned i = 1; i <= (header >> 24); ++i) {
-                if (write_gp0(ram[((address + 4u * i) & ram_mask) >> 2]) != 0) return 17;
+                const unsigned payload_address = address + 4u * i;
+                if (payload_address >= 0x200000u) return 17;
+                if (write_gp0(ram[payload_address >> 2]) != 0) return 17;
                 ++transferred;
             }
             if (header & 0x800000u) {
@@ -28,6 +33,7 @@ int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
                 return 0;
             }
             address = header & ram_mask;
+            if (address >= 0x200000u) return 17;
         }
         return 17;
     }
@@ -41,6 +47,7 @@ int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
     const unsigned step = control & 2u ? -4u : 4u;
     for (unsigned block = 0; block < blocks; ++block) {
         for (unsigned i = 0; i < words; ++i, address += step) {
+            if (address >= 0x200000u) return 17;
             if (write_gp0(ram[(address & ram_mask) >> 2]) != 0) return 17;
             ++transferred;
         }

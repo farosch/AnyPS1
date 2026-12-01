@@ -239,6 +239,7 @@ bool is_supported_ps1_bios_call(
     case Ps1BiosCallKind::B0BuInit:
     case Ps1BiosCallKind::B0Puts:
     case Ps1BiosCallKind::B0CdInit:
+    case Ps1BiosCallKind::B0Unknown5B:
     case Ps1BiosCallKind::C0SysEnqIntRP:
     case Ps1BiosCallKind::C0SysDeqIntRP:
     case Ps1BiosCallKind::C0SysEnqSyscall:

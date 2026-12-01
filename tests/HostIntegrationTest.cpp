@@ -197,6 +197,12 @@ int main()
         if (c0_card_auto.kind != anyps1::Ps1BiosCallKind::C0CardAuto) {
             throw std::runtime_error("C0 CardAuto BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan b0_unknown5b =
+            anyps1::map_ps1_bios_call(0xB0u, 0x5Bu);
+        if (b0_unknown5b.kind != anyps1::Ps1BiosCallKind::B0Unknown5B ||
+            !anyps1::is_supported_ps1_bios_call(0xB0u, 0x5Bu)) {
+            throw std::runtime_error("B0 0x5B live BIOS call mapping failed");
+        }
         for (const auto& supported_call : {
             std::pair<std::uint32_t, std::uint32_t>{0xA0u, 0x13u},
             std::pair<std::uint32_t, std::uint32_t>{0xA0u, 0x32u},
@@ -539,6 +545,10 @@ int main()
                 devices.dma_bcr != 0x401u ||
                 devices.dma_chcr != 0x401u) {
                 throw std::runtime_error("native DMA2 setup state failed");
+            }
+            if ((devices.dma_chcr & (1u << 24u)) != 0u) {
+                throw std::runtime_error(
+                    "DMA2 setup CHCR unexpectedly has start bit set");
             }
             std::array<std::uint32_t, 524288u> dma_ram{};
             dma_ram[0x100u >> 2u] =
