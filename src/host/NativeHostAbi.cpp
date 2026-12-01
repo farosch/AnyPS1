@@ -215,6 +215,7 @@ void anyps1_host_loop_trace_bios_gap(
 }
 
 
+
 std::uint32_t anyps1_host_loop_frame_count()
 {
     return native_host_loop == nullptr

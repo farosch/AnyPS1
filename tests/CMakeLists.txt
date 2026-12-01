@@ -333,6 +333,9 @@ add_test(NAME relinker_mips_edge_cases
 add_test(NAME relinker_native_likely_branches
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-likely-branches.ps-exe)
+add_test(NAME relinker_native_dma_register_sequence
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-dma-register-sequence.ps-exe)
 
 set_tests_properties(
     relinker_native_cop1
@@ -343,6 +346,7 @@ set_tests_properties(
     relinker_sparse_cfg
     relinker_mips_edge_cases
     relinker_native_likely_branches
+    relinker_native_dma_register_sequence
     PROPERTIES
         ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
         TIMEOUT 15

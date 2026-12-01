@@ -1335,6 +1335,8 @@ void MipsLinuxLowerer::lower(
             source << "jae mmio_exit\n";
             source << "movl %ecx, %edi\n";
             source << "movl " << rt * 4 << "(%r12), %esi\n";
+            source << "movl %ecx, %edi\n";
+            source << "movl " << rt * 4 << "(%r12), %esi\n";
             source << "leaq ram(%rip), %rdx\n";
             source << "call anyps1_host_loop_mmio_write\n";
             source << "cmpl $0, %eax\n";

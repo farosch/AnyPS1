@@ -1,0 +1,22 @@
+{
+  "kind": "psx_exe",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 36,
+    "initial_sp_base": 2149580784,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    1007165312,
+    1007222800,
+    891879424,
+    2903052448,
+    1007222784,
+    891880449,
+    2903052452,
+    2903052456,
+    13
+  ]
+}

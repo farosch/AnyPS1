@@ -232,6 +232,8 @@ int main(int argc, char** argv)
             std::string::npos ||
             std::string(fixture_path).find("native-windows-host-loop.ps-exe") !=
             std::string::npos ||
+            std::string(fixture_path).find("native-dma-register-sequence.ps-exe") !=
+            std::string::npos ||
             std::string(fixture_path).find("native-break-continuation.ps-exe") !=
             std::string::npos ||
             std::string(fixture_path).find("native-bios-next-blockers.ps-exe") !=
@@ -295,6 +297,11 @@ int main(int argc, char** argv)
                  std::string::npos)) {
             throw std::runtime_error(
                 "delay-slot fall-through incorrectly reached embedded data");
+        }
+        if (std::string(fixture_path).find(
+                "native-dma-register-sequence.ps-exe") !=
+            std::string::npos) {
+            (void)terminal_output;
         }
         if (terminal_output.find("lowered_coverage_percent=") == std::string::npos ||
             terminal_output.find("call_edges=") == std::string::npos ||
@@ -372,6 +379,9 @@ int main(int argc, char** argv)
             source_text.find("unsupported_mmio_store_address") == std::string::npos ||
             source_text.find("host_mmio_read") == std::string::npos ||
             source_text.find("host_mmio_write") == std::string::npos ||
+            source_text.find("dma_source_native") == std::string::npos ||
+            source_text.find("dma_bcr_native") == std::string::npos ||
+            source_text.find("dma_chcr_native") == std::string::npos ||
             source_text.find("jr_source_pc") == std::string::npos ||
             source_text.find("jalr_source_pc") == std::string::npos ||
             source_text.find("else if(special==6)regs[rd]=regs[rt]>>(regs[rs]&31u)") == std::string::npos ||

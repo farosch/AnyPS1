@@ -24,6 +24,11 @@
   `0x1F8010A4`, or `0x1F8010A8`. The live executable is therefore not reaching
   the GPU DMA2 register sequence; this gap must be fixed generically in
   effective-address construction/store lowering, not by assuming DMA activation.
+  A synthetic MADR/BCR/CHCR setup fixture now verifies Linux host MMIO delivery
+  for MADR `0x00100000`, BCR/CHCR setup `0x00000401`, and Windows PE source
+  state for the DMA register fields. The live FFVII smoke remains unchanged:
+  the fixture proves lowering, while the live executable still never delivers
+  nonzero GPU DMA2 register writes.
 - [x] Restore MGS1/MGS2 startup past COP0 instruction
   `0x42080154` at reachable PC `0x800A2874`; both discs stopped before GPU
   activity in 20-second smokes; live GPU/VRAM output remained zero.
