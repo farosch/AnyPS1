@@ -330,18 +330,21 @@ void MipsWindowsLowerer::lower(
     source << "if(offset<4096u){mmio_state[offset>>2u]=value;return 0;}return 17;}\n";
     source << "static int host_bios_supported(uint32_t vector,uint32_t function){\n";
     for (const std::uint32_t vector_id : {0xA0u, 0xB0u, 0xC0u}) {
-        bool wrote_vector = false;
-        for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
-            if (!is_supported_ps1_bios_call(vector_id, function)) continue;
-            if (!wrote_vector) {
-                source << "if(vector==" << vector_id << "u){";
-                wrote_vector = true;
-            } else {
-                source << "else";
-            }
-            source << "if(function==0x" << std::hex << function << std::dec << "u)return 1;";
-        }
-        if (wrote_vector) source << "} \n";
+        emit_ps1_bios_dispatch(
+            source,
+            vector_id,
+            [](std::ostringstream& output, std::uint32_t vector) {
+                output << "if(vector==" << vector << "u){";
+            },
+            [](std::ostringstream& output,
+               std::uint32_t,
+               std::uint32_t function) {
+                output << "if(function==0x" << std::hex << function
+                       << std::dec << "u)return 1;";
+            },
+            [](std::ostringstream& output, std::uint32_t) {
+                output << "} \n";
+            });
     }
     source << "return 0;}\n";
     source << R"(

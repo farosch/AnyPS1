@@ -148,6 +148,25 @@ bool is_supported_ps1_bios_call(
     std::uint32_t vector,
     std::uint32_t function);
 
+template<class Output,
+         class EmitStart,
+         class EmitFunction,
+         class EmitFallback>
+void emit_ps1_bios_dispatch(
+    Output& output,
+    std::uint32_t vector,
+    EmitStart&& emit_start,
+    EmitFunction&& emit_function,
+    EmitFallback&& emit_fallback)
+{
+    emit_start(output, vector);
+    for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+        if (!is_supported_ps1_bios_call(vector, function)) continue;
+        emit_function(output, vector, function);
+    }
+    emit_fallback(output, vector);
+}
+
 class NativeFileRuntime {
 public:
     NativeFileRuntime();

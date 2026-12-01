@@ -205,6 +205,9 @@ class LoweringInventoryTest(unittest.TestCase):
         host_text = (
             ROOT / "src" / "host" / "HostServices.cpp"
         ).read_text(encoding="utf-8")
+        host_header = (
+            ROOT / "src" / "host" / "HostServices.h"
+        ).read_text(encoding="utf-8")
         self.assertIn(
             "is_supported_ps1_bios_call",
             host_text,
@@ -216,14 +219,24 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows must not accept every A0 call",
         )
         self.assertIn(
-            "is_supported_ps1_bios_call",
+            "emit_ps1_bios_dispatch",
             linux_text,
-            "Linux BIOS dispatch must consume the shared support predicate",
+            "Linux BIOS dispatch must consume the reusable shared helper",
         )
         self.assertIn(
-            "is_supported_ps1_bios_call",
+            "emit_ps1_bios_dispatch",
             windows_text,
-            "Windows BIOS dispatch must consume the shared support predicate",
+            "Windows BIOS dispatch must consume the reusable shared helper",
+        )
+        self.assertIn(
+            "EmitFallback",
+            host_header,
+            "Reusable BIOS dispatch must emit a complete block with fallback",
+        )
+        self.assertNotIn(
+            "for (std::uint32_t function = 0u; function <= 0xFFu",
+            linux_text,
+            "Linux must not maintain direct BIOS function loops",
         )
         for vector_name in fixture["bios"]:
             self.assertIn(
