@@ -8,6 +8,15 @@ import tempfile
 from pathlib import Path
 
 
+def copy_fixture_sidecars(fixture: Path, root: Path) -> None:
+    if fixture.name != "native-bios-overlay.ps-exe":
+        return
+    shutil.copyfile(
+        fixture.with_name("native-bios-overlay-data.bin"),
+        root / "OVERLAY.BIN",
+    )
+
+
 def validate_relocation(relinker: Path, fixture: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="anyps1-relocation-", dir=fixture.resolve().parent) as temp:
         root = Path(temp)
@@ -17,6 +26,7 @@ def validate_relocation(relinker: Path, fixture: Path) -> None:
             "BOOT=cdrom:\\SCUS_941.63;1\n",
             encoding="utf-8",
         )
+        copy_fixture_sidecars(fixture.resolve(), root)
         result = subprocess.run(
             [str(relinker), "--target", "windows", str(root)],
             capture_output=True,
@@ -49,6 +59,7 @@ def main() -> int:
             "BOOT=cdrom:\\SCUS_941.63;1\n",
             encoding="utf-8",
         )
+        copy_fixture_sidecars(args.fixture.resolve(), root)
         completed = subprocess.run(
             [str(args.relinker), "--target", "windows", str(root)],
             capture_output=True,

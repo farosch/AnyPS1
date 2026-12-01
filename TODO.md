@@ -39,8 +39,10 @@
   slots and seeds RAM for supported executable targets; verify live evidence
   before closing this item. Original-track verification now honors the
   generic B0 `sim:`/`cdrom:` file aliases, loads `DRA.BIN`, and jumps to
-  its authentic overlay entry `0x800E3988`; direct native lowering of
-  guest-loaded executable overlays remains unsupported and is the next gap.
+  its authentic overlay entry `0x800E3988`. Matching `sim:`/`cdrom:`
+  payloads are now discovered and directly lowered as additional native
+  code regions. Native Linux startup currently stops earlier at B0
+  `ReturnFromException` state; continue that interrupt-context gap.
 - [ ] Verify first-frame progress with a matching raw disc 1 track. The
   extracted-files-only Windows smoke reaches the sector reader, with zero
   VRAM writes and changed frames before the missing-track diagnostic.
@@ -79,11 +81,12 @@
   accesses, but still has no GPU writes. Generic A0 `strncmp` (`0x18`)
   is now implemented and verified by Linux/Windows fixtures; live
   A0 `strcmp` (`0x17`) and result-preserving BIOS returns are implemented
-  and fixture-verified. The live PE now reaches `PC 0x800a0030` after
+  and fixture-verified. The live runtime reaches `PC 0x800a0030` after
   `0x130` DMA register writes and `0x4cd` IRQ entries; that address lies
-  outside the original executable and is disc-loaded code. Verify an
-  original raw track and add explicit support for guest-loaded overlays
-  before continuing to a changed first frame.
+  outside the original executable and is disc-loaded code. The original
+  raw track reproduces that state, and matching guest overlays can now be
+  directly lowered; continue verifying the FFVII overlay mapping before
+  claiming a changed first frame.
 - [x] Implement generic COP0 `LWC0` lowering. A synthetic fixture now
   verifies Linux ELF and Windows PE lowering.
 

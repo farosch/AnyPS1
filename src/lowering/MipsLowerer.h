@@ -12,6 +12,12 @@ namespace anyps1 {
 struct RelinkOptions;
 enum class TargetPlatform;
 
+struct MipsExecutableOverlay {
+    std::uint32_t load_address = 0;
+    std::vector<unsigned char> data;
+    std::string source_path;
+};
+
 struct MipsExecutablePlan {
     std::uint32_t file_size = 0;
     std::uint32_t load_address = 0;
@@ -39,6 +45,7 @@ struct MipsExecutablePlan {
     std::unordered_map<std::uint32_t, std::uint32_t>
         ram_pointer_initializers;
     std::vector<std::vector<std::uint32_t>> leader_chunks;
+    std::vector<MipsExecutableOverlay> overlays;
 };
 
 class MipsLowerer {
@@ -53,5 +60,10 @@ std::unique_ptr<MipsLowerer> create_mips_lowerer(TargetPlatform target);
 MipsExecutablePlan build_mips_executable_plan(
     const RelinkOptions& options,
     const std::vector<unsigned char>& data);
+bool read_mips_planned_word(
+    const MipsExecutablePlan& plan,
+    const std::vector<unsigned char>& primary_data,
+    std::uint32_t address,
+    std::uint32_t& word);
 
 }

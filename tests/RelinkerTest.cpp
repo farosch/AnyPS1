@@ -45,6 +45,16 @@ int main(int argc, char** argv)
         std::ofstream system_cnf(std::filesystem::path(game_root) / "SYSTEM.CNF");
         system_cnf << "BOOT=cdrom:\\SCUS_941.63;1\n";
         system_cnf.close();
+        if (std::string(fixture_path).find(
+                "native-bios-overlay.ps-exe") != std::string::npos) {
+            const std::filesystem::path overlay =
+                std::filesystem::path(fixture_path).parent_path() /
+                "native-bios-overlay-data.bin";
+            std::filesystem::copy_file(
+                overlay,
+                std::filesystem::path(game_root) / "OVERLAY.BIN",
+                std::filesystem::copy_options::overwrite_existing);
+        }
 
         {
             anyps1::RelinkOptions missing_target_options;

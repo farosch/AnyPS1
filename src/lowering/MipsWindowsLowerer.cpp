@@ -105,6 +105,12 @@ void MipsWindowsLowerer::lower(
         plan.native_host_loop_required,
     };
     diagnostics << "\n" << format_diagnostic_report(report, mode);
+    for (const MipsExecutableOverlay& overlay : plan.overlays) {
+        diagnostics << "guest_overlay=0x" << std::hex
+                    << overlay.load_address << " size="
+                    << std::dec << overlay.data.size()
+                    << " source=" << overlay.source_path << "\n";
+    }
     std::ostringstream source;
     source << "#include <stddef.h>\n";
     source << "#include <stdint.h>\n";
@@ -236,7 +242,7 @@ void MipsWindowsLowerer::lower(
                << word << std::dec;
     }
     source << "};\n";
-    source << "static void write_windows_trace(const char* prefix,uint32_t value){\n";
+    source << "extern \"C\" void write_windows_trace(const char* prefix,uint32_t value){\n";
     source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
     source << cd_status_source << "\nstatic anyps1::CdStatusPort cd_port;\n";
     source << R"(static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
@@ -1069,7 +1075,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "if(special==12u){if(regs[4]==0u)ExitProcess(0u);else if(regs[4]==1u){regs[2]=(cop0[12]&0x401u)==0x401u;cop0[12]&=~0x401u;}else if(regs[4]==2u){cop0[12]|=0x401u;}else{write_windows_trace(\"unsupported_syscall=\",regs[4]);ExitProcess(17u);}pending_target=address+4u;}\n";
     source << "if(special==13u){write_windows_trace(\"break_address=\",address);pending_target=address+8u;delay_remaining=2u;}\n";
     source << "return;\n";
-    source << "default:ExitProcess(16u);\n";
+    source << "default:write_windows_trace(\"unsupported_instruction_pc=\",address);write_windows_trace(\"unsupported_instruction_word=\",word);ExitProcess(16u);\n";
     source << "}\n}\n";
     source << "extern \"C\" void execute_windows_delay_slot(uint32_t address){\n";
     const auto emit_instruction = [](std::ostream& out, const MipsInstructionIr& op) {
@@ -1080,20 +1086,51 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             << "u," << op.size << "u," << op.special << "u);\nregs[0]=0u;\n";
     };
     source << "switch(address){\n";
-    for (std::uint32_t offset = 4; offset + 4u <= file_size; offset += 4u) {
-        const auto jump = build_mips_instruction_ir(load_address + offset - 4,
-            read_psx32(data, PSX_HEADER_SIZE + offset - 4));
-        if (jump.kind != MipsInstructionKind::Jr && jump.kind != MipsInstructionKind::Jalr &&
+    std::set<std::uint32_t> emitted_delay_slot_switches;
+    const auto emit_delay_slot_switch =
+        [&](std::uint32_t control_address, std::uint32_t jump_word) {
+        std::uint32_t slot_word = 0u;
+        const std::uint32_t slot_address = control_address + 4u;
+        if (!read_mips_planned_word(
+                plan, data, slot_address, slot_word) ||
+            !emitted_delay_slot_switches.insert(slot_address).second) {
+            return;
+        }
+        const auto jump =
+            build_mips_instruction_ir(control_address, jump_word);
+        if (jump.kind != MipsInstructionKind::Jr &&
+            jump.kind != MipsInstructionKind::Jalr &&
             !(jump.kind == MipsInstructionKind::Jump &&
               (jump.target == 0xb0u || jump.target == 0xc0u ||
-               (jump.target >> 24) == 0xb0u || (jump.target >> 24) == 0xc0u))) continue;
-        const auto slot = build_mips_instruction_ir(load_address + offset,
-            read_psx32(data, PSX_HEADER_SIZE + offset));
+               (jump.target >> 24) == 0xb0u ||
+               (jump.target >> 24) == 0xc0u))) {
+            return;
+        }
+        const auto slot =
+            build_mips_instruction_ir(slot_address, slot_word);
         if (!slot.supported || (slot.kind >= MipsInstructionKind::Branch &&
-            slot.kind <= MipsInstructionKind::Jalr)) continue;
+            slot.kind <= MipsInstructionKind::Jalr)) {
+            return;
+        }
         source << "case " << slot.address << "u:\n";
         emit_instruction(source, slot);
         source << "return;\n";
+    };
+    for (std::uint32_t offset = 0u;
+         offset + 4u <= file_size;
+         offset += 4u) {
+        emit_delay_slot_switch(
+            load_address + offset,
+            read_psx32(data, PSX_HEADER_SIZE + offset));
+    }
+    for (const MipsExecutableOverlay& overlay : plan.overlays) {
+        for (std::uint32_t offset = 0u;
+             offset + 4u <= overlay.data.size();
+             offset += 4u) {
+            emit_delay_slot_switch(
+                overlay.load_address + offset,
+                read_psx32(overlay.data, offset));
+        }
     }
     source << "default:write_windows_trace(\"unsupported_delay_slot=\",address);ExitProcess(16u);}}\n";
     for (std::size_t chunk_index = 0; chunk_index < plan.leader_chunks.size(); ++chunk_index) {
@@ -1232,6 +1269,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         chunk << "extern uint32_t next_pc;\n";
         chunk << "extern uint32_t pending_target;\n";
         chunk << "extern uint32_t delay_remaining;\n";
+        chunk << "extern \"C\" void write_windows_trace(const char*,uint32_t);\n";
         chunk << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special);\n";
         chunk << "extern \"C\" bool native_chunk_" << chunk_index << "(void){\n";
         chunk << "switch(pc){\n";
@@ -1239,18 +1277,20 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         for (std::uint32_t address : plan.leader_chunks[chunk_index]) {
             chunk << "case 0x" << std::hex << std::setfill('0')
                   << std::setw(8) << address << std::dec << "u:\n";
-            std::uint32_t block_end = plan.load_address + plan.file_size;
+            std::uint32_t block_end = 0xFFFFFFFFu;
             const auto next_leader = plan.leaders.upper_bound(address);
             if (next_leader != plan.leaders.end()) {
                 block_end = *next_leader;
             }
-            if (address + 12u <= plan.load_address + plan.file_size) {
-                const std::uint32_t increment_word =
-                    read_psx32(data, PSX_HEADER_SIZE + address - plan.load_address);
-                const std::uint32_t compare_word =
-                    read_psx32(data, PSX_HEADER_SIZE + address + 4u - plan.load_address);
-                const std::uint32_t branch_word =
-                    read_psx32(data, PSX_HEADER_SIZE + address + 8u - plan.load_address);
+            std::uint32_t increment_word = 0u;
+            std::uint32_t compare_word = 0u;
+            std::uint32_t branch_word = 0u;
+            if (read_mips_planned_word(
+                    plan, data, address, increment_word) &&
+                read_mips_planned_word(
+                    plan, data, address + 4u, compare_word) &&
+                read_mips_planned_word(
+                    plan, data, address + 8u, branch_word)) {
                 const std::uint32_t increment_opcode = increment_word >> 26;
                 const std::uint32_t increment_rt = (increment_word >> 16) & 31u;
                 const std::uint32_t increment_rs = (increment_word >> 21) & 31u;
@@ -1287,11 +1327,11 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                  block_address < block_end;
                  block_address += 4u) {
                 if (!emitted_addresses.insert(block_address).second) continue;
-                const std::uint32_t offset =
-                    block_address - plan.load_address;
-                if (offset + 4u > plan.file_size) break;
-                const std::uint32_t word =
-                    read_psx32(data, PSX_HEADER_SIZE + offset);
+                std::uint32_t word = 0u;
+                if (!read_mips_planned_word(
+                        plan, data, block_address, word)) {
+                    break;
+                }
                 const MipsInstructionIr instruction_ir =
                     build_mips_instruction_ir(block_address, word);
                 if (block_address != address) {
@@ -1299,16 +1339,12 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                           << std::setw(8) << block_address << std::dec
                           << "u:\n";
                 }
-                if (block_address >= plan.load_address + 8u &&
-                    block_address - 8u >= plan.load_address) {
-                    const std::uint32_t compare_word =
-                        read_psx32(data,
-                            PSX_HEADER_SIZE +
-                            block_address - 8u - plan.load_address);
-                    const std::uint32_t branch_word =
-                        read_psx32(data,
-                            PSX_HEADER_SIZE +
-                            block_address - 4u - plan.load_address);
+                std::uint32_t compare_word = 0u;
+                std::uint32_t branch_word = 0u;
+                if (read_mips_planned_word(
+                        plan, data, block_address - 8u, compare_word) &&
+                    read_mips_planned_word(
+                        plan, data, block_address - 4u, branch_word)) {
                     const std::uint32_t compare_opcode =
                         compare_word >> 26;
                     const std::uint32_t compare_rd =
@@ -1345,7 +1381,13 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                     }
                 }
                 if (!instruction_ir.supported) {
-                    chunk << "ExitProcess(16u);return true;\n";
+                    chunk << "write_windows_trace("
+                          << "\"unsupported_chunk_pc=\",0x"
+                          << std::hex << block_address << std::dec
+                          << "u);write_windows_trace("
+                          << "\"unsupported_chunk_word=\",0x"
+                          << std::hex << word << std::dec
+                          << "u);ExitProcess(16u);return true;\n";
                     break;
                 }
                 chunk << "next_pc=0x" << std::hex << block_address

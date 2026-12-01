@@ -102,7 +102,8 @@ current working directory. The legacy `ANYPS1_CD_RAW_TRACK` variable
 explicitly selects a 2352-byte raw track.
 Guest `sim:` and `cdrom:` file paths are resolved case-insensitively in the
 executable's working or neighboring directory, including common `c:\bin\...`
-prefixes.
+prefixes. Referenced payloads whose entry word matches an indirect RAM call
+slot are lowered as additional native code regions.
 
 ## Current status
 

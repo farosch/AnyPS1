@@ -10,6 +10,8 @@
 #include "host/HostServices.h"
 
 #include <memory>
+#include <filesystem>
+#include <fstream>
 #include <queue>
 #include <set>
 #include <stdexcept>
@@ -17,6 +19,182 @@
 #include <vector>
 
 namespace anyps1 {
+
+namespace {
+
+std::uint32_t read_u32(const std::vector<unsigned char>& data,
+                       std::size_t offset)
+{
+    if (offset + 4u > data.size()) return 0u;
+    return static_cast<std::uint32_t>(data[offset]) |
+           (static_cast<std::uint32_t>(data[offset + 1u]) << 8u) |
+           (static_cast<std::uint32_t>(data[offset + 2u]) << 16u) |
+           (static_cast<std::uint32_t>(data[offset + 3u]) << 24u);
+}
+
+void write_u32(std::vector<unsigned char>& data,
+               std::size_t offset,
+               std::uint32_t value)
+{
+    data[offset] = static_cast<unsigned char>(value);
+    data[offset + 1u] = static_cast<unsigned char>(value >> 8u);
+    data[offset + 2u] = static_cast<unsigned char>(value >> 16u);
+    data[offset + 3u] = static_cast<unsigned char>(value >> 24u);
+}
+
+std::string lower_ascii(std::string value)
+{
+    for (char& character : value) {
+        if (character >= 'A' && character <= 'Z') {
+            character = static_cast<char>(character - 'A' + 'a');
+        }
+    }
+    return value;
+}
+
+std::set<std::string> guest_file_names(
+    const std::vector<unsigned char>& data,
+    std::uint32_t file_size)
+{
+    std::set<std::string> names;
+    const std::string payload(
+        reinterpret_cast<const char*>(data.data() + PSX_HEADER_SIZE),
+        file_size);
+    const std::string lowered_payload = lower_ascii(payload);
+    for (const char* prefix : {"sim:", "cdrom:"}) {
+        std::size_t position = 0u;
+        while ((position = lowered_payload.find(prefix, position)) !=
+               std::string::npos) {
+            const std::size_t end =
+                payload.find('\0', position);
+            if (end != std::string::npos) {
+                std::string name = payload.substr(position, end - position);
+                const std::size_t version = name.find(';');
+                if (version != std::string::npos) name.resize(version);
+                const std::size_t slash = name.find_last_of("\\/");
+                if (slash != std::string::npos) name.erase(0u, slash + 1u);
+                if (!name.empty()) names.insert(lower_ascii(name));
+            }
+            position += 1u;
+        }
+    }
+    return names;
+}
+
+std::set<std::uint32_t> indirect_ram_pointer_slots(
+    const std::vector<unsigned char>& data,
+    std::uint32_t file_size)
+{
+    std::set<std::uint32_t> slots;
+    const std::uint32_t words = file_size / 4u;
+    for (std::uint32_t index = 0u; index + 1u < words; ++index) {
+        const std::uint32_t lui =
+            read_u32(data, PSX_HEADER_SIZE + index * 4u);
+        const std::uint32_t next =
+            read_u32(data, PSX_HEADER_SIZE + (index + 1u) * 4u);
+        if ((lui >> 26u) != 0x0fu ||
+            (next >> 26u) != 0x23u) {
+            continue;
+        }
+        const std::uint32_t lui_register = (lui >> 16u) & 31u;
+        if (lui_register != ((next >> 16u) & 31u) ||
+            lui_register != ((next >> 21u) & 31u)) {
+            continue;
+        }
+        const std::uint32_t address =
+            (lui & 0xffffu) << 16u |
+            static_cast<std::int16_t>(next & 0xffffu);
+        bool followed_by_call = false;
+        for (std::uint32_t lookahead = 2u;
+             lookahead <= 8u && index + lookahead < words;
+             ++lookahead) {
+            const std::uint32_t instruction =
+                read_u32(
+                    data,
+                    PSX_HEADER_SIZE + (index + lookahead) * 4u);
+            if ((instruction >> 26u) != 0u) continue;
+            const std::uint32_t special = instruction & 0x3fu;
+            if ((special == 0x08u || special == 0x09u) &&
+                ((instruction >> 21u) & 31u) == lui_register) {
+                followed_by_call = true;
+                break;
+            }
+        }
+        if ((address & 0xFF000000u) == 0x80000000u &&
+            (address & 3u) == 0u &&
+            followed_by_call) {
+            slots.insert(address);
+        }
+    }
+    return slots;
+}
+
+std::vector<MipsExecutableOverlay> discover_guest_overlays(
+    const RelinkOptions& options,
+    const std::vector<unsigned char>& data,
+    std::uint32_t file_size)
+{
+    std::vector<MipsExecutableOverlay> overlays;
+    const std::set<std::string> names =
+        guest_file_names(data, file_size);
+    const std::set<std::uint32_t> bases =
+        indirect_ram_pointer_slots(data, file_size);
+    if (names.empty() || bases.empty() || options.input.empty()) {
+        return overlays;
+    }
+    std::filesystem::path root(options.input);
+    if (!std::filesystem::is_directory(root)) root = root.parent_path();
+    std::error_code error;
+    std::filesystem::recursive_directory_iterator iterator(root, error);
+    const std::filesystem::recursive_directory_iterator end;
+    if (error) return overlays;
+    for (; iterator != end; iterator.increment(error)) {
+        if (error) break;
+        const auto& entry = *iterator;
+        std::error_code file_error;
+        if (!entry.is_regular_file(file_error) || file_error) continue;
+        const std::string filename =
+            lower_ascii(entry.path().filename().string());
+        if (names.find(filename) == names.end()) continue;
+        const std::uintmax_t size = entry.file_size(file_error);
+        if (file_error || size < 16u || size % 4u != 0u ||
+            size > 0x00200000u) {
+            continue;
+        }
+        std::ifstream stream(entry.path(), std::ios::binary);
+        if (!stream) continue;
+        std::vector<unsigned char> overlay_data(
+            static_cast<std::size_t>(size));
+        stream.read(
+            reinterpret_cast<char*>(overlay_data.data()),
+            static_cast<std::streamsize>(overlay_data.size()));
+        if (stream.gcount() !=
+            static_cast<std::streamsize>(overlay_data.size())) {
+            continue;
+        }
+        const std::uint32_t entry_point = read_u32(overlay_data, 0u);
+        std::uint32_t selected_base = 0u;
+        for (std::uint32_t base : bases) {
+            const std::uint32_t physical_base = base & 0x1FFFFFFFu;
+            if (entry_point < base ||
+                entry_point >= base + overlay_data.size() ||
+                (entry_point & 3u) != 0u ||
+                physical_base + overlay_data.size() > 0x00200000u) {
+                continue;
+            }
+            if (base > selected_base) selected_base = base;
+        }
+        if (selected_base != 0u) {
+            overlays.push_back(
+                {selected_base,
+                 std::move(overlay_data),
+                 entry.path().string()});
+        }
+    }
+    return overlays;
+}
+
+}
 
 std::unique_ptr<MipsLowerer> create_mips_lowerer(TargetPlatform target)
 {
@@ -29,9 +207,10 @@ std::unique_ptr<MipsLowerer> create_mips_lowerer(TargetPlatform target)
     throw std::invalid_argument("unsupported native MIPS target platform");
 }
 
-MipsExecutablePlan build_mips_executable_plan(
-    const RelinkOptions&,
-    const std::vector<unsigned char>& data)
+static MipsExecutablePlan build_mips_executable_plan_impl(
+    const RelinkOptions& options,
+    const std::vector<unsigned char>& data,
+    bool discover_overlays)
 {
     MipsExecutablePlan plan;
     plan.file_size = read_psx32(data, 0x1C);
@@ -329,6 +508,71 @@ MipsExecutablePlan build_mips_executable_plan(
              data, plan.load_address, plan.file_size)) {
         plan.ram_pointer_initializers[slot.first] = slot.second;
     }
+    if (discover_overlays) {
+        for (const MipsExecutableOverlay& overlay :
+             discover_guest_overlays(options, data, plan.file_size)) {
+            const std::uint32_t entry =
+                read_u32(overlay.data, 0u);
+            std::vector<unsigned char> synthetic(
+                PSX_HEADER_SIZE + overlay.data.size(), 0u);
+            synthetic[0] = 'P';
+            synthetic[1] = 'S';
+            synthetic[2] = '-';
+            synthetic[3] = 'X';
+            synthetic[4] = ' ';
+            synthetic[5] = 'E';
+            synthetic[6] = 'X';
+            synthetic[7] = 'E';
+            write_u32(synthetic, 0x10u, entry);
+            write_u32(synthetic, 0x18u, overlay.load_address);
+            write_u32(
+                synthetic,
+                0x1Cu,
+                static_cast<std::uint32_t>(overlay.data.size()));
+            std::copy(
+                overlay.data.begin(),
+                overlay.data.end(),
+                synthetic.begin() + PSX_HEADER_SIZE);
+            const MipsExecutablePlan overlay_plan =
+                build_mips_executable_plan_impl(
+                    options, synthetic, false);
+            plan.overlays.push_back(overlay);
+            plan.leaders.insert(
+                overlay_plan.leaders.begin(),
+                overlay_plan.leaders.end());
+            plan.emittable_leaders.insert(
+                overlay_plan.emittable_leaders.begin(),
+                overlay_plan.emittable_leaders.end());
+            plan.delay_slots.insert(
+                overlay_plan.delay_slots.begin(),
+                overlay_plan.delay_slots.end());
+            plan.unsupported_family_names.insert(
+                overlay_plan.unsupported_family_names.begin(),
+                overlay_plan.unsupported_family_names.end());
+            plan.reachable_count += overlay_plan.reachable_count;
+            plan.supported_count += overlay_plan.supported_count;
+            plan.unsupported_count += overlay_plan.unsupported_count;
+            plan.embedded_data_count +=
+                overlay_plan.embedded_data_count;
+            plan.unknown_region_count +=
+                overlay_plan.unknown_region_count;
+            plan.call_edges += overlay_plan.call_edges;
+            plan.unresolved_indirect_transfers +=
+                overlay_plan.unresolved_indirect_transfers;
+            plan.native_host_loop_required =
+                plan.native_host_loop_required ||
+                overlay_plan.native_host_loop_required;
+            if (plan.first_unsupported_address == 0u &&
+                overlay_plan.first_unsupported_address != 0u) {
+                plan.first_unsupported_address =
+                    overlay_plan.first_unsupported_address;
+                plan.first_unsupported_word =
+                    overlay_plan.first_unsupported_word;
+                plan.first_unsupported_name =
+                    overlay_plan.first_unsupported_name;
+            }
+        }
+    }
     for (std::uint32_t address : plan.emittable_leaders) {
         const std::uint32_t bucket =
             address >> 8u;
@@ -351,6 +595,38 @@ MipsExecutablePlan build_mips_executable_plan(
         plan.leader_chunks.push_back(chunk);
     }
     return plan;
+}
+
+MipsExecutablePlan build_mips_executable_plan(
+    const RelinkOptions& options,
+    const std::vector<unsigned char>& data)
+{
+    return build_mips_executable_plan_impl(options, data, true);
+}
+
+bool read_mips_planned_word(
+    const MipsExecutablePlan& plan,
+    const std::vector<unsigned char>& primary_data,
+    std::uint32_t address,
+    std::uint32_t& word)
+{
+    if (address >= plan.load_address &&
+        address + 4u <= plan.load_address + plan.file_size) {
+        word = read_psx32(
+            primary_data,
+            PSX_HEADER_SIZE + address - plan.load_address);
+        return true;
+    }
+    for (const MipsExecutableOverlay& overlay : plan.overlays) {
+        if (address >= overlay.load_address &&
+            address + 4u <=
+                overlay.load_address + overlay.data.size()) {
+            word = read_u32(
+                overlay.data, address - overlay.load_address);
+            return true;
+        }
+    }
+    return false;
 }
 
 }

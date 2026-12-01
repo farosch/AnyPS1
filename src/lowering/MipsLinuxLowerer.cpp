@@ -1851,10 +1851,11 @@ void MipsLinuxLowerer::lower(
     };
     for (std::uint32_t address : leaders) {
         if (emittable_leaders.find(address) == emittable_leaders.end()) continue;
-        if (address < load_address || address >= load_address + file_size) continue;
-        const std::uint32_t offset = address - load_address;
-        if (offset + 4 > file_size) continue;
-        const std::uint32_t instruction = read_psx32(data, 2048 + offset);
+        std::uint32_t instruction = 0u;
+        if (!read_mips_planned_word(
+                plan, data, address, instruction)) {
+            continue;
+        }
         const std::uint32_t opcode = instruction >> 26;
         const std::uint32_t rs = (instruction >> 21) & 31u;
         const std::uint32_t rt = (instruction >> 16) & 31u;
@@ -1954,15 +1955,13 @@ void MipsLinuxLowerer::lower(
         }
         if (branch || jump || jr || jalr) {
             const std::uint32_t delay_address = address + 4;
-            if (delay_address >= load_address && delay_address < load_address + file_size) {
-                const std::uint32_t delay_offset = delay_address - load_address;
-                if (delay_offset + 4 <= file_size) {
-                    if (emitted_addresses.insert(delay_address).second) {
-                        emit_normal(delay_address,
-                                    read_psx32(data, 2048 + delay_offset));
-                    }
-                    emitted_delay_slots.insert(delay_address);
+            std::uint32_t delay_instruction = 0u;
+            if (read_mips_planned_word(
+                    plan, data, delay_address, delay_instruction)) {
+                if (emitted_addresses.insert(delay_address).second) {
+                    emit_normal(delay_address, delay_instruction);
                 }
+                emitted_delay_slots.insert(delay_address);
             }
         }
         if (branch) {
@@ -2083,21 +2082,12 @@ void MipsLinuxLowerer::lower(
                 } else if (leaders.find(jump_target) != leaders.end()) {
                     source << "call p" << std::hex << jump_target << std::dec << "\n";
                 } else {
-                    const std::uint32_t target_offset =
-                        jump_target >= load_address &&
-                        jump_target < load_address + file_size &&
-                        (jump_target & 3u) == 0u
-                            ? jump_target - load_address
-                            : file_size;
-                    if (target_offset + 4u <= file_size) {
-                        const std::uint32_t target_instruction =
-                            read_psx32(data, PSX_HEADER_SIZE + target_offset);
-                        if (build_mips_instruction_ir(
-                                jump_target, target_instruction).supported) {
-                            source << "call p" << std::hex << jump_target << std::dec << "\n";
-                        } else {
-                            source << "jmp unsupported_jump_exit\n";
-                        }
+                    std::uint32_t target_instruction = 0u;
+                    if (read_mips_planned_word(
+                            plan, data, jump_target, target_instruction) &&
+                        build_mips_instruction_ir(
+                            jump_target, target_instruction).supported) {
+                        source << "call p" << std::hex << jump_target << std::dec << "\n";
                     } else {
                         source << "jmp unsupported_jump_exit\n";
                     }
@@ -2122,20 +2112,15 @@ void MipsLinuxLowerer::lower(
                 source << "movl %eax, trace_stack_depth(%rip)\n";
                 source << "movl " << rs * 4 << "(%r12), %eax\n";
                 source << "pushq %rax\n";
-                if (address + 4u >= load_address &&
-                    address + 4u < load_address + file_size) {
-                    const std::uint32_t delay_offset =
-                        address + 4u - load_address;
-                    if (delay_offset + 4u <= file_size) {
-                        const std::uint32_t delay_instruction =
-                            read_psx32(data, PSX_HEADER_SIZE + delay_offset);
-                        if (emitted_addresses.insert(address + 4u).second) {
-                            source << ".globl p" << std::hex << address + 4u
-                                   << std::dec << "\n";
-                            source << "p" << std::hex << address + 4u
-                                   << std::dec << ": \n";
-                            emit_normal(address + 4u, delay_instruction);
-                        }
+                std::uint32_t delay_instruction = 0u;
+                if (read_mips_planned_word(
+                        plan, data, address + 4u, delay_instruction)) {
+                    if (emitted_addresses.insert(address + 4u).second) {
+                        source << ".globl p" << std::hex << address + 4u
+                               << std::dec << "\n";
+                        source << "p" << std::hex << address + 4u
+                               << std::dec << ": \n";
+                        emit_normal(address + 4u, delay_instruction);
                     }
                 }
                 source << "popq %rax\n";
@@ -2335,20 +2320,15 @@ void MipsLinuxLowerer::lower(
             const std::string dispatch_label = "jalr_dispatch" + suffix.str();
             source << "movl " << rs * 4 << "(%r12), %eax\n";
             source << "pushq %rax\n";
-            if (address + 4u >= load_address &&
-                address + 4u < load_address + file_size) {
-                const std::uint32_t delay_offset =
-                    address + 4u - load_address;
-                if (delay_offset + 4u <= file_size) {
-                    const std::uint32_t delay_instruction =
-                        read_psx32(data, PSX_HEADER_SIZE + delay_offset);
-                    if (emitted_addresses.insert(address + 4u).second) {
-                        source << ".globl p" << std::hex << address + 4u
-                               << std::dec << "\n";
-                        source << "p" << std::hex << address + 4u
-                               << std::dec << ": \n";
-                        emit_normal(address + 4u, delay_instruction);
-                    }
+            std::uint32_t delay_instruction = 0u;
+            if (read_mips_planned_word(
+                    plan, data, address + 4u, delay_instruction)) {
+                if (emitted_addresses.insert(address + 4u).second) {
+                    source << ".globl p" << std::hex << address + 4u
+                           << std::dec << "\n";
+                    source << "p" << std::hex << address + 4u
+                           << std::dec << ": \n";
+                    emit_normal(address + 4u, delay_instruction);
                 }
             }
             source << "popq %rax\n";
