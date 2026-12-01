@@ -6,11 +6,9 @@
   Spyro, Castlevania, FFVII, and MGS. GP0/VRAM lowering and SDL presentation
   bridge, DMA delivery, and BIOS fixture paths now pass. FFVII currently
   advances beyond the startup RAM clear, `SYS(1/2)` critical-section calls, and
-  SPU initialization. It reaches live GPU DMA2 CHCR writes but still produces
-  no VRAM write or changed frame. The current generic control-flow blocker is a
-  JALR at `0x8003D138` whose target is loaded as zero from guest pointer slot
-  `0x80051518`; identify the missing pointer/callback initialization or state
-  transition instead of bypassing the null target.
+  SPU initialization, A0 GPU/flush/cache calls, and stopped DMA1 setup. The
+  current extracted-files-only blocker is the first CD read, so continue with a
+  real track before claiming graphics progress.
   Real-disc XA/CD-DA inventory is reproducible across repeated runs, with
   deterministic sector, peak, FNV-1a, and SHA-256 evidence. Relinked
   cross-game SDL audio output remains open until real gameplay smoke is verified.
@@ -21,11 +19,11 @@
   Trace the loaded `$ra`/JR target provenance and heap/pointer initialization
   generically until execution leaves the payload-range gap.
 - [ ] Restore Tekken startup past the live loop and dynamic JALR target zero;
-  the remaining first instruction gap is COP0 `0x42081FBA` at
-  `0x800B999C`, and 20-second smokes remain at `0x80086280`,
-  `0x8008E574`, `0x8007AAF8`, zero DMA source, and zero GPU/VRAM output.
-  Keep `0x42081FBA` unsupported until its exact COP0 semantics are
-  implemented and covered by a synthetic fixture.
+  `0x42081FBA` at `0x800B999C` is table data surrounded by non-code words,
+  not a reachable COP0 instruction. Current 20-second smokes progress through
+  IRQ delivery and repeatedly execute the startup poll path with zero GPU/VRAM
+  output; continue tracing the missing CD/pointer state rather than adding a
+  reserved COP0 lowering.
 - [ ] Restore Castlevania startup past live PC `0x80015BF4` and B0 vector
   `0x15`; the game emitted frame/DMA counters but no GPU counter.
   The 20-second smoke now advances to a JALR from `0x80011110` with target zero;
@@ -38,7 +36,11 @@
   VRAM writes and changed frames before the missing-track diagnostic.
   The real-style GPU block CHCR `0x01000001` guard passes host/PE fixtures;
   live FFVII repeats CHCR `0x401`, while MADR/BCR remain zero and VRAM stays
-  unchanged.
+  unchanged. The checked-in CD-sector PE fixture now observes INT1, completes
+  DMA3, writes VRAM, and presents a changed frame. Real disc sectors remain
+  required for first-frame gameplay verification. FFVII now accepts repeated
+  `Setmode` after INT3 acknowledgement and reaches the first sector read at
+  LBA 16.
 - [ ] Resolve the startup overlay on an original-layout disc. A rebuilt
   data-track smoke on Windows read the volume descriptor, directories, and
   consecutive LBAs `0x1efa9` through `0x1efc7`, then reached an undispatched
@@ -49,19 +51,10 @@
   bounds and host Setloc/ReadN state now pass synthetic coverage, but live
   original-layout startup and Discs 2–3 remain unverified.
 - [ ] Verify Tomorrow Never Dies first-frame startup. The PAL Europe disc
-  image boots `SLES_013.24` on Windows and advances through 249 host frames
-  with real CD/SPU/DMA state. DMA source `0x1e010`, CHCR
-  `0x01000401`, DMA count, and IRQ/BIOS delivery progress, but GPU and VRAM
-  counters remain zero, the VRAM checksum is unchanged, and no frame changes.
-  Stack-frame SW/LW at `0x801FFFFC`/`0x801FFFxx` now passes generic memory
-  boundary fixtures on Windows and Linux, so the live stop is not known to be
-  a stack setup defect. The live smoke remains unchanged after that check:
-  frame 249 still ends at PC/RA `0x07000000`.
-  The earlier unresolved PC/RA `0x07000000` stop was followed by a
-  later-address trace. At guest PC `0x80019b9c` (`SH`) the effective address
-  was `0x1f0039a2`; preceding `ADDU` operands were `0x1f801da2` and
-  `0x1f801c00`. Preserve this as a native arithmetic/control-flow and
-  host-state gap, not a title-specific bypass or fabricated frame.
+  image boots `SLES_013.24` on Windows with CD/SPU/DMA and IRQ/BIOS progress.
+  Native A0 `memcpy` and `strcpy` semantics now pass both Linux and Windows
+  fixtures; the live path reaches DMA2 progress and the first CD read at LBA
+  16. GPU/VRAM remain zero until a matching real track is supplied.
 
 ## Real gameplay output
 
@@ -72,16 +65,19 @@
   `ANYPS1_DISC_IMAGE`, `ANYPS1_CD_RAW_TRACK`, or a neighboring `disc.bin`;
   verify real raw/user-data tracks and resulting DMA3/GPU progress.
 - [x] Implement generic COP0 `LWC0` lowering. A synthetic fixture now
-  verifies Linux ELF and Windows PE lowering; exact Tekken reserved encodings
-  remain open.
-- [ ] Implement Tekken reserved COP0 encoding `0x42081FBA` with exact semantics
-  and a synthetic fixture; do not classify it as a generic NOP.
+  verifies Linux ELF and Windows PE lowering.
 
 - [x] Automate DMA0/DMA1/DMA2/DMA3 and linked-list audits across Linux and
   Windows. Host state counters exist, but channel completion, blocking
   transfers, SPU DMA, MDEC chains, and VRAM-to-RAM limits need fixture parity.
   Verify channel completion/IRQ state and reject truncated or unbounded
   DMA chains explicitly.
+  Started DMA3 CD-to-RAM transfers now execute on both host targets and
+  complete CHCR/completion/IRQ state; odd CD interrupt-index aliases are
+  covered by host fixtures. Raw-track/full-sector reads are auto-detected
+  independently of working directory, and PE relinking pairs each SDL import
+  library with the matching runtime DLL. The response-ready state no longer
+  blocks a subsequent command after CD interrupt acknowledgement.
 - [x] Harden ELF and PE release validation: verify clean-machine runtime
   dependencies, entry points, section/layout invariants, and structured
   unsupported-state exits across both targets.

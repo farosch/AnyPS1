@@ -80,13 +80,15 @@
   ],
   "dma": ["0", "1", "2", "3"],
   "bios": {
-    "a0": ["00", "01", "02", "03", "04", "13", "32", "33", "34", "35", "36", "39", "3f", "44", "49", "72", "9f"],
+    "a0": ["00", "01", "02", "03", "04", "13", "19", "2a", "32", "33", "34", "35", "36", "39", "3f", "44", "49", "72", "9f"],
     "b0": ["00", "01", "02", "07", "08", "09", "0a", "0b", "0c", "0d", "12", "13", "14", "15", "16", "17", "18", "19", "32", "33", "34", "35", "36", "37", "40", "41", "42", "43", "45", "50", "51", "53", "54", "55", "56", "57", "70", "72", "3f"],
     "c0": ["00", "01", "02", "03", "08", "09", "0a", "0b", "10", "13", "39"]
   },
   "bios_semantics": {
     "implemented": [
       {"vector": "a0", "function": "13", "semantics": "save-register-context"},
+      {"vector": "a0", "function": "2a", "semantics": "copy-guest-memory"},
+      {"vector": "a0", "function": "19", "semantics": "copy-guest-string"},
       {"vector": "a0", "function": "9f", "semantics": "heap-state"},
       {"vector": "b0", "function": "17", "semantics": "interrupt-context-state"},
       {"vector": "b0", "function": "18", "semantics": "interrupt-context-state"},

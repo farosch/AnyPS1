@@ -246,11 +246,19 @@ void MipsWindowsLowerer::lower(
                 write_windows_trace("cd_track_size_failed_lba=",lba);return false;
             }
             if(raw_track)sector_stride=2352u;
-            else if(low%2352u==0u)sector_stride=2352u;
-            else if(low%2048u==0u)sector_stride=2048u;
             else{
-                CloseHandle(image);image=0;
-                write_windows_trace("cd_track_sector_size_invalid_lba=",lba);return false;
+                uint8_t sync[12]{};uint32_t sync_size=0;
+                bool read_sync=ReadFile(image,sync,sizeof(sync),&sync_size,0)&&sync_size==sizeof(sync);
+                bool raw_sync=read_sync&&sync[0]==0u&&sync[11]==0u;
+                for(uint32_t i=1u;raw_sync&&i<11u;++i)raw_sync=sync[i]==0xffu;
+                SetFilePointer(image,0,0,0);
+                if(raw_sync)sector_stride=2352u;
+                else if(low%2048u==0u)sector_stride=2048u;
+                else if(low%2352u==0u)sector_stride=2352u;
+                else{
+                    CloseHandle(image);image=0;
+                    write_windows_trace("cd_track_sector_size_invalid_lba=",lba);return false;
+                }
             }
         }
         unsigned data_offset=sector_stride==2352u?(size==2340u?12u:24u):0u;
@@ -348,10 +356,16 @@ void MipsWindowsLowerer::lower(
 )";
     source << R"(if(address>=0x1F801800u&&address<=0x1F801803u){
         ++cd_counter_native;
+        uint32_t previous_cd_command=cd_port.last_command;
         int status=cd_port.write(address&3u,value,mmio_state[0x70u>>2]);
         if(status){
             write_windows_trace("unsupported_cd_register=",address);
             write_windows_trace("unsupported_cd_value=",value);
+            write_windows_trace("unsupported_cd_previous_command=",previous_cd_command);
+            write_windows_trace("unsupported_cd_index=",cd_port.index);
+            write_windows_trace("unsupported_cd_parameters=",cd_port.parameters);
+            write_windows_trace("unsupported_cd_flags=",cd_port.flags);
+            write_windows_trace("unsupported_cd_response_pending=",cd_port.response_pending);
             if(address==0x1F801801u && cd_port.index==0 && value==6u)
                 write_windows_trace("cd_read_location_frames=",cd_port.location_frames);
         }
@@ -376,6 +390,14 @@ void MipsWindowsLowerer::lower(
                 target=(target+4u)&0xffffffu;
             }
             mmio_state[offset>>2]&=~0x11000000u;
+            dma_channel_source_native[3]=mmio_state[0xb0u>>2]&0x00ffffffu;
+            dma_channel_bcr_native[3]=mmio_state[0xb4u>>2];
+            dma_channel_chcr_native[3]=mmio_state[offset>>2];
+            dma_channel_completed_native[3]=1u;
+            dma_interrupt_control_native|=1u<<27u;
+            if((dma_interrupt_control_native&(1u<<31u))&&
+               (dma_interrupt_control_native&(1u<<19u)))mmio_state[0x70u>>2]|=8u;
+            return 0;
         }
         if(address==0x1F801080u)mdec.dma_address=value&0xfffffcu;
         if(address==0x1F801084u)mdec.dma_blocks=value;
@@ -474,10 +496,40 @@ static void dispatch_pending_irq(){
     regs[2]=1;pc=regs[31];next_pc=pc+4;cop0[12]&=~1u;
     irq_active=1;++irq_count;
 }
+static bool copy_guest_memory(uint32_t destination,uint32_t source,uint32_t size){
+    destination&=0x1fffffffu;source&=0x1fffffffu;
+    if(destination>=sizeof(ram)||source>=sizeof(ram)||size>sizeof(ram)||
+       destination>sizeof(ram)-size||source>sizeof(ram)-size)return false;
+    uint8_t* out=(uint8_t*)ram+destination;
+    const uint8_t* in=(const uint8_t*)ram+source;
+    if(out>in&&out<in+size){
+        while(size){--size;out[size]=in[size];}
+    }else{
+        for(uint32_t index=0;index<size;++index)out[index]=in[index];
+    }
+    return true;
+}
+static bool copy_guest_string(uint32_t destination,uint32_t source,uint32_t& result){
+    source&=0x1fffffffu;destination&=0x1fffffffu;
+    if(source>=sizeof(ram)||destination>=sizeof(ram))return false;
+    const uint8_t* bytes=(const uint8_t*)ram;
+    uint32_t size=0;
+    while(source+size<sizeof(ram)&&bytes[source+size]!=0)++size;
+    if(source+size>=sizeof(ram)||!copy_guest_memory(destination,source,size+1u))return false;
+    result=regs[4];return true;
+}
 static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     if(!host_bios_supported(vector,function)){
         write_windows_trace("unsupported_bios_vector=",vector);
-        write_windows_trace("unsupported_bios_function=",function);ExitProcess(17u);
+        write_windows_trace("unsupported_bios_function=",function);
+        write_windows_trace("unsupported_bios_pc=",pc);
+        write_windows_trace("unsupported_bios_a0=",regs[4]);
+        write_windows_trace("unsupported_bios_a1=",regs[5]);
+        write_windows_trace("unsupported_bios_a2=",regs[6]);
+        write_windows_trace("unsupported_bios_a3=",regs[7]);
+        if((regs[5]&0x1fffffffu)<sizeof(ram))
+            write_windows_trace("unsupported_bios_a1_word=",ram[(regs[5]&0x1fffffffu)>>2]);
+        ExitProcess(17u);
     }
     if(vector==0xa0u&&function==0x13u){
         uint32_t* context=jump_buffer(regs[4]);
@@ -487,6 +539,20 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }else if(vector==0xa0u&&function==0x49u){
         regs[2]=(uint32_t)host_mmio_write(0x1F801810u,regs[4]);
         next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x19u){
+        if(!copy_guest_string(regs[4],regs[5],regs[2])){
+            write_windows_trace("invalid_bios_string_copy_destination=",regs[4]);
+            write_windows_trace("invalid_bios_string_copy_source=",regs[5]);
+            ExitProcess(17u);
+        }
+    }else if(vector==0xa0u&&function==0x2au){
+        if(!copy_guest_memory(regs[4],regs[5],regs[6])){
+            write_windows_trace("invalid_bios_memory_copy_destination=",regs[4]);
+            write_windows_trace("invalid_bios_memory_copy_source=",regs[5]);
+            write_windows_trace("invalid_bios_memory_copy_size=",regs[6]);
+            ExitProcess(17u);
+        }
+        regs[2]=regs[4];
     }else if(vector==0xb0u&&function==0x19u){
         jump_buffer(regs[4]);irq_buffer=regs[4];
     }else if(vector==0xb0u&&function==0x18u){

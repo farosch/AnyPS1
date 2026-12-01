@@ -105,6 +105,7 @@ void write_pe_ir(
     const RelinkOptions& options,
     const NativeLoweringIr& ir)
 {
+    std::filesystem::path selected_sdl_directory;
     if (ir.target != TargetPlatform::Windows) {
         throw std::runtime_error(
             "cannot emit a Windows PE image from a non-Windows lowering IR");
@@ -205,24 +206,33 @@ void write_pe_ir(
     };
     link_arguments.push_back(combined_object.wstring());
     link_arguments.push_back(L"kernel32.lib");
-    std::vector<std::filesystem::path> sdl3_lib_candidates;
+    std::vector<std::filesystem::path> search_roots;
     std::filesystem::path search = std::filesystem::current_path();
     while (!search.empty()) {
-        sdl3_lib_candidates.push_back(
-            search / "build-windows-current" / "3rdparty" / "SDL" / "SDL3.lib");
-        sdl3_lib_candidates.push_back(
-            search / "build" / "3rdparty" / "SDL" / "SDL3.lib");
-        sdl3_lib_candidates.push_back(
-            search / "3rdparty" / "SDL" / "SDL3.lib");
+        search_roots.push_back(search);
         const std::filesystem::path parent = search.parent_path();
         if (parent == search) break;
         search = parent;
+    }
+    std::vector<std::filesystem::path> sdl3_lib_candidates;
+    for (const std::filesystem::path& root : search_roots) {
+        sdl3_lib_candidates.push_back(
+            root / "build-windows-current" / "3rdparty" / "SDL" / "SDL3.lib");
+    }
+    for (const std::filesystem::path& root : search_roots) {
+        sdl3_lib_candidates.push_back(
+            root / "build" / "3rdparty" / "SDL" / "SDL3.lib");
+    }
+    for (const std::filesystem::path& root : search_roots) {
+        sdl3_lib_candidates.push_back(
+            root / "3rdparty" / "SDL" / "SDL3.lib");
     }
     bool sdl3_linked = false;
     for (const std::filesystem::path& candidate : sdl3_lib_candidates) {
         if (std::filesystem::is_regular_file(candidate)) {
             link_arguments.push_back(candidate.wstring());
             sdl3_linked = true;
+            selected_sdl_directory = candidate.parent_path();
             break;
         }
     }
@@ -361,17 +371,23 @@ void write_pe_ir(
 #endif
 
     std::vector<std::filesystem::path> sdl_dll_candidates;
-    std::filesystem::path dll_search = std::filesystem::current_path();
-    while (!dll_search.empty()) {
+    if (!selected_sdl_directory.empty()) {
         sdl_dll_candidates.push_back(
-            dll_search / "build-windows-current" / "3rdparty" / "SDL" / "SDL3.dll");
-        sdl_dll_candidates.push_back(
-            dll_search / "build" / "3rdparty" / "SDL" / "SDL3.dll");
-        sdl_dll_candidates.push_back(
-            dll_search / "3rdparty" / "SDL" / "SDL3.dll");
-        const std::filesystem::path parent = dll_search.parent_path();
-        if (parent == dll_search) break;
-        dll_search = parent;
+            selected_sdl_directory / "SDL3.dll");
+    }
+    if (selected_sdl_directory.empty()) {
+        std::filesystem::path dll_search = std::filesystem::current_path();
+        while (!dll_search.empty()) {
+            sdl_dll_candidates.push_back(
+                dll_search / "build-windows-current" / "3rdparty" / "SDL" / "SDL3.dll");
+            sdl_dll_candidates.push_back(
+                dll_search / "build" / "3rdparty" / "SDL" / "SDL3.dll");
+            sdl_dll_candidates.push_back(
+                dll_search / "3rdparty" / "SDL" / "SDL3.dll");
+            const std::filesystem::path parent = dll_search.parent_path();
+            if (parent == dll_search) break;
+            dll_search = parent;
+        }
     }
     for (const std::filesystem::path& candidate : sdl_dll_candidates) {
         if (!std::filesystem::is_regular_file(candidate)) continue;

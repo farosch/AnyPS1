@@ -70,6 +70,8 @@ enum class Ps1BiosCallKind {
     A0CdRemove,
     A0Printf,
     A0GpuCw,
+    A0Strcpy,
+    A0Memcpy,
     A0FlushCache,
     A0Unknown3F,
     A0Unknown,
@@ -170,6 +172,8 @@ enum class Ps1BiosEffect {
     InitializeTimer,
     EnableTimer,
     DisableTimer,
+    CopyString,
+    CopyMemory,
     FlushCache,
     RemoveCd,
     WriteGpu

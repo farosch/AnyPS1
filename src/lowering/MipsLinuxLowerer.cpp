@@ -710,6 +710,78 @@ void MipsLinuxLowerer::lower(
     source << "movl %eax, irq_buffer(%rip)\n";
     source << "movl $0, 8(%r12)\n";
     source << "ret\n";
+    source << "bios_copy_memory:\n";
+    source << "movl 16(%r12), %eax\n";
+    source << "movl %eax, 8(%r12)\n";
+    source << "andl $0x1FFFFFFF, %eax\n";
+    source << "movl 20(%r12), %edx\n";
+    source << "andl $0x1FFFFFFF, %edx\n";
+    source << "movl 24(%r12), %ecx\n";
+    source << "cmpl $0x200000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "cmpl $0x200000, %edx\n";
+    source << "jae memory_fault_exit\n";
+    source << "cmpl $0x200000, %ecx\n";
+    source << "ja memory_fault_exit\n";
+    source << "movl $0x200000, %r8d\n";
+    source << "subl %ecx, %r8d\n";
+    source << "cmpl %r8d, %eax\n";
+    source << "ja memory_fault_exit\n";
+    source << "cmpl %r8d, %edx\n";
+    source << "ja memory_fault_exit\n";
+    source << "testl %ecx, %ecx\n";
+    source << "jz bios_copy_memory_done\n";
+    source << "leaq ram(%rip), %r8\n";
+    source << "addq %rax, %r8\n";
+    source << "leaq ram(%rip), %r9\n";
+    source << "addq %rdx, %r9\n";
+    source << "cmpl %edx, %eax\n";
+    source << "jbe bios_copy_memory_forward\n";
+    source << "movl %edx, %r10d\n";
+    source << "addl %ecx, %r10d\n";
+    source << "cmpl %r10d, %eax\n";
+    source << "jae bios_copy_memory_forward\n";
+    source << "decl %ecx\n";
+    source << "bios_copy_memory_backward:\n";
+    source << "movb (%r9,%rcx), %dl\n";
+    source << "movb %dl, (%r8,%rcx)\n";
+    source << "decl %ecx\n";
+    source << "jns bios_copy_memory_backward\n";
+    source << "jmp bios_copy_memory_done\n";
+    source << "bios_copy_memory_forward:\n";
+    source << "xorl %r10d, %r10d\n";
+    source << "bios_copy_memory_forward_loop:\n";
+    source << "movb (%r9,%r10), %dl\n";
+    source << "movb %dl, (%r8,%r10)\n";
+    source << "incl %r10d\n";
+    source << "cmpl %ecx, %r10d\n";
+    source << "jb bios_copy_memory_forward_loop\n";
+    source << "bios_copy_memory_done:\n";
+    source << "ret\n";
+    source << "bios_copy_string:\n";
+    source << "movl 20(%r12), %edx\n";
+    source << "andl $0x1FFFFFFF, %edx\n";
+    source << "cmpl $0x200000, %edx\n";
+    source << "jae memory_fault_exit\n";
+    source << "leaq ram(%rip), %r9\n";
+    source << "addq %rdx, %r9\n";
+    source << "movl $0, %r10d\n";
+    source << "bios_copy_string_scan:\n";
+    source << "movb (%r9,%r10), %al\n";
+    source << "incl %r10d\n";
+    source << "testb %al, %al\n";
+    source << "jz bios_copy_string_found\n";
+    source << "movl %edx, %eax\n";
+    source << "addl %r10d, %eax\n";
+    source << "cmpl $0x200000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "jmp bios_copy_string_scan\n";
+    source << "bios_copy_string_found:\n";
+    source << "movl 24(%r12), %r11d\n";
+    source << "movl %r10d, 24(%r12)\n";
+    source << "call bios_copy_memory\n";
+    source << "movl %r11d, 24(%r12)\n";
+    source << "ret\n";
     source << "bios_save_regs:\n";
     source << "movl 16(%r12), %eax\n";
     source << "movl %eax, %ebx\n";
@@ -2090,6 +2162,10 @@ void MipsLinuxLowerer::lower(
                                        ? "jne 1f\n"
                                        : function == 0x49u
                                        ? "jne 2f\n"
+                                       : function == 0x2Au
+                                       ? "jne 3f\n"
+                                       : function == 0x19u
+                                       ? "jne 4f\n"
                                        : "je bios_dynamic_return\n");
                         if (function == 0x72u) {
                             output << "call anyps1_host_loop_remove_cd\n";
@@ -2101,6 +2177,14 @@ void MipsLinuxLowerer::lower(
                             output << "call anyps1_host_loop_gpu_write\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_return\n2:\n";
+                        } else if (function == 0x2Au) {
+                            output << "jne 3f\n";
+                            output << "call bios_copy_memory\n";
+                            output << "jmp bios_dynamic_return\n3:\n";
+                        } else if (function == 0x19u) {
+                            output << "jne 4f\n";
+                            output << "call bios_copy_string\n";
+                            output << "jmp bios_dynamic_return\n4:\n";
                         }
                     },
                     [](std::ofstream& output, std::uint32_t) {
@@ -2225,6 +2309,14 @@ void MipsLinuxLowerer::lower(
                         output << "call anyps1_host_loop_gpu_write\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << return_label << "\n2:\n";
+                    } else if (function == 0x2Au) {
+                        output << "jne 3f\n";
+                        output << "call bios_copy_memory\n";
+                        output << "jmp " << return_label << "\n3:\n";
+                    } else if (function == 0x19u) {
+                        output << "jne 4f\n";
+                        output << "call bios_copy_string\n";
+                        output << "jmp " << return_label << "\n4:\n";
                     } else {
                         output << "je " << return_label << "\n";
                     }

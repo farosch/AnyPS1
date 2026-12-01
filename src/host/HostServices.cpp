@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <limits>
@@ -89,6 +90,10 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::SetV0, 0u};
     case Ps1BiosCallKind::A0GpuCw:
         return {plan.kind, Ps1BiosEffect::WriteGpu, 0u};
+    case Ps1BiosCallKind::A0Strcpy:
+        return {plan.kind, Ps1BiosEffect::CopyString, 0u};
+    case Ps1BiosCallKind::A0Memcpy:
+        return {plan.kind, Ps1BiosEffect::CopyMemory, 0u};
     case Ps1BiosCallKind::A0FlushCache:
         return {plan.kind, Ps1BiosEffect::FlushCache, 0u};
     case Ps1BiosCallKind::A0SetMemSize:
@@ -178,6 +183,12 @@ Ps1BiosCallPlan map_ps1_bios_call(
     }
     if (vector_id == 0xA0u && function == 0x49u) {
         return {Ps1BiosCallKind::A0GpuCw, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x2Au) {
+        return {Ps1BiosCallKind::A0Memcpy, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x19u) {
+        return {Ps1BiosCallKind::A0Strcpy, vector, function};
     }
     if (vector_id == 0xA0u) {
         return {Ps1BiosCallKind::A0Unknown, vector, function};
@@ -270,7 +281,8 @@ bool is_supported_ps1_bios_call(
             (function >= 0x32u && function <= 0x36u)) {
             return true;
         }
-        if (function <= 0x04u || function == 0x3Fu ||
+        if (function <= 0x04u || function == 0x19u ||
+            function == 0x2Au || function == 0x3Fu ||
             function == 0x44u ||
             function == 0x49u) {
             return true;
@@ -360,6 +372,12 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::A0GpuCw:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "gpu-command-write"};
+    case Ps1BiosCallKind::A0Strcpy:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "copy-guest-string"};
+    case Ps1BiosCallKind::A0Memcpy:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "copy-guest-memory"};
     case Ps1BiosCallKind::A0FlushCache:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "native-code-cache-noop"};
@@ -1605,6 +1623,26 @@ bool DiscImageRuntime::open_disc(
         error = "cannot open disc image";
         return false;
     }
+    if (!mode2) {
+        std::array<std::uint8_t, 12u> sync{};
+        disc.read(reinterpret_cast<char*>(sync.data()),
+                  static_cast<std::streamsize>(sync.size()));
+        if (disc.gcount() == static_cast<std::streamsize>(sync.size()) &&
+            sync[0] == 0u &&
+            std::all_of(
+                sync.begin() + 1,
+                sync.end() - 1,
+                [](std::uint8_t byte) { return byte == 0xffu; }) &&
+            sync.back() == 0u) {
+            mode2 = true;
+        } else {
+            disc.seekg(0, std::ios::end);
+            const std::streamoff size = disc.tellg();
+            mode2 = size > 0 &&
+                size % 2352u == 0u &&
+                size % 2048u != 0u;
+        }
+    }
     bin_path_ = bin_path;
     mode2_ = mode2;
     error.clear();
@@ -1624,7 +1662,7 @@ bool DiscImageRuntime::read_sector(
     const std::size_t sector_size =
         mode2_ ? 2352u : 2048u;
     const std::streamoff payload_offset =
-        mode2_ ? 24u : 0u;
+        mode2_ && size != sector_size ? 24u : 0u;
     if (payload_offset + size > sector_size) {
         error = "disc sector buffer exceeds MODE2 payload";
         return false;

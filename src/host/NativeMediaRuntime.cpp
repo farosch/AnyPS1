@@ -164,6 +164,9 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
                     dma_bcr = dma_channel_bcr[channel];
                     dma_chcr = dma_channel_chcr[channel];
                 }
+                if (ram != nullptr && (value & (1u << 24u))) {
+                    return execute_dma_channel(channel, ram);
+                }
             }
             return 0;
         }
@@ -318,7 +321,8 @@ int NativeMediaRuntime::execute_dma_channel(
         const std::uint32_t mode = (chcr >> 9u) & 3u;
         const std::uint32_t words =
             (bcr & 0xffffu) == 0u ? 65536u : (bcr & 0xffffu);
-        if (!ram || mode != 1u || words > cd_port.sector_size / 4u ||
+        if (!ram || (mode != 0u && mode != 1u) ||
+            words > cd_port.sector_size / 4u ||
             !cd_port.data_requested) {
             status = 17;
         } else {

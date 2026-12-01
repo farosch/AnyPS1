@@ -167,6 +167,26 @@ int main()
                 anyps1::Ps1BiosEffect::WriteGpu) {
             throw std::runtime_error("A0 GPU_cw BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan a0_memcpy =
+            anyps1::map_ps1_bios_call(0xA0u, 0x2Au);
+        if (a0_memcpy.kind != anyps1::Ps1BiosCallKind::A0Memcpy ||
+            anyps1::build_ps1_bios_execution_plan(0xA0u, 0x2Au).effect !=
+                anyps1::Ps1BiosEffect::CopyMemory ||
+            std::string(anyps1::describe_ps1_bios_call(
+                            0xA0u, 0x2Au).semantics) !=
+                "copy-guest-memory") {
+            throw std::runtime_error("A0 memcpy BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan a0_strcpy =
+            anyps1::map_ps1_bios_call(0xA0u, 0x19u);
+        if (a0_strcpy.kind != anyps1::Ps1BiosCallKind::A0Strcpy ||
+            anyps1::build_ps1_bios_execution_plan(0xA0u, 0x19u).effect !=
+                anyps1::Ps1BiosEffect::CopyString ||
+            std::string(anyps1::describe_ps1_bios_call(
+                            0xA0u, 0x19u).semantics) !=
+                "copy-guest-string") {
+            throw std::runtime_error("A0 strcpy BIOS call mapping failed");
+        }
         const anyps1::Ps1BiosCallPlan a0_unknown_3f =
             anyps1::map_ps1_bios_call(0xA0u, 0x3Fu);
         if (a0_unknown_3f.kind !=
@@ -704,6 +724,28 @@ int main()
                     ", xa_frames=" +
                     std::to_string(devices.xa_sample_frame_count_value()));
             }
+            std::vector<std::uint32_t> cd_dma_ram(524288u, 0u);
+            devices.cd_port.data_requested = true;
+            devices.cd_port.sector_size = 4u;
+            devices.cd_port.cursor = 0u;
+            devices.cd_port.fifo[0] = 0x78u;
+            devices.cd_port.fifo[1] = 0x56u;
+            devices.cd_port.fifo[2] = 0x34u;
+            devices.cd_port.fifo[3] = 0x12u;
+            devices.write(0x1F8010B0u, 0x00000400u);
+            devices.write(0x1F8010B4u, 0x00000001u);
+            if (devices.write(
+                    0x1F8010B8u,
+                    0x11000000u,
+                    cd_dma_ram.data()) != 0 ||
+                !devices.dma_channel_completed_value(3u) ||
+                cd_dma_ram[0x400u >> 2u] != 0x12345678u ||
+                devices.cd_port.data_requested ||
+                (devices.dma_channel_control_value(3u) &
+                    0x11000000u) != 0u) {
+                throw std::runtime_error(
+                    "started DMA3 did not complete CD-to-RAM delivery");
+            }
             {
                 std::vector<std::uint32_t> cycle_ram(524288u, 0u);
                 cycle_ram[0x100u >> 2u] = 0x01000000u | 0x100u;
@@ -932,7 +974,50 @@ int main()
             throw std::runtime_error(
                 "raw disc mode did not reject a mismatched 2048 fixture");
         }
+        const std::filesystem::path raw_track =
+            std::filesystem::path(__FILE__).parent_path() /
+            "fixtures" / "cue" / "discs" / "Disc1.bin";
+        anyps1::DiscImageRuntime auto_raw_disc_runtime;
+        if (!auto_raw_disc_runtime.open_disc(
+                raw_track.string(), false, host_error)) {
+            throw std::runtime_error(
+                host_error.empty()
+                    ? "raw disc auto-detection open failed"
+                    : host_error);
+        }
+        std::array<std::uint8_t, 2352u> complete_raw_sector{};
+        if (!auto_raw_disc_runtime.read_sector(
+                0,
+                complete_raw_sector.data(),
+                complete_raw_sector.size(),
+                host_error)) {
+            throw std::runtime_error(
+                "raw disc auto-detection did not allow a full sector: " +
+                host_error);
+        }
+        const std::filesystem::path user_track =
+            std::filesystem::current_path() /
+            "fixtures" / "disc" / "user-data-sector.bin";
+        anyps1::DiscImageRuntime user_data_disc_runtime;
+        if (!user_data_disc_runtime.open_disc(
+                user_track.string(), false, host_error)) {
+            throw std::runtime_error(
+                host_error.empty()
+                    ? "user-data disc open failed"
+                    : host_error);
+        }
+        std::array<std::uint8_t, 2048u> complete_user_sector{};
+        if (!user_data_disc_runtime.read_sector(
+                0,
+                complete_user_sector.data(),
+                complete_user_sector.size(),
+                host_error)) {
+            throw std::runtime_error(
+                "2048-byte user-data sector read failed: " + host_error);
+        }
         disc_runtime.close_disc();
+        auto_raw_disc_runtime.close_disc();
+        user_data_disc_runtime.close_disc();
         {
             anyps1::CdStatusPort port;
             unsigned irq = 0;
@@ -945,6 +1030,27 @@ int main()
                 port.last_command != 0x13u) {
                 throw std::runtime_error(
                     "CD 0x13 acknowledged command failed");
+            }
+            (void)port.read(1);
+            port.write(0, 3, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            port.write(2, 0x20u, irq);
+            if (port.write(1, 0x0eu, irq) ||
+                port.flags != 3u ||
+                !port.response_pending) {
+                throw std::runtime_error(
+                    "first CD Setmode did not complete with response data");
+            }
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            port.write(2, 0x20u, irq);
+            if (port.write(1, 0x0eu, irq) ||
+                port.mode != 0x20u ||
+                !port.response_pending) {
+                throw std::runtime_error(
+                    "CD command retry while response FIFO was occupied failed");
             }
             (void)port.read(1);
             port.write(0, 1, irq);

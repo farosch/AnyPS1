@@ -63,7 +63,15 @@ def materialize(source: Path, output: Path) -> None:
         elif kind == "disc":
             target = target.with_suffix(".bin")
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(base64.b64decode(description["base64"]))
+            if "base64" in description:
+                data = base64.b64decode(description["base64"])
+            else:
+                length = int(description["length"])
+                fill = int(description.get("fill", 0))
+                if length < 0 or not 0 <= fill <= 255:
+                    raise ValueError(f"invalid disc fixture dimensions: {description_path}")
+                data = bytes([fill]) * length
+            target.write_bytes(data)
         elif kind == "words":
             target = target.with_suffix(".bin")
             target.parent.mkdir(parents=True, exist_ok=True)
