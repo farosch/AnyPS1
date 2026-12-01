@@ -54,7 +54,7 @@ bool is_shared_runtime_symbol(const std::string& line)
         "trace_source_pc:", "trace_target_register:",
         "trace_target_value:", "trace_stack_depth:",
         "irq_buffer:", "irq_active:", "irq_count:",
-        "irq_saved_pc:", "irq_saved_regs:", "irq_saved_hi:",
+        "irq_saved_pc:", "irq_dispatch_pc:", "irq_saved_regs:", "irq_saved_hi:",
         "irq_saved_lo:", "irq_saved_status:",
         "overflow_exit:", "divide_zero_exit:", "memory_fault_exit:",
         "mmio_exit:", "unsupported_jump_exit:",
@@ -63,6 +63,7 @@ bool is_shared_runtime_symbol(const std::string& line)
         "indirect_jump:", "print_diag:",
         "dispatch_pending_irq:", "dispatch_pending_irq_done:",
         "bios_irq_return:", "bios_irq_reset:", "bios_irq_hook:",
+        "bios_save_regs:",
         "bios_b0_dynamic:", "bios_a0_dynamic:", "bios_c0_dynamic:",
         "bios_dynamic_return:",
         "native_completion_exit:"
@@ -445,6 +446,7 @@ void MipsLinuxLowerer::lower(
     source << "trace_stack_depth:\n.skip 4\n";
     source << "irq_buffer:\n.skip 4\nirq_active:\n.skip 4\nirq_count:\n.skip 4\n";
     source << "irq_saved_pc:\n.skip 4\n";
+    source << "irq_dispatch_pc:\n.skip 4\n";
     source << "irq_saved_regs:\n.skip 136\n";
     source << "irq_saved_hi:\n.skip 4\nirq_saved_lo:\n.skip 4\nirq_saved_status:\n.skip 4\n";
     source << ".section .rodata\n";
@@ -504,6 +506,7 @@ void MipsLinuxLowerer::lower(
     source << "movl $0, 0(%r12)\n";
     source << "movl $0x" << std::hex << initial_sp << std::dec << ", 116(%r12)\n";
     source << "movl $0x" << std::hex << initial_gp << std::dec << ", 112(%r12)\n";
+    source << "movl $0x401, cop0+48(%rip)\n";
     if (native_host_loop_required) {
         source << "leaq diag_host_title(%rip), %rdi\n";
         source << "call anyps1_host_loop_init\n";
@@ -556,10 +559,6 @@ void MipsLinuxLowerer::lower(
     }
     source << "jmp unsupported_jump_exit\n";
     source << "dispatch_pending_irq:\n";
-    source << "cmpl $0, irq_buffer(%rip)\n";
-    source << "je dispatch_pending_irq_done\n";
-    source << "cmpl $0, irq_active(%rip)\n";
-    source << "jne dispatch_pending_irq_done\n";
     source << "movl cop0+48(%rip), %eax\n";
     source << "andl $0x401, %eax\n";
     source << "cmpl $0x401, %eax\n";
@@ -571,6 +570,12 @@ void MipsLinuxLowerer::lower(
     source << "call anyps1_host_loop_mmio_read\n";
     source << "testl %ebx, %eax\n";
     source << "jz dispatch_pending_irq_done\n";
+    source << "movl irq_buffer(%rip), %eax\n";
+    source << "andl $0x1FFFFFFF, %eax\n";
+    source << "testl $3, %eax\n";
+    source << "jne unsupported_jump_exit\n";
+    source << "cmpl $2097104, %eax\n";
+    source << "ja unsupported_jump_exit\n";
     source << "leaq irq_saved_regs(%rip), %rdi\n";
     source << "leaq regs(%rip), %rsi\n";
     source << "mov $32, %ecx\n";
@@ -579,6 +584,8 @@ void MipsLinuxLowerer::lower(
     source << "movl %eax, irq_saved_hi(%rip)\n";
     source << "movl 132(%r12), %eax\n";
     source << "movl %eax, irq_saved_lo(%rip)\n";
+    source << "movl irq_dispatch_pc(%rip), %eax\n";
+    source << "movl %eax, irq_saved_pc(%rip)\n";
     source << "movl cop0+48(%rip), %eax\n";
     source << "movl %eax, irq_saved_status(%rip)\n";
     source << "movl irq_buffer(%rip), %eax\n";
@@ -610,7 +617,6 @@ void MipsLinuxLowerer::lower(
     source << "movl 44(%rbx,%rax,4), %ecx\n";
     source << "movl %ecx, 112(%r12)\n";
     source << "movl $1, 8(%r12)\n";
-    source << "movl $1, irq_active(%rip)\n";
     source << "incl irq_count(%rip)\n";
     source << "movl irq_count(%rip), %edi\n";
     source << "call anyps1_host_loop_trace_irq_entry\n";
@@ -620,21 +626,21 @@ void MipsLinuxLowerer::lower(
     source << "dispatch_pending_irq_done:\n";
     source << "ret\n";
     source << "bios_irq_return:\n";
-    source << "cmpl $0, irq_active(%rip)\n";
-    source << "je unsupported_bios_exit\n";
-    source << "leaq irq_saved_regs(%rip), %rsi\n";
-    source << "leaq regs(%rip), %rdi\n";
-    source << "mov $32, %ecx\n";
-    source << "rep movsl\n";
-    source << "movl irq_saved_hi(%rip), %eax\n";
-    source << "movl %eax, 128(%r12)\n";
-    source << "movl irq_saved_lo(%rip), %eax\n";
-    source << "movl %eax, 132(%r12)\n";
-    source << "movl irq_saved_status(%rip), %eax\n";
-    source << "movl %eax, cop0+48(%rip)\n";
+    static const std::uint32_t jump_registers[] =
+        {31u,29u,30u,16u,17u,18u,19u,20u,21u,22u,23u,28u};
+    for (std::size_t index = 0u; index < 12u; ++index) {
+        source << "movl irq_saved_regs+" << jump_registers[index] * 4u
+               << "(%rip), %eax\nmovl %eax, "
+               << jump_registers[index] * 4u << "(%r12)\n";
+    }
+    source << "movl irq_saved_hi(%rip), %eax\nmovl %eax, 128(%r12)\n";
+    source << "movl irq_saved_lo(%rip), %eax\nmovl %eax, 132(%r12)\n";
+    source << "movl irq_saved_status(%rip), %eax\nmovl %eax, cop0+48(%rip)\n";
     source << "movl $0, irq_active(%rip)\n";
+    source << "movl $0, 8(%r12)\n";
     source << "movl irq_saved_pc(%rip), %eax\n";
     source << "jmp indirect_jump\n";
+    source << "ret\n";
     source << "bios_irq_reset:\n";
     source << "movl $0, irq_buffer(%rip)\n";
     source << "movl $0, irq_active(%rip)\n";
@@ -645,6 +651,31 @@ void MipsLinuxLowerer::lower(
     source << "movl %eax, irq_buffer(%rip)\n";
     source << "movl $0, 8(%r12)\n";
     source << "ret\n";
+    source << "bios_save_regs:\n";
+    source << "movl 16(%r12), %eax\n";
+    source << "movl %eax, %ebx\n";
+    source << "andl $0x1FFFFFFF, %ebx\n";
+    source << "testl $3, %ebx\n";
+    source << "jne unsupported_jump_exit\n";
+    source << "cmpl $2097152-48, %ebx\n";
+    source << "ja unsupported_jump_exit\n";
+    source << "leaq ram(%rip), %rdi\n";
+    source << "addq %rbx, %rdi\n";
+    source << "movl 124(%r12), %eax\nmovl %eax, 0(%rdi)\n";
+    source << "movl 116(%r12), %eax\nmovl %eax, 4(%rdi)\n";
+    source << "movl 120(%r12), %eax\nmovl %eax, 8(%rdi)\n";
+    source << "movl 64(%r12), %eax\nmovl %eax, 12(%rdi)\n";
+    source << "movl 68(%r12), %eax\nmovl %eax, 16(%rdi)\n";
+    source << "movl 72(%r12), %eax\nmovl %eax, 20(%rdi)\n";
+    source << "movl 76(%r12), %eax\nmovl %eax, 24(%rdi)\n";
+    source << "movl 80(%r12), %eax\nmovl %eax, 28(%rdi)\n";
+    source << "movl 84(%r12), %eax\nmovl %eax, 32(%rdi)\n";
+    source << "movl 88(%r12), %eax\nmovl %eax, 36(%rdi)\n";
+    source << "movl 92(%r12), %eax\nmovl %eax, 40(%rdi)\n";
+    source << "movl 112(%r12), %eax\nmovl %eax, 44(%rdi)\n";
+    source << "movl $0, 8(%r12)\n";
+    source << "movl 124(%r12), %eax\n";
+    source << "jmp indirect_jump\n";
     auto emit_unsupported_stub = [&](std::uint32_t instruction) {
         const UnsupportedInstruction unsupported =
             classify_unsupported_instruction(instruction);
@@ -1575,6 +1606,7 @@ void MipsLinuxLowerer::lower(
         source << "movl $0, 0(%r12)\n";
     };
     std::set<std::uint32_t> emitted_delay_slots;
+    bool emitted_dynamic_bios_labels = false;
     auto emit_label_jump = [&](std::uint32_t target) {
         if (emittable_leaders.find(target) != emittable_leaders.end()) {
             source << "jmp p" << std::hex << target << std::dec << "\n";
@@ -1603,9 +1635,23 @@ void MipsLinuxLowerer::lower(
             source << "call anyps1_host_loop_tick\n";
             source << "testl %eax, %eax\n";
             source << "jne host_shutdown_exit\n";
-            source << "movl $" << address << ", %eax\n";
-            source << "movl %eax, irq_saved_pc(%rip)\n";
+            source << "movl $" << address << ", irq_dispatch_pc(%rip)\n";
             source << "call dispatch_pending_irq\n";
+            source << "movl $0x1F801070, %edi\n";
+            source << "call anyps1_host_loop_mmio_read\n";
+            source << "movl %eax, %ebx\n";
+            source << "movl $0x1F801074, %edi\n";
+            source << "call anyps1_host_loop_mmio_read\n";
+            source << "testl %ebx, %eax\n";
+            source << "jz host_frame_tick_done_" << std::hex << address << std::dec << "\n";
+            source << "cmpl $0, irq_buffer(%rip)\n";
+            source << "je host_frame_tick_done_" << std::hex << address << std::dec << "\n";
+            source << "cmpl $0, irq_active(%rip)\n";
+            source << "jne host_frame_tick_done_" << std::hex << address << std::dec << "\n";
+            source << "movl $1, irq_active(%rip)\n";
+            source << "incl irq_count(%rip)\n";
+            source << "movl irq_count(%rip), %edi\n";
+            source << "call anyps1_host_loop_trace_irq_entry\n";
             source << "host_frame_tick_done_" << std::hex << address << std::dec << ":\n";
         }
 
@@ -1866,6 +1912,8 @@ void MipsLinuxLowerer::lower(
                 source << "cmpl $0xA0000000, %eax\n";
                 source << "je bios_a0_dynamic\n";
                 source << "jmp indirect_jump\n";
+                if (!emitted_dynamic_bios_labels) {
+                    emitted_dynamic_bios_labels = true;
                 source << "bios_b0_dynamic:\n";
                 source << "movl 36(%r12), %ecx\n";
                 source << "cmpl $0x70, %ecx\n";
@@ -1892,6 +1940,8 @@ void MipsLinuxLowerer::lower(
                 source << "je bios_irq_hook\n";
                 source << "jmp unsupported_bios_exit\n";
                 source << "bios_a0_dynamic:\n";
+                source << "cmpl $0x13, 36(%r12)\n";
+                source << "je bios_save_regs\n";
                 source << "jmp bios_dynamic_return\n";
                 source << "bios_c0_dynamic:\n";
                 source << "cmpl $0x39, 36(%r12)\n";
@@ -1900,6 +1950,7 @@ void MipsLinuxLowerer::lower(
                 source << "movl $0, 8(%r12)\n";
                 source << "movl 124(%r12), %eax\n";
                 source << "jmp indirect_jump\n";
+                }
             }
         } else if (jalr) {
             source << "movl " << rs * 4 << "(%r12), %eax\n";
@@ -1956,6 +2007,8 @@ void MipsLinuxLowerer::lower(
             source << "cmpl $0x38, %ecx\n";
             source << "je bios_jalr_return\n";
             source << "bios_a0_jalr:\n";
+            source << "cmpl $0x13, %ecx\n";
+            source << "je bios_save_regs\n";
             source << "jmp bios_jalr_return\n";
             source << "cmpl $0x17, %ecx\n";
             source << "je bios_irq_return\n";

@@ -34,7 +34,7 @@ add_test(NAME relinked_irq_hook_viewport COMMAND "${CMAKE_COMMAND}"
     -DCHECKSUM=f47b2657 -DEND_PC=80010100 -DIRQ_ENTRIES=00000002
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
 set_tests_properties(relinked_irq_hook_viewport PROPERTIES ENVIRONMENT
-    "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+    "ANYPS1_TEST_HEADLESS=1;ANYPS1_TRACE_VIEWPORT=1;SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 if(WIN32)
     add_test(NAME relinked_memory_copy_viewport COMMAND "${CMAKE_COMMAND}"
         "-DRELINKER=$<TARGET_FILE:anyps1>"
