@@ -237,6 +237,9 @@ int main()
         write_word(data, 25, load_address + 64u);
         write_word(data, 26, load_address + 32u);
         write_word(data, 27, load_address + 48u);
+        write_psx_field(data, 0x10u, load_address);
+        write_psx_field(data, 0x18u, load_address);
+        write_psx_field(data, 0x1Cu, file_size);
         const std::vector<std::uint32_t> pointer_targets =
             anyps1::discover_payload_pointer_targets(
                 data,
@@ -248,6 +251,13 @@ int main()
             pointer_targets[2] != load_address + 64u) {
             throw std::runtime_error(
                 "contiguous payload pointer table was not discovered");
+        }
+        anyps1::RelinkOptions pointer_options;
+        const anyps1::MipsExecutablePlan pointer_plan =
+            anyps1::build_mips_executable_plan(pointer_options, data);
+        if (pointer_plan.ram_pointer_initializers.empty()) {
+            throw std::runtime_error(
+                "payload pointer table did not produce RAM initializers");
         }
         write_word(data, 8, load_address + 32u);
         write_word(data, 9, load_address + 48u);

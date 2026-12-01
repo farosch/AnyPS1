@@ -419,4 +419,37 @@ std::vector<std::uint32_t> discover_payload_pointer_targets(
     return {targets.begin(), targets.end()};
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>>
+discover_payload_pointer_slots(
+    const std::vector<unsigned char>& data,
+    std::uint32_t load_address,
+    std::uint32_t file_size)
+{
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> slots;
+    const std::uint32_t word_count = file_size / 4u;
+    for (std::uint32_t index = 0u; index < word_count; ++index) {
+        const std::uint32_t value = read_psx32(
+            data,
+            PSX_HEADER_SIZE + index * 4u);
+        if (value < load_address ||
+            value >= load_address + file_size ||
+            (value & 3u) != 0u) {
+            continue;
+        }
+        const std::uint32_t target_index =
+            (value - load_address) / 4u;
+        if (target_index >= word_count) continue;
+        if (!is_supported_mips_instruction(
+                read_psx32(data,
+                    PSX_HEADER_SIZE + target_index * 4u))) {
+            continue;
+        }
+        const std::uint32_t ram_address =
+            (load_address & 0x1FFFFFu) + index * 4u;
+        if (ram_address >= 0x200000u) continue;
+        slots.push_back({ram_address, value});
+    }
+    return slots;
+}
+
 }

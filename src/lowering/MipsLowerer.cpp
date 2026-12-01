@@ -324,6 +324,11 @@ MipsExecutablePlan build_mips_executable_plan(
         }
         if (!added) break;
     }
+    for (const auto& slot :
+         discover_payload_pointer_slots(
+             data, plan.load_address, plan.file_size)) {
+        plan.ram_pointer_initializers[slot.first] = slot.second;
+    }
     for (std::uint32_t address : plan.emittable_leaders) {
         const std::uint32_t bucket =
             address >> 8u;

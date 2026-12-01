@@ -6,6 +6,10 @@ import sys
 from pathlib import Path
 
 
+def target_for_binary(binary: Path) -> str:
+    return "windows" if binary.name.casefold().endswith(".exe") else "linux"
+
+
 def boot_executable(system_cnf: Path) -> Path | None:
     for raw_line in system_cnf.read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw_line.strip()
@@ -31,9 +35,10 @@ def boot_executable(system_cnf: Path) -> Path | None:
 
 
 def describe_result(binary: Path, folder: Path, timeout: int) -> tuple[str, str]:
+    target = target_for_binary(binary)
     try:
         completed = subprocess.run(
-            [str(binary), "--target", "linux", str(folder)],
+            [str(binary), "--target", target, str(folder)],
             cwd=str(folder),
             capture_output=True,
             text=True,
@@ -44,7 +49,8 @@ def describe_result(binary: Path, folder: Path, timeout: int) -> tuple[str, str]
         return "timeout", f"relink exceeded {timeout}s"
 
     if completed.returncode == 0:
-        return "success", "native Linux executable written"
+        executable_name = "native Windows executable written" if target == "windows" else "native Linux executable written"
+        return "success", executable_name
 
     diagnostic = (completed.stderr or completed.stdout).strip()
     first_line = diagnostic.splitlines()[0] if diagnostic else "unknown relinker failure"

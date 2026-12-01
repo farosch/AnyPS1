@@ -298,6 +298,10 @@ add_test(NAME pe_dynamic_jalr
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-dynamic-jalr.ps-exe)
+add_test(NAME pe_dma_register_sequence
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-dma-register-sequence.ps-exe)
 add_test(NAME pe_regimm_branches
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
@@ -318,6 +322,15 @@ add_test(NAME relinker_native_a0_file_calls
 add_test(NAME relinker_native_cop2_transfers
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-cop2-transfers.ps-exe)
+
+add_test(NAME relinker_native_cop0_lwc0
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-cop0-lwc0.ps-exe)
+
+add_test(NAME pe_cop0_lwc0
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-cop0-lwc0.ps-exe)
 
 add_test(NAME relinker_load_family_delay
     COMMAND anyps1_relinker_test

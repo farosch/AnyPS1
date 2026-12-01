@@ -518,6 +518,11 @@ void MipsLinuxLowerer::lower(
     source << "leaq payload(%rip), %rsi\n";
     source << "mov $" << file_size << ", %ecx\n";
     source << "rep movsb\n";
+    for (const auto& initializer : plan.ram_pointer_initializers) {
+        source << "movl $0x" << std::hex << initializer.second
+               << std::dec << ", ram+" << std::dec
+               << initializer.first << "\n";
+    }
     source << "leaq regs(%rip), %r12\n";
     source << "movl $0, 0(%r12)\n";
     source << "movl $0x" << std::hex << initial_sp << std::dec << ", 116(%r12)\n";

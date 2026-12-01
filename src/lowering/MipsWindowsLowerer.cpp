@@ -614,6 +614,10 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "for(uint32_t i=0;i<sizeof(payload)/sizeof(payload[0]);++i) "
                "ram[" << (plan.payload_ram_offset / 4u)
             << "+i]=payload[i];\n";
+    for (const auto& initializer : plan.ram_pointer_initializers) {
+        source << "ram[" << (initializer.first / 4u) << "]=0x"
+               << std::hex << initializer.second << std::dec << "u;\n";
+    }
     source << "if(anyps1_host_loop_init(\"AnyPS1\")!=0)ExitProcess(18u);\n";
     source << "cd_port.enable=anyps1::CdStatusPort::executable_entry_enable;\n";
     source << "cop0[12]|=0x401u;\n";

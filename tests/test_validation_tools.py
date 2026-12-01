@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import importlib.util
 
 
 class ReproducibilityTest(unittest.TestCase):
@@ -64,6 +65,24 @@ class MalformedHeaderFuzzTest(unittest.TestCase):
                 )
                 self.assertEqual(completed.stderr[:0], b"")
                 self.assertNotEqual(completed.returncode, -11)
+
+
+class RelinkGapReportTest(unittest.TestCase):
+    def test_target_selection_is_extension_aware(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "tools" / "report_relink_gaps.py"
+        spec = importlib.util.spec_from_file_location(
+            "report_relink_gaps", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(
+            module.target_for_binary(root / "build" / "anyps1.exe"),
+            "windows",
+        )
+        self.assertEqual(
+            module.target_for_binary(root / "build" / "anyps1"),
+            "linux",
+        )
 
 
 class LinkerFailureTest(unittest.TestCase):

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace anyps1 {
@@ -68,6 +69,12 @@ std::vector<std::uint32_t> discover_indirect_table_targets(
     std::uint32_t index_register);
 
 std::vector<std::uint32_t> discover_payload_pointer_targets(
+    const std::vector<unsigned char>& data,
+    std::uint32_t load_address,
+    std::uint32_t file_size);
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>>
+discover_payload_pointer_slots(
     const std::vector<unsigned char>& data,
     std::uint32_t load_address,
     std::uint32_t file_size);
