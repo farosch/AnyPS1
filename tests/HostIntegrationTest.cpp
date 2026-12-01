@@ -48,11 +48,11 @@ int main()
             throw std::runtime_error("A0 SetMemSize BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan stop_card_call =
-            anyps1::map_ps1_bios_call(0xB0u, 0x35u);
+            anyps1::map_ps1_bios_call(0xB0u, 0x4Cu);
         if (stop_card_call.kind != anyps1::Ps1BiosCallKind::B0StopCard) {
-            throw std::runtime_error("B0 StopCard BIOS call mapping failed");
+            throw std::runtime_error("B0 StopCARD BIOS call mapping failed");
         }
-        for (const std::uint32_t card_call : {0x32u, 0x33u, 0x34u, 0x35u}) {
+        for (const std::uint32_t card_call : {0x4Au, 0x4Bu, 0x4Cu}) {
             const anyps1::Ps1BiosCallPlan call =
                 anyps1::map_ps1_bios_call(0xB0u, card_call);
             if (call.kind == anyps1::Ps1BiosCallKind::Unsupported) {
@@ -81,26 +81,26 @@ int main()
         }
         const anyps1::Ps1BiosCallPlan b0_write_card =
             anyps1::map_ps1_bios_call(0xB0u, 0x36u);
-        if (b0_write_card.kind != anyps1::Ps1BiosCallKind::B0WriteCardSector) {
-            throw std::runtime_error("B0 write-card BIOS call mapping failed");
+        if (b0_write_card.kind != anyps1::Ps1BiosCallKind::B0FileClose) {
+            throw std::runtime_error("B0 close BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_read_card =
             anyps1::map_ps1_bios_call(0xB0u, 0x37u);
-        if (b0_read_card.kind != anyps1::Ps1BiosCallKind::B0ReadCardSector) {
-            throw std::runtime_error("B0 read-card BIOS call mapping failed");
+        if (b0_read_card.kind != anyps1::Ps1BiosCallKind::B0FileIoctl) {
+            throw std::runtime_error("B0 ioctl BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_card_info =
             anyps1::map_ps1_bios_call(0xB0u, 0x38u);
-        if (b0_card_info.kind != anyps1::Ps1BiosCallKind::B0Unknown38) {
-            throw std::runtime_error("B0 card-info BIOS call mapping failed");
+        if (b0_card_info.kind != anyps1::Ps1BiosCallKind::B0Exit) {
+            throw std::runtime_error("B0 exit BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_start_card2 =
             anyps1::map_ps1_bios_call(0xB0u, 0x4Bu);
-        if (b0_start_card2.kind != anyps1::Ps1BiosCallKind::B0StartCard2) {
-            throw std::runtime_error("B0 StartCARD2 BIOS call mapping failed");
+        if (b0_start_card2.kind != anyps1::Ps1BiosCallKind::B0StartCard) {
+            throw std::runtime_error("B0 StartCARD BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_get_timer =
-            anyps1::map_ps1_bios_call(0xB0u, 0x41u);
+            anyps1::map_ps1_bios_call(0xB0u, 0x03u);
         if (b0_get_timer.kind != anyps1::Ps1BiosCallKind::B0GetTimer) {
             throw std::runtime_error("B0 GetTimer BIOS call mapping failed");
         }
@@ -114,41 +114,70 @@ int main()
         if (b0_puts.kind != anyps1::Ps1BiosCallKind::B0Puts) {
             throw std::runtime_error("B0 puts BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan b0_rename =
+            anyps1::map_ps1_bios_call(0xB0u, 0x44u);
+        if (b0_rename.kind != anyps1::Ps1BiosCallKind::B0Rename) {
+            throw std::runtime_error("B0 rename BIOS call mapping failed");
+        }
+        const std::pair<std::uint32_t, anyps1::Ps1BiosCallKind>
+            additional_b0_calls[] = {
+                {0x46u, anyps1::Ps1BiosCallKind::B0Undelete},
+                {0x47u, anyps1::Ps1BiosCallKind::B0AddDevice},
+                {0x48u, anyps1::Ps1BiosCallKind::B0RemoveDevice},
+                {0x49u, anyps1::Ps1BiosCallKind::B0PrintInstalledDevices},
+                {0x4Du, anyps1::Ps1BiosCallKind::B0CardInfoSubfunc},
+                {0x4Eu, anyps1::Ps1BiosCallKind::B0WriteCardSector},
+                {0x4Fu, anyps1::Ps1BiosCallKind::B0ReadCardSector},
+                {0x52u, anyps1::Ps1BiosCallKind::B0SystemError52},
+                {0x58u, anyps1::Ps1BiosCallKind::B0CardChan},
+                {0x59u, anyps1::Ps1BiosCallKind::B0TestDevice},
+                {0x5Au, anyps1::Ps1BiosCallKind::B0SystemError5A},
+                {0x5Cu, anyps1::Ps1BiosCallKind::B0CardStatus},
+                {0x5Du, anyps1::Ps1BiosCallKind::B0CardWait},
+            };
+        for (const auto& expected : additional_b0_calls) {
+            const anyps1::Ps1BiosCallPlan call =
+                anyps1::map_ps1_bios_call(0xB0u, expected.first);
+            if (call.kind != expected.second) {
+                throw std::runtime_error(
+                    "additional B0 BIOS call mapping failed");
+            }
+        }
         const anyps1::Ps1BiosCallPlan b0_unknown_9f =
             anyps1::map_ps1_bios_call(0xB0u, 0x9Fu);
-        if (b0_unknown_9f.kind != anyps1::Ps1BiosCallKind::B0Unknown9F) {
-            throw std::runtime_error("B0 0x9F BIOS call mapping failed");
+        if (b0_unknown_9f.kind != anyps1::Ps1BiosCallKind::Unsupported) {
+            throw std::runtime_error("B0 0x9F must remain unsupported");
         }
         const anyps1::Ps1BiosCallPlan b0_unknown_a1 =
             anyps1::map_ps1_bios_call(0xB0u, 0xA1u);
-        if (b0_unknown_a1.kind != anyps1::Ps1BiosCallKind::B0UnknownA1) {
-            throw std::runtime_error("B0 0xA1 BIOS call mapping failed");
+        if (b0_unknown_a1.kind != anyps1::Ps1BiosCallKind::Unsupported) {
+            throw std::runtime_error("B0 0xA1 must remain unsupported");
         }
         const anyps1::Ps1BiosCallPlan b0_unknown_2a =
             anyps1::map_ps1_bios_call(0xB0u, 0x2Au);
-        if (b0_unknown_2a.kind != anyps1::Ps1BiosCallKind::B0Unknown2A) {
+        if (b0_unknown_2a.kind != anyps1::Ps1BiosCallKind::B0SystemError) {
             throw std::runtime_error("B0 0x2A BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_unknown_20 =
             anyps1::map_ps1_bios_call(0xB0u, 0x20u);
         if (b0_unknown_20.kind !=
-            anyps1::Ps1BiosCallKind::B0Unknown20) {
+            anyps1::Ps1BiosCallKind::B0UnDeliverEvent) {
             throw std::runtime_error("B0 0x20 BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_init_card2 =
             anyps1::map_ps1_bios_call(0xB0u, 0x4Au);
         if (b0_init_card2.kind !=
-                anyps1::Ps1BiosCallKind::B0InitCard2 ||
+                anyps1::Ps1BiosCallKind::B0InitCard ||
             anyps1::build_ps1_bios_execution_plan(
                 0xB0u, 0x4Au).effect !=
                 anyps1::Ps1BiosEffect::InitializeCard) {
             throw std::runtime_error("B0 InitCARD2 BIOS call mapping failed");
         }
         if (anyps1::map_ps1_bios_call(0xB0u, 0x4Bu).kind !=
-                anyps1::Ps1BiosCallKind::B0StartCard2 ||
+                anyps1::Ps1BiosCallKind::B0StartCard ||
             anyps1::map_ps1_bios_call(0xB0u, 0x4Cu).kind !=
-                anyps1::Ps1BiosCallKind::B0StopCard2) {
-            throw std::runtime_error("B0 CARD2 start/stop mapping failed");
+                anyps1::Ps1BiosCallKind::B0StopCard) {
+            throw std::runtime_error("B0 CARD start/stop mapping failed");
         }
         const anyps1::Ps1BiosCallPlan a0_init_96 =
             anyps1::map_ps1_bios_call(0xA0u, 0x71u);
@@ -257,7 +286,7 @@ int main()
         }
         const anyps1::Ps1BiosCallPlan b0_unknown_5b =
             anyps1::map_ps1_bios_call(0xB0u, 0x5Bu);
-        if (b0_unknown_5b.kind != anyps1::Ps1BiosCallKind::B0Unknown5B) {
+        if (b0_unknown_5b.kind != anyps1::Ps1BiosCallKind::B0ChangeClearPad) {
             throw std::runtime_error("B0 0x5B BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_hook =
@@ -282,31 +311,33 @@ int main()
         }
         const anyps1::Ps1BiosCallPlan c0_timer =
             anyps1::map_ps1_bios_call(0xC0u, 0x00u);
-        if (c0_timer.kind != anyps1::Ps1BiosCallKind::C0SysEnqIntRP) {
-            throw std::runtime_error("C0 interrupt BIOS call mapping failed");
+        if (c0_timer.kind != anyps1::Ps1BiosCallKind::C0InitRCnt) {
+            throw std::runtime_error("C0 InitRCnt BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan c0_change_clear =
-            anyps1::map_ps1_bios_call(0xC0u, 0x39u);
+            anyps1::map_ps1_bios_call(0xC0u, 0x0Au);
         if (c0_change_clear.kind != anyps1::Ps1BiosCallKind::C0ChangeClearRCnt) {
             throw std::runtime_error("C0 ChangeClearRCnt BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan c0_card_auto =
-            anyps1::map_ps1_bios_call(0xC0u, 0x0Au);
-        if (c0_card_auto.kind != anyps1::Ps1BiosCallKind::C0CardAuto) {
-            throw std::runtime_error("C0 CardAuto BIOS call mapping failed");
+            anyps1::map_ps1_bios_call(0xC0u, 0x13u);
+        if (c0_card_auto.kind !=
+            anyps1::Ps1BiosCallKind::C0FlushStdInOutPut) {
+            throw std::runtime_error(
+                "C0 FlushStdInOutPut BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan b0_unknown5b =
             anyps1::map_ps1_bios_call(0xB0u, 0x5Bu);
-        if (b0_unknown5b.kind != anyps1::Ps1BiosCallKind::B0Unknown5B ||
+        if (b0_unknown5b.kind != anyps1::Ps1BiosCallKind::B0ChangeClearPad ||
             !anyps1::is_supported_ps1_bios_call(0xB0u, 0x5Bu)) {
             throw std::runtime_error("B0 0x5B live BIOS call mapping failed");
         }
         for (const auto& supported_call : {
             std::pair<std::uint32_t, std::uint32_t>{0xA0u, 0x13u},
-            std::pair<std::uint32_t, std::uint32_t>{0xA0u, 0x32u},
+            std::pair<std::uint32_t, std::uint32_t>{0xA0u, 0x00u},
             std::pair<std::uint32_t, std::uint32_t>{0xB0u, 0x19u},
             std::pair<std::uint32_t, std::uint32_t>{0xB0u, 0x4Bu},
-            std::pair<std::uint32_t, std::uint32_t>{0xC0u, 0x39u},
+            std::pair<std::uint32_t, std::uint32_t>{0xC0u, 0x0Au},
         }) {
             if (!anyps1::is_supported_ps1_bios_call(
                     supported_call.first, supported_call.second)) {
@@ -325,23 +356,23 @@ int main()
             throw std::runtime_error("A0 setjmp semantic description failed");
         }
         const anyps1::Ps1BiosSemanticPlan timer =
-            anyps1::describe_ps1_bios_call(0xB0u, 0x41u);
+            anyps1::describe_ps1_bios_call(0xB0u, 0x03u);
         if (timer.state != anyps1::Ps1BiosSemanticState::Implemented ||
             std::string(timer.semantics) != "timer-register-state") {
             throw std::runtime_error("B0 timer semantic description failed");
         }
         const anyps1::Ps1BiosExecutionPlan heap =
-            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x02u);
+            anyps1::build_ps1_bios_execution_plan(0xA0u, 0x39u);
         const anyps1::Ps1BiosExecutionPlan event =
             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x07u);
         const anyps1::Ps1BiosExecutionPlan pad =
             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x12u);
         const anyps1::Ps1BiosExecutionPlan card_plan =
-            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x32u);
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x4Au);
         const anyps1::Ps1BiosExecutionPlan timer_enable =
-            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x42u);
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x04u);
         const anyps1::Ps1BiosExecutionPlan cache =
-            anyps1::build_ps1_bios_execution_plan(0xC0u, 0x10u);
+            anyps1::build_ps1_bios_execution_plan(0xA0u, 0x44u);
         const anyps1::Ps1BiosExecutionPlan exception =
             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x17u);
         if (heap.effect != anyps1::Ps1BiosEffect::InitializeHeap ||
@@ -842,6 +873,12 @@ int main()
             voice_ram[0x104u >> 2u] = 0x11111111u;
             voice_ram[0x108u >> 2u] = 0x11111111u;
             voice_ram[0x10Cu >> 2u] = 0x11111111u;
+            devices.spu_write(0x1F801DA6u, 0u);
+            devices.spu_write(0x1F801DA8u, 0x1111u);
+            if (devices.spu_direct_word_count_value() != 1u) {
+                throw std::runtime_error(
+                    "direct SPU RAM FIFO transfer was not counted");
+            }
             devices.spu_write(0x1F801DA6u, 0u);
             devices.write(0x1F801090u, 0x00000100u);
             devices.write(0x1F801094u, 0x00010004u);

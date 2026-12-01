@@ -187,9 +187,13 @@ def verify_sector(
         audio_sector: bytes,
         audio_kind: str) -> dict:
     target = "windows" if args.relinker.suffix.casefold() == ".exe" else "linux"
-    runtime_root = args.relinker.resolve().parent.parent
+    temp_root = Path(
+        os.environ.get(
+            "ANYPS1_TEMP_ROOT",
+            str(args.relinker.resolve().parent / "anyps1-tmp")))
+    temp_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
-            prefix="anyps1-audio-", dir=runtime_root) as directory:
+            prefix="audio-", dir=temp_root) as directory:
         root = Path(directory)
         executable = root / "SCUS_941.63"
         shutil.copyfile(args.fixture, executable)
@@ -199,7 +203,7 @@ def verify_sector(
             "BOOT=cdrom:\\SCUS_941.63;1\n", encoding="utf-8")
         relink = subprocess.run(
             [str(args.relinker), "--target", target, str(root)],
-            cwd=root,
+            cwd=args.relinker.resolve().parent,
             capture_output=True,
             text=True,
             timeout=args.timeout,

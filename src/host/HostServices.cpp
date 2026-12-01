@@ -1,10 +1,13 @@
 #include "host/HostServices.h"
 #include "gpu/Graphics.h"
 #include "audio/XaAdpcm.h"
+#include "format/PsExe.h"
+#include "format/PsExe.h"
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstring>
 #include <array>
 #include <chrono>
 #include <cctype>
@@ -102,6 +105,8 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::CopyMemory, 0u};
     case Ps1BiosCallKind::A0Bzero:
         return {plan.kind, Ps1BiosEffect::ZeroMemory, 0u};
+    case Ps1BiosCallKind::A0LoadExec:
+        return {plan.kind, Ps1BiosEffect::LoadExecutable, 0u};
     case Ps1BiosCallKind::A0FlushCache:
         return {plan.kind, Ps1BiosEffect::FlushCache, 0u};
     case Ps1BiosCallKind::A0Init96:
@@ -110,7 +115,6 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::InitializeBu, 0u};
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::InitHeap:
-    case Ps1BiosCallKind::B0InitHeap:
         return {plan.kind, Ps1BiosEffect::InitializeHeap, 0u};
     case Ps1BiosCallKind::B0Alloc:
         return {plan.kind, Ps1BiosEffect::SetV0, 0u};
@@ -132,13 +136,10 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::InitializePad,
                 0u};
     case Ps1BiosCallKind::B0InitCard:
-    case Ps1BiosCallKind::B0InitCard2:
-    case Ps1BiosCallKind::B0StartCard2:
-    case Ps1BiosCallKind::B0StopCard2:
-    case Ps1BiosCallKind::B0StartCard:
-    case Ps1BiosCallKind::B0StopCard:
     case Ps1BiosCallKind::B0WriteCardSector:
     case Ps1BiosCallKind::B0ReadCardSector:
+    case Ps1BiosCallKind::B0StartCard:
+    case Ps1BiosCallKind::B0StopCard:
     case Ps1BiosCallKind::B0EraseCard:
     case Ps1BiosCallKind::B0AllowNewCard:
         return {plan.kind, Ps1BiosEffect::InitializeCard,
@@ -151,8 +152,6 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::EnableTimer, 0u};
     case Ps1BiosCallKind::B0DisableTimer:
         return {plan.kind, Ps1BiosEffect::DisableTimer, 0u};
-    case Ps1BiosCallKind::C0FlushCache:
-        return {plan.kind, Ps1BiosEffect::FlushCache, 0u};
     case Ps1BiosCallKind::B0HookEntryInt:
         return {plan.kind, Ps1BiosEffect::HookInterrupt, 0u};
     case Ps1BiosCallKind::B0ResetEntryInt:
@@ -211,6 +210,9 @@ Ps1BiosCallPlan map_ps1_bios_call(
     if (vector_id == 0xA0u && function == 0x28u) {
         return {Ps1BiosCallKind::A0Bzero, vector, function};
     }
+    if (vector_id == 0xA0u && function == 0x51u) {
+        return {Ps1BiosCallKind::A0LoadExec, vector, function};
+    }
     if (vector_id == 0xA0u && function == 0x17u) {
         return {Ps1BiosCallKind::A0Strcmp, vector, function};
     }
@@ -220,6 +222,21 @@ Ps1BiosCallPlan map_ps1_bios_call(
     if (vector_id == 0xA0u && function == 0x19u) {
         return {Ps1BiosCallKind::A0Strcpy, vector, function};
     }
+    if (vector_id == 0xA0u && function == 0x00u) {
+        return {Ps1BiosCallKind::A0FileOpen, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x01u) {
+        return {Ps1BiosCallKind::A0FileSeek, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x02u) {
+        return {Ps1BiosCallKind::A0FileRead, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x03u) {
+        return {Ps1BiosCallKind::A0FileWrite, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x04u) {
+        return {Ps1BiosCallKind::A0FileClose, vector, function};
+    }
     if (vector_id == 0xA0u) {
         return {Ps1BiosCallKind::A0Unknown, vector, function};
     }
@@ -227,7 +244,11 @@ Ps1BiosCallPlan map_ps1_bios_call(
         switch (function) {
         case 0x00u: return {Ps1BiosCallKind::B0Alloc, vector, function};
         case 0x01u: return {Ps1BiosCallKind::B0Free, vector, function};
-        case 0x02u: return {Ps1BiosCallKind::B0InitHeap, vector, function};
+        case 0x02u: return {Ps1BiosCallKind::B0InitTimer, vector, function};
+        case 0x03u: return {Ps1BiosCallKind::B0GetTimer, vector, function};
+        case 0x04u: return {Ps1BiosCallKind::B0EnableTimer, vector, function};
+        case 0x05u: return {Ps1BiosCallKind::B0DisableTimer, vector, function};
+        case 0x06u: return {Ps1BiosCallKind::B0RestartTimer, vector, function};
         case 0x07u: return {Ps1BiosCallKind::B0DeliverEvent, vector, function};
         case 0x08u: return {Ps1BiosCallKind::B0OpenEvent, vector, function};
         case 0x09u: return {Ps1BiosCallKind::B0CloseEvent, vector, function};
@@ -243,53 +264,80 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x17u: return {Ps1BiosCallKind::B0ReturnFromException, vector, function};
         case 0x18u: return {Ps1BiosCallKind::B0ResetEntryInt, vector, function};
         case 0x19u: return {Ps1BiosCallKind::B0HookEntryInt, vector, function};
-        case 0x32u: return {Ps1BiosCallKind::B0InitCard, vector, function};
-        case 0x33u: return {Ps1BiosCallKind::B0StartCard, vector, function};
-        case 0x34u: return {Ps1BiosCallKind::B0StopCard, vector, function};
-        case 0x35u: return {Ps1BiosCallKind::B0StopCard, vector, function};
-        case 0x36u: return {Ps1BiosCallKind::B0WriteCardSector, vector, function};
-        case 0x37u: return {Ps1BiosCallKind::B0ReadCardSector, vector, function};
-        case 0x38u: return {Ps1BiosCallKind::B0Unknown38, vector, function};
-        case 0x4Bu: return {Ps1BiosCallKind::B0StartCard2, vector, function};
-        case 0x4Cu: return {Ps1BiosCallKind::B0StopCard2, vector, function};
-        case 0x40u: return {Ps1BiosCallKind::B0InitTimer, vector, function};
-        case 0x41u: return {Ps1BiosCallKind::B0GetTimer, vector, function};
-        case 0x42u: return {Ps1BiosCallKind::B0EnableTimer, vector, function};
-        case 0x43u: return {Ps1BiosCallKind::B0DisableTimer, vector, function};
+        case 0x32u: return {Ps1BiosCallKind::B0FileOpen, vector, function};
+        case 0x33u: return {Ps1BiosCallKind::B0FileSeek, vector, function};
+        case 0x34u: return {Ps1BiosCallKind::B0FileRead, vector, function};
+        case 0x35u: return {Ps1BiosCallKind::B0FileWrite, vector, function};
+        case 0x36u: return {Ps1BiosCallKind::B0FileClose, vector, function};
+        case 0x37u: return {Ps1BiosCallKind::B0FileIoctl, vector, function};
+        case 0x38u: return {Ps1BiosCallKind::B0Exit, vector, function};
+        case 0x39u: return {Ps1BiosCallKind::B0Isatty, vector, function};
+        case 0x3Au: return {Ps1BiosCallKind::B0Getc, vector, function};
+        case 0x3Bu: return {Ps1BiosCallKind::B0Putc, vector, function};
+        case 0x3Cu: return {Ps1BiosCallKind::B0Getchar, vector, function};
+        case 0x3Du: return {Ps1BiosCallKind::B0Putchar, vector, function};
+        case 0x3Eu: return {Ps1BiosCallKind::B0Gets, vector, function};
+        case 0x3Fu: return {Ps1BiosCallKind::B0Puts, vector, function};
+        case 0x40u: return {Ps1BiosCallKind::B0Chdir, vector, function};
+        case 0x41u: return {Ps1BiosCallKind::B0Format, vector, function};
+        case 0x42u: return {Ps1BiosCallKind::B0FirstFile, vector, function};
+        case 0x43u: return {Ps1BiosCallKind::B0NextFile, vector, function};
         case 0x45u: return {Ps1BiosCallKind::B0EraseCard, vector, function};
+        case 0x46u: return {Ps1BiosCallKind::B0Undelete, vector, function};
+        case 0x47u: return {Ps1BiosCallKind::B0AddDevice, vector, function};
+        case 0x48u: return {Ps1BiosCallKind::B0RemoveDevice, vector, function};
+        case 0x49u: return {Ps1BiosCallKind::B0PrintInstalledDevices, vector, function};
+        case 0x4Au: return {Ps1BiosCallKind::B0InitCard, vector, function};
+        case 0x4Bu: return {Ps1BiosCallKind::B0StartCard, vector, function};
+        case 0x4Cu: return {Ps1BiosCallKind::B0StopCard, vector, function};
+        case 0x4Du: return {Ps1BiosCallKind::B0CardInfoSubfunc, vector, function};
+        case 0x4Eu: return {Ps1BiosCallKind::B0WriteCardSector, vector, function};
+        case 0x4Fu: return {Ps1BiosCallKind::B0ReadCardSector, vector, function};
         case 0x50u: return {Ps1BiosCallKind::B0AllowNewCard, vector, function};
+        case 0x52u: return {Ps1BiosCallKind::B0SystemError52, vector, function};
         case 0x51u: return {Ps1BiosCallKind::B0Krom2RawAdd, vector, function};
         case 0x53u: return {Ps1BiosCallKind::B0Krom2Offset, vector, function};
         case 0x54u: return {Ps1BiosCallKind::B0GetLastError, vector, function};
         case 0x55u: return {Ps1BiosCallKind::B0GetLastFileError, vector, function};
         case 0x56u: return {Ps1BiosCallKind::B0GetC0Table, vector, function};
         case 0x57u: return {Ps1BiosCallKind::B0GetB0Table, vector, function};
+        case 0x58u: return {Ps1BiosCallKind::B0CardChan, vector, function};
+        case 0x59u: return {Ps1BiosCallKind::B0TestDevice, vector, function};
+        case 0x5Au: return {Ps1BiosCallKind::B0SystemError5A, vector, function};
+        case 0x5Cu: return {Ps1BiosCallKind::B0CardStatus, vector, function};
+        case 0x5Du: return {Ps1BiosCallKind::B0CardWait, vector, function};
         case 0x70u: return {Ps1BiosCallKind::B0BuInit, vector, function};
-        case 0x3Fu: return {Ps1BiosCallKind::B0Puts, vector, function};
-        case 0x44u: return {Ps1BiosCallKind::B0Unknown44, vector, function};
-        case 0x4Au: return {Ps1BiosCallKind::B0InitCard2, vector, function};
-        case 0x20u: return {Ps1BiosCallKind::B0Unknown20, vector, function};
-        case 0x2Au: return {Ps1BiosCallKind::B0Unknown2A, vector, function};
-        case 0x5Bu: return {Ps1BiosCallKind::B0Unknown5B, vector, function};
-        case 0x9Fu: return {Ps1BiosCallKind::B0Unknown9F, vector, function};
-        case 0xA1u: return {Ps1BiosCallKind::B0UnknownA1, vector, function};
+        case 0x44u: return {Ps1BiosCallKind::B0Rename, vector, function};
+        case 0x20u: return {Ps1BiosCallKind::B0UnDeliverEvent, vector, function};
+        case 0x2Au: return {Ps1BiosCallKind::B0SystemError, vector, function};
+        case 0x5Bu: return {Ps1BiosCallKind::B0ChangeClearPad, vector, function};
         case 0x72u: return {Ps1BiosCallKind::B0CdInit, vector, function};
         default: break;
         }
     }
     if (vector_id == 0xC0u) {
         switch (function) {
-        case 0x00u: return {Ps1BiosCallKind::C0SysEnqIntRP, vector, function};
-        case 0x01u: return {Ps1BiosCallKind::C0SysDeqIntRP, vector, function};
-        case 0x02u: return {Ps1BiosCallKind::C0SysEnqSyscall, vector, function};
-        case 0x03u: return {Ps1BiosCallKind::C0SysDeqSyscall, vector, function};
-        case 0x08u: return {Ps1BiosCallKind::C0CardInfo, vector, function};
-        case 0x09u: return {Ps1BiosCallKind::C0CardLoad, vector, function};
-        case 0x0Au: return {Ps1BiosCallKind::C0CardAuto, vector, function};
-        case 0x0Bu: return {Ps1BiosCallKind::C0NewCard, vector, function};
-        case 0x10u: return {Ps1BiosCallKind::C0FlushCache, vector, function};
-        case 0x13u: return {Ps1BiosCallKind::C0ChangeClearRCnt, vector, function};
-        case 0x39u: return {Ps1BiosCallKind::C0ChangeClearRCnt, vector, function};
+        case 0x00u: return {Ps1BiosCallKind::C0InitRCnt, vector, function};
+        case 0x01u: return {Ps1BiosCallKind::C0InitException, vector, function};
+        case 0x02u: return {Ps1BiosCallKind::C0SysEnqIntRP, vector, function};
+        case 0x03u: return {Ps1BiosCallKind::C0SysDeqIntRP, vector, function};
+        case 0x04u: return {Ps1BiosCallKind::C0GetFreeEvCbSlot, vector, function};
+        case 0x05u: return {Ps1BiosCallKind::C0GetFreeTcbSlot, vector, function};
+        case 0x06u: return {Ps1BiosCallKind::C0ExceptionHandler, vector, function};
+        case 0x07u: return {Ps1BiosCallKind::C0InstallExceptionHandlers, vector, function};
+        case 0x08u: return {Ps1BiosCallKind::C0SysInitMemory, vector, function};
+        case 0x09u: return {Ps1BiosCallKind::C0SysInitKernelVariables, vector, function};
+        case 0x0Au: return {Ps1BiosCallKind::C0ChangeClearRCnt, vector, function};
+        case 0x0Bu: return {Ps1BiosCallKind::C0SystemError, vector, function};
+        case 0x0Cu: return {Ps1BiosCallKind::C0InitDefInt, vector, function};
+        case 0x0Du: return {Ps1BiosCallKind::C0SetIrqAutoAck, vector, function};
+        case 0x12u: return {Ps1BiosCallKind::C0InstallDevices, vector, function};
+        case 0x13u: return {Ps1BiosCallKind::C0FlushStdInOutPut, vector, function};
+        case 0x19u: return {Ps1BiosCallKind::C0IoAbort, vector, function};
+        case 0x1Au: return {Ps1BiosCallKind::C0SetCardFindMode, vector, function};
+        case 0x1Bu: return {Ps1BiosCallKind::C0KernelRedirect, vector, function};
+        case 0x1Cu: return {Ps1BiosCallKind::C0AdjustA0Table, vector, function};
+        case 0x1Du: return {Ps1BiosCallKind::C0GetCardFindMode, vector, function};
         default: break;
         }
     }
@@ -308,8 +356,7 @@ bool is_supported_ps1_bios_call(
     }
     if (vector_id == 0xA0u) {
         if (function == 0x13u || function == 0x39u ||
-            function == 0x72u || function == 0x9Fu ||
-            (function >= 0x32u && function <= 0x36u)) {
+            function == 0x72u || function == 0x9Fu) {
             return true;
         }
         if (function <= 0x04u || function == 0x17u ||
@@ -318,7 +365,7 @@ bool is_supported_ps1_bios_call(
             function == 0x28u || function == 0x2Au || function == 0x3Fu ||
             function == 0x44u ||
             function == 0x49u || function == 0x70u ||
-            function == 0x71u) {
+            function == 0x71u || function == 0x51u) {
             return true;
         }
         return false;
@@ -331,7 +378,6 @@ bool is_supported_ps1_bios_call(
     case Ps1BiosCallKind::InitHeap:
     case Ps1BiosCallKind::B0Alloc:
     case Ps1BiosCallKind::B0Free:
-    case Ps1BiosCallKind::B0InitHeap:
     case Ps1BiosCallKind::B0DeliverEvent:
     case Ps1BiosCallKind::B0OpenEvent:
     case Ps1BiosCallKind::B0CloseEvent:
@@ -347,14 +393,16 @@ bool is_supported_ps1_bios_call(
     case Ps1BiosCallKind::B0ReturnFromException:
     case Ps1BiosCallKind::B0ResetEntryInt:
     case Ps1BiosCallKind::B0HookEntryInt:
+    case Ps1BiosCallKind::B0FileOpen:
+    case Ps1BiosCallKind::B0FileSeek:
+    case Ps1BiosCallKind::B0FileRead:
+    case Ps1BiosCallKind::B0FileWrite:
+    case Ps1BiosCallKind::B0FileClose:
     case Ps1BiosCallKind::B0InitCard:
-    case Ps1BiosCallKind::B0InitCard2:
-    case Ps1BiosCallKind::B0StartCard2:
-    case Ps1BiosCallKind::B0StopCard2:
-    case Ps1BiosCallKind::B0StartCard:
-    case Ps1BiosCallKind::B0StopCard:
     case Ps1BiosCallKind::B0WriteCardSector:
     case Ps1BiosCallKind::B0ReadCardSector:
+    case Ps1BiosCallKind::B0StartCard:
+    case Ps1BiosCallKind::B0StopCard:
     case Ps1BiosCallKind::B0InitTimer:
     case Ps1BiosCallKind::B0GetTimer:
     case Ps1BiosCallKind::B0EnableTimer:
@@ -370,17 +418,13 @@ bool is_supported_ps1_bios_call(
     case Ps1BiosCallKind::B0BuInit:
     case Ps1BiosCallKind::B0Puts:
     case Ps1BiosCallKind::B0CdInit:
-    case Ps1BiosCallKind::B0Unknown5B:
+    case Ps1BiosCallKind::B0ChangeClearPad:
+    case Ps1BiosCallKind::B0UnDeliverEvent:
+    case Ps1BiosCallKind::B0Rename:
+    case Ps1BiosCallKind::B0Exit:
     case Ps1BiosCallKind::C0SysEnqIntRP:
     case Ps1BiosCallKind::C0SysDeqIntRP:
-    case Ps1BiosCallKind::C0SysEnqSyscall:
-    case Ps1BiosCallKind::C0SysDeqSyscall:
     case Ps1BiosCallKind::C0ChangeClearRCnt:
-    case Ps1BiosCallKind::C0FlushCache:
-    case Ps1BiosCallKind::C0CardInfo:
-    case Ps1BiosCallKind::C0CardLoad:
-    case Ps1BiosCallKind::C0CardAuto:
-    case Ps1BiosCallKind::C0NewCard:
         return true;
     default:
         return false;
@@ -424,9 +468,24 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::A0Bzero:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "zero-guest-memory"};
+    case Ps1BiosCallKind::A0LoadExec:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "load-native-lowered-executable"};
     case Ps1BiosCallKind::A0FlushCache:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "native-code-cache-noop"};
+    case Ps1BiosCallKind::A0FileOpen:
+    case Ps1BiosCallKind::A0FileSeek:
+    case Ps1BiosCallKind::A0FileRead:
+    case Ps1BiosCallKind::A0FileWrite:
+    case Ps1BiosCallKind::A0FileClose:
+    case Ps1BiosCallKind::B0FileOpen:
+    case Ps1BiosCallKind::B0FileSeek:
+    case Ps1BiosCallKind::B0FileRead:
+    case Ps1BiosCallKind::B0FileWrite:
+    case Ps1BiosCallKind::B0FileClose:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "native-guest-file-service"};
     case Ps1BiosCallKind::A0Init96:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "initialize-native-device-state"};
@@ -435,7 +494,6 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
                 "initialize-bu-device-state"};
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::InitHeap:
-    case Ps1BiosCallKind::B0InitHeap:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "initialize-heap-state"};
     case Ps1BiosCallKind::B0InitTimer:
@@ -444,9 +502,9 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::B0DisableTimer:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "timer-register-state"};
-    case Ps1BiosCallKind::B0InitCard2:
-    case Ps1BiosCallKind::B0StartCard2:
-    case Ps1BiosCallKind::B0StopCard2:
+    case Ps1BiosCallKind::B0InitCard:
+    case Ps1BiosCallKind::B0StartCard:
+    case Ps1BiosCallKind::B0StopCard:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "initialize-card-state"};
     case Ps1BiosCallKind::B0HookEntryInt:
@@ -455,7 +513,6 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "interrupt-context-state"};
     case Ps1BiosCallKind::C0ChangeClearRCnt:
-    case Ps1BiosCallKind::C0FlushCache:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "host-counter-or-cache-state"};
     case Ps1BiosCallKind::B0Alloc:
@@ -1370,6 +1427,63 @@ int NativeHostLoopRuntime::open_guest_file(
         impl_->files.open(path, write, false, error);
     if (handle >= 0) impl_->guest_file_handles.insert(handle);
     return handle;
+}
+
+int NativeHostLoopRuntime::load_guest_executable(
+    std::uint32_t* ram,
+    std::uint32_t address,
+    std::uint32_t stack_base,
+    std::uint32_t stack_offset,
+    std::uint32_t* entry,
+    std::uint32_t* gp,
+    std::uint32_t* sp)
+{
+    std::string path;
+    if (ram == nullptr || entry == nullptr || gp == nullptr || sp == nullptr ||
+        !resolve_guest_file_path(ram, address, path)) {
+        return -2;
+    }
+    path = resolve_case_insensitive_file(path);
+    std::ifstream executable(path, std::ios::binary);
+    if (!executable) return -1;
+    std::array<std::uint8_t, PSX_HEADER_SIZE> header{};
+    executable.read(
+        reinterpret_cast<char*>(header.data()),
+        static_cast<std::streamsize>(header.size()));
+    if (executable.gcount() !=
+            static_cast<std::streamsize>(header.size()) ||
+        std::memcmp(header.data(), "PS-X EXE", 8u) != 0) {
+        return -1;
+    }
+    const auto read_header_u32 = [&](std::size_t offset) {
+        return static_cast<std::uint32_t>(header[offset]) |
+               (static_cast<std::uint32_t>(header[offset + 1u]) << 8) |
+               (static_cast<std::uint32_t>(header[offset + 2u]) << 16) |
+               (static_cast<std::uint32_t>(header[offset + 3u]) << 24);
+    };
+    *entry = read_header_u32(0x10u);
+    *gp = read_header_u32(0x14u);
+    const std::uint32_t load =
+        read_header_u32(0x18u) & 0x1FFFFFFFu;
+    const std::uint32_t size = read_header_u32(0x1Cu);
+    const std::uint32_t header_sp =
+        read_header_u32(0x30u) + read_header_u32(0x34u);
+    *sp = stack_base != 0u ? stack_base + stack_offset : header_sp;
+    if (size == 0u || size % 4u != 0u ||
+        load >= 0x00200000u || size > 0x00200000u - load ||
+        *entry < (load | 0x80000000u) ||
+        *entry >= (load | 0x80000000u) + size ||
+        (*entry & 3u) != 0u) {
+        return -1;
+    }
+    executable.read(
+        reinterpret_cast<char*>(
+            reinterpret_cast<std::uint8_t*>(ram) + load),
+        static_cast<std::streamsize>(size));
+    return executable.gcount() ==
+            static_cast<std::streamsize>(size)
+        ? 0
+        : -1;
 }
 
 int NativeHostLoopRuntime::read_guest_file(

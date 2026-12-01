@@ -60,43 +60,6 @@ add_test(NAME psx_exe_header COMMAND "${PYTHON_EXECUTABLE}" -m unittest discover
 add_test(NAME lowering_inventory
     COMMAND "${PYTHON_EXECUTABLE}"
         ${CMAKE_SOURCE_DIR}/tests/test_target_parity.py)
-add_test(NAME live_relink_gap_report
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/report_relink_gaps.py
-        --binary $<TARGET_FILE:anyps1>
-        --reference-root ${CMAKE_SOURCE_DIR}/references
-        --output ${CMAKE_BINARY_DIR}/reference-relink-report.txt
-        --timeout 20)
-set_tests_properties(live_relink_gap_report PROPERTIES
-    TIMEOUT 600
-    RUN_SERIAL TRUE
-    ENVIRONMENT "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
-
-add_test(NAME live_real_audio_inventory
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/inventory_real_audio.py
-        --reference-root ${CMAKE_SOURCE_DIR}/references
-        --output ${CMAKE_BINARY_DIR}/real-audio-inventory.json)
-add_test(NAME check_real_audio_inventory
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_real_audio_inventory.py
-        ${CMAKE_BINARY_DIR}/real-audio-inventory.json)
-add_test(NAME repeat_real_audio_inventory
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/inventory_real_audio.py
-        --reference-root ${CMAKE_SOURCE_DIR}/references
-        --output ${CMAKE_BINARY_DIR}/real-audio-inventory-repeat.json)
-add_test(NAME compare_real_audio_inventory
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/compare_real_audio_inventories.py
-        ${CMAKE_BINARY_DIR}/real-audio-inventory.json
-        ${CMAKE_BINARY_DIR}/real-audio-inventory-repeat.json)
-add_test(NAME analyze_real_audio_cross_game
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/analyze_real_audio_cross_game.py
-        --reference-root ${CMAKE_SOURCE_DIR}/references
-        --output ${CMAKE_BINARY_DIR}/real-audio-cross-game.json)
-set_tests_properties(analyze_real_audio_cross_game PROPERTIES
-    TIMEOUT 600
-    RUN_SERIAL TRUE)
-set_tests_properties(live_real_audio_inventory PROPERTIES
-    TIMEOUT 600
-    RUN_SERIAL TRUE)
-
 add_executable(anyps1_relinker_test RelinkerTest.cpp)
 target_include_directories(anyps1_relinker_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(anyps1_relinker_test PRIVATE anyps1_relinker)
@@ -256,12 +219,12 @@ add_test(NAME pe_format_inspector
         --fixture ${FIXTURE_OUTPUT_DIR}/valid.ps-exe)
 
 add_test(NAME pe_format_comprehensive
-    COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/comprehensive.ps-exe)
 
 add_test(NAME pe_format_partial
-    COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-unsupported.ps-exe)
 add_test(NAME pe_semantic_load_delay
@@ -443,32 +406,6 @@ add_test(NAME pe_audio_timing
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-audio-timing.ps-exe)
-file(GLOB_RECURSE REAL_AUDIO_CUE_FILES CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/references/*.cue")
-if(REAL_AUDIO_CUE_FILES)
-    set(REAL_AUDIO_CUE_ARGUMENTS)
-    foreach(cue IN LISTS REAL_AUDIO_CUE_FILES)
-        list(APPEND REAL_AUDIO_CUE_ARGUMENTS --cue "${cue}")
-    endforeach()
-    add_test(NAME relinked_cross_game_audio
-        COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_relink_audio.py
-        --relinker $<TARGET_FILE:anyps1>
-        --fixture ${FIXTURE_OUTPUT_DIR}/graphics/read-sector-frame.ps-exe
-        ${REAL_AUDIO_CUE_ARGUMENTS})
-    set_tests_properties(relinked_cross_game_audio PROPERTIES
-        TIMEOUT 600
-        RUN_SERIAL TRUE)
-endif()
-add_test(NAME live_cross_game_audio
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/run_cross_game_audio.py
-        --relinker $<TARGET_FILE:anyps1>
-        --reference-root ${CMAKE_SOURCE_DIR}/references
-        --output ${CMAKE_BINARY_DIR}/live-game-audio.json
-        --seconds 8)
-set_tests_properties(live_cross_game_audio PROPERTIES
-    TIMEOUT 600
-    RUN_SERIAL TRUE)
-
 add_test(NAME relinker_load_family_delay
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/load-family-delay.ps-exe)

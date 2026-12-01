@@ -550,6 +550,24 @@ int anyps1_host_loop_guest_file_close(int handle)
     return native_host_loop->close_guest_file(handle);
 }
 
+int anyps1_host_loop_load_guest_executable(
+    std::uint32_t* ram,
+    std::uint32_t address,
+    std::uint32_t stack_base,
+    std::uint32_t stack_offset,
+    std::uint32_t* state)
+{
+    if (native_host_loop == nullptr || state == nullptr) return -1;
+    return native_host_loop->load_guest_executable(
+        ram,
+        address,
+        stack_base,
+        stack_offset,
+        state + 0u,
+        state + 1u,
+        state + 2u);
+}
+
 int anyps1_host_loop_disc_open(const char* path, int mode2)
 {
     if (native_host_loop == nullptr) return host_runtime_error();

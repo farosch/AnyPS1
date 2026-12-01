@@ -22,6 +22,28 @@ int main()
             ram.normalized_address != 0x00001000u) {
             throw std::runtime_error("RAM address classification failed");
         }
+        const anyps1::Ps1AddressInfo executable =
+            anyps1::classify_ps1_address(
+                0x80010020u,
+                0x80010000u,
+                0x100u);
+        if (executable.kind != anyps1::Ps1AddressKind::Executable ||
+            executable.normalized_address != 0x00010020u ||
+            executable.offset != 0x20u) {
+            throw std::runtime_error(
+                "executable address classification failed");
+        }
+        const anyps1::Ps1AddressInfo mirrored_executable =
+            anyps1::classify_ps1_address(
+                0xA0010020u,
+                0x80010000u,
+                0x100u);
+        if (mirrored_executable.kind !=
+                anyps1::Ps1AddressKind::Executable ||
+            mirrored_executable.offset != 0x20u) {
+            throw std::runtime_error(
+                "mirrored executable address classification failed");
+        }
         const anyps1::Ps1AddressInfo mirrored_ram =
             anyps1::classify_ps1_address(
                 0xA0600010u,

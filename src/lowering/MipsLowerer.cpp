@@ -10,6 +10,7 @@
 #include "host/HostServices.h"
 
 #include <memory>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <queue>
@@ -206,6 +207,43 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
             continue;
         }
         const std::uint32_t entry_point = read_u32(overlay_data, 0u);
+        const bool psx_executable =
+            overlay_data.size() >= PSX_HEADER_SIZE &&
+            std::memcmp(
+                overlay_data.data(), "PS-X EXE", 8u) == 0;
+        if (psx_executable) {
+            const std::uint32_t psx_entry =
+                read_u32(overlay_data, 0x10u);
+            const std::uint32_t psx_gp =
+                read_u32(overlay_data, 0x14u);
+            const std::uint32_t psx_load =
+                read_u32(overlay_data, 0x18u);
+            const std::uint32_t payload_size =
+                read_u32(overlay_data, 0x1Cu);
+            const std::uint32_t psx_sp =
+                read_u32(overlay_data, 0x30u) +
+                read_u32(overlay_data, 0x34u);
+            const std::uint32_t physical_load =
+                psx_load & 0x1FFFFFFFu;
+            if (payload_size == 0u ||
+                payload_size % 4u != 0u ||
+                payload_size >
+                    overlay_data.size() - PSX_HEADER_SIZE ||
+                physical_load + payload_size > 0x00200000u ||
+                psx_entry < psx_load ||
+                psx_entry >= psx_load + payload_size ||
+                (psx_entry & 3u) != 0u) {
+                continue;
+            }
+            std::vector<unsigned char> payload(
+                overlay_data.begin() + PSX_HEADER_SIZE,
+                overlay_data.begin() + PSX_HEADER_SIZE +
+                    payload_size);
+            overlays.push_back(
+                {psx_load, psx_entry, psx_gp, psx_sp,
+                 std::move(payload), entry.path().string()});
+            continue;
+        }
         std::uint32_t selected_base = 0u;
         for (std::uint32_t base : bases) {
             const std::uint32_t physical_base = base & 0x1FFFFFFFu;
@@ -219,7 +257,7 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
         }
         if (selected_base != 0u) {
             overlays.push_back(
-                {selected_base,
+                {selected_base, entry_point, 0u, 0u,
                  std::move(overlay_data),
                  entry.path().string()});
         }
@@ -633,8 +671,7 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
     if (discover_overlays) {
         for (const MipsExecutableOverlay& overlay :
              discover_guest_overlays(options, data, plan.file_size)) {
-            const std::uint32_t entry =
-                read_u32(overlay.data, 0u);
+            const std::uint32_t entry = overlay.entry_point;
             std::vector<unsigned char> synthetic(
                 PSX_HEADER_SIZE + overlay.data.size(), 0u);
             synthetic[0] = 'P';
@@ -646,11 +683,13 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
             synthetic[6] = 'X';
             synthetic[7] = 'E';
             write_u32(synthetic, 0x10u, entry);
+            write_u32(synthetic, 0x14u, overlay.initial_gp);
             write_u32(synthetic, 0x18u, overlay.load_address);
             write_u32(
                 synthetic,
                 0x1Cu,
                 static_cast<std::uint32_t>(overlay.data.size()));
+            write_u32(synthetic, 0x30u, overlay.initial_sp);
             std::copy(
                 overlay.data.begin(),
                 overlay.data.end(),
