@@ -129,6 +129,39 @@ std::set<std::uint32_t> indirect_ram_pointer_slots(
     return slots;
 }
 
+std::vector<std::uint32_t> discover_post_return_targets(
+    const std::vector<unsigned char>& data,
+    std::uint32_t load_address,
+    std::uint32_t file_size)
+{
+    std::vector<std::uint32_t> targets;
+    const std::uint32_t words = file_size / 4u;
+    for (std::uint32_t index = 0u; index + 2u < words; ++index) {
+        const std::uint32_t instruction =
+            read_u32(data, PSX_HEADER_SIZE + index * 4u);
+        if ((instruction >> 26u) != 0u ||
+            (instruction & 0x3fu) != 0x08u ||
+            ((instruction >> 21u) & 31u) != 31u) {
+            continue;
+        }
+        const std::uint32_t delay =
+            read_u32(data, PSX_HEADER_SIZE + (index + 1u) * 4u);
+        const std::uint32_t target_address =
+            load_address + (index + 2u) * 4u;
+        const std::uint32_t target =
+            read_u32(data, PSX_HEADER_SIZE + (index + 2u) * 4u);
+        if (delay != 0u ||
+            !build_mips_instruction_ir(target_address, target).supported ||
+            classify_payload_region(
+                target_address, target, true) !=
+                PayloadRegionKind::Instruction) {
+            continue;
+        }
+        targets.push_back(target_address);
+    }
+    return targets;
+}
+
 std::vector<MipsExecutableOverlay> discover_guest_overlays(
     const RelinkOptions& options,
     const std::vector<unsigned char>& data,
@@ -477,6 +510,45 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
         bool added = false;
         const std::set<std::uint32_t> current = plan.emittable_leaders;
         for (std::uint32_t address : current) {
+            std::uint32_t current_instruction = 0u;
+            if (address >= plan.load_address &&
+                address + 4u <= plan.load_address + plan.file_size) {
+                current_instruction = read_psx32(
+                    data,
+                    PSX_HEADER_SIZE + address - plan.load_address);
+                const MipsInstructionIr current_ir =
+                    build_mips_instruction_ir(
+                        address, current_instruction);
+                const bool is_call =
+                    (current_ir.kind == MipsInstructionKind::Jump &&
+                     current_ir.opcode == 0x03u) ||
+                    current_ir.kind == MipsInstructionKind::Jalr;
+                const std::uint32_t continuation = address + 8u;
+                if (is_call &&
+                    continuation >= plan.load_address &&
+                    continuation < plan.load_address + plan.file_size) {
+                    const std::uint32_t continuation_instruction =
+                        read_psx32(
+                            data,
+                            PSX_HEADER_SIZE +
+                            continuation - plan.load_address);
+                    const PayloadRegionKind continuation_region =
+                        classify_payload_region(
+                            continuation,
+                            continuation_instruction,
+                            true);
+                    if (continuation_region ==
+                            PayloadRegionKind::Instruction &&
+                        build_mips_instruction_ir(
+                            continuation,
+                            continuation_instruction).supported &&
+                        plan.emittable_leaders
+                            .insert(continuation).second) {
+                        plan.leaders.insert(continuation);
+                        added = true;
+                    }
+                }
+            }
             const std::uint32_t next = address + 4u;
             if (next >= plan.load_address + plan.file_size) continue;
             const std::uint32_t offset = next - plan.load_address;
@@ -487,6 +559,34 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 build_mips_instruction_ir(next, instruction);
             const PayloadRegionKind region =
                 classify_payload_region(next, instruction, true);
+            if (ir.supported &&
+                region == PayloadRegionKind::Instruction &&
+                ((ir.kind == MipsInstructionKind::Jump &&
+                  ir.opcode == 0x03u) ||
+                 ir.kind == MipsInstructionKind::Jalr)) {
+                const std::uint32_t continuation = next + 8u;
+                if (continuation >= plan.load_address &&
+                    continuation < plan.load_address + plan.file_size) {
+                    const std::uint32_t continuation_instruction =
+                        read_psx32(
+                            data,
+                            PSX_HEADER_SIZE +
+                            continuation - plan.load_address);
+                    if (classify_payload_region(
+                            continuation,
+                            continuation_instruction,
+                            true) ==
+                            PayloadRegionKind::Instruction &&
+                        build_mips_instruction_ir(
+                            continuation,
+                            continuation_instruction).supported &&
+                        plan.emittable_leaders
+                            .insert(continuation).second) {
+                        plan.leaders.insert(continuation);
+                        added = true;
+                    }
+                }
+            }
             if (!ir.supported ||
                 region == PayloadRegionKind::EmbeddedData ||
                 ir.kind == MipsInstructionKind::Branch ||
@@ -503,10 +603,32 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
         }
         if (!added) break;
     }
+    for (std::uint32_t target : discover_post_return_targets(
+             data, plan.load_address, plan.file_size)) {
+        plan.leaders.insert(target);
+        plan.emittable_leaders.insert(target);
+    }
     for (const auto& slot :
          discover_payload_pointer_slots(
              data, plan.load_address, plan.file_size)) {
         plan.ram_pointer_initializers[slot.first] = slot.second;
+    }
+    for (std::uint32_t address : plan.leaders) {
+        if (address < plan.load_address ||
+            address >= plan.load_address + plan.file_size ||
+            (address & 3u) != 0u) {
+            continue;
+        }
+        const std::uint32_t offset = address - plan.load_address;
+        if (offset + 4u > plan.file_size) continue;
+        const std::uint32_t instruction =
+            read_psx32(data, PSX_HEADER_SIZE + offset);
+        const PayloadRegionKind region =
+            classify_payload_region(address, instruction, true);
+        if (region == PayloadRegionKind::Instruction &&
+            build_mips_instruction_ir(address, instruction).supported) {
+            plan.emittable_leaders.insert(address);
+        }
     }
     if (discover_overlays) {
         for (const MipsExecutableOverlay& overlay :

@@ -48,6 +48,12 @@ int main()
             dma.base != 0x1F801080u) {
             throw std::runtime_error("DMA MMIO classification failed");
         }
+        const anyps1::Ps1MmioInfo common_delay =
+            anyps1::map_ps1_mmio(0x1F801020u);
+        if (common_delay.kind != anyps1::Ps1MmioKind::MemoryControl) {
+            throw std::runtime_error(
+                "memory-control MMIO classification failed");
+        }
 
         const anyps1::Ps1MmioInfo gpu =
             anyps1::map_ps1_mmio(0x1F801810u);

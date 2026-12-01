@@ -2327,10 +2327,14 @@ void MipsLinuxLowerer::lower(
                     });
                 source << "bios_dynamic_preserve_return:\n";
                 source << "movl 124(%r12), %eax\n";
+                source << "movl $31, trace_target_register(%rip)\n";
+                source << "movl %eax, trace_target_value(%rip)\n";
                 source << "jmp indirect_jump\n";
                 source << "bios_dynamic_return:\n";
                 source << "movl $0, 8(%r12)\n";
                 source << "movl 124(%r12), %eax\n";
+                source << "movl $31, trace_target_register(%rip)\n";
+                source << "movl %eax, trace_target_value(%rip)\n";
                 source << "jmp indirect_jump\n";
                 }
             }

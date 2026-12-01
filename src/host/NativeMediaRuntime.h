@@ -17,6 +17,8 @@ struct NativeMediaRuntime {
         FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
 
     std::uint32_t controller_buttons = 0xFFFFu;
+    std::array<std::uint32_t, 9u> memory_control{};
+    std::uint32_t ram_size_config = 0;
     std::uint32_t timer_cycles = 0;
     std::uint32_t frame_cycles = 0;
     std::array<std::uint32_t, 3u> timer_current{};

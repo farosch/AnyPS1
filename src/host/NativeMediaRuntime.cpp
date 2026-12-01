@@ -13,6 +13,11 @@ void NativeMediaRuntime::set_controller_state(std::uint32_t buttons)
 
 std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 {
+    if (address >= 0x1F801000u && address <= 0x1F801020u &&
+        (address & 3u) == 0u) {
+        return memory_control[(address - 0x1F801000u) >> 2u];
+    }
+    if (address == 0x1F801060u) return ram_size_config;
     if (address >= 0x1F801800u && address <= 0x1F801803u) return cd_port.read(address & 3u);
     if (address >= 0x1F801100u && address < 0x1F801128u) {
         const std::uint32_t timer = (address - 0x1F801100u) / 0x10u;
@@ -77,6 +82,15 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 
 int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const std::uint32_t* ram)
 {
+    if (address >= 0x1F801000u && address <= 0x1F801020u &&
+        (address & 3u) == 0u) {
+        memory_control[(address - 0x1F801000u) >> 2u] = value;
+        return 0;
+    }
+    if (address == 0x1F801060u) {
+        ram_size_config = value;
+        return 0;
+    }
     if (address >= 0x1F801100u && address < 0x1F801128u) {
         const std::uint32_t timer = (address - 0x1F801100u) / 0x10u;
         const std::uint32_t register_offset =

@@ -1,0 +1,15 @@
+{
+  "kind": "psx_exe",
+  "description": "Call A0 printf through a JR wrapper and verify that the direct-call continuation leader is emitted for the BIOS return target.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 28,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    201342980, 0, 604241920, 12, 604635296, 20971528, 604569663
+  ]
+}

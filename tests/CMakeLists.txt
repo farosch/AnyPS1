@@ -154,6 +154,9 @@ add_test(NAME relinker_native_bios_strcmp
 add_test(NAME relinker_native_bios_guest_file
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-guest-file.ps-exe)
+add_test(NAME relinker_native_bios_return_leader
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-bios-return-leader.ps-exe)
 add_test(NAME relinker_native_bios_overlay
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-overlay.ps-exe)
@@ -176,6 +179,7 @@ set_tests_properties(
     relinker_native_startup_loop
     relinker_native_bios_init_heap
     relinker_native_bios_guest_file
+    relinker_native_bios_return_leader
     relinker_native_bios_overlay
     relinker_native_bios_rfe_noirq
     relinker_native_load_delay
@@ -332,6 +336,10 @@ add_test(NAME pe_bios_guest_file
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-guest-file.ps-exe)
+add_test(NAME pe_bios_return_leader
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-return-leader.ps-exe)
 add_test(NAME pe_bios_overlay
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>

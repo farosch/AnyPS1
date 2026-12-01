@@ -43,7 +43,11 @@
   payloads are now discovered and directly lowered as additional native
   code regions. No-IRQ B0 `ReturnFromException` calls now return to the
   caller; the original-disc ELF then reaches MMIO `0x1F801020` value
-  `0x1325`, where the host device mapping is explicitly unimplemented.
+  `0x1325`, which is now latched as generic PS1 memory-control state.
+  Direct-call and post-return entry discovery now covers native BIOS
+  return continuations and dynamically entered functions. The reference
+  ELF progresses through multiple IRQ entries and next reaches an
+  explicit memory-fault exit.
 - [ ] Verify first-frame progress with a matching raw disc 1 track. The
   extracted-files-only Windows smoke reaches the sector reader, with zero
   VRAM writes and changed frames before the missing-track diagnostic.

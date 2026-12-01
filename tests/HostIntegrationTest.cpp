@@ -761,6 +761,13 @@ int main()
                 devices.gpu_display_height != 240u) {
                 throw std::runtime_error("native GP1 display mode failed");
             }
+            if (devices.write(0x1F801020u, 0x1325u) != 0 ||
+                devices.read(0x1F801020u) != 0x1325u ||
+                devices.write(0x1F801060u, 0x00000B88u) != 0 ||
+                devices.read(0x1F801060u) != 0x00000B88u) {
+                throw std::runtime_error(
+                    "native memory-control latch state failed");
+            }
             const int dma_madr_status =
                 devices.write(0x1F8010A0u, 0x00100000u);
             const int dma_bcr_status =

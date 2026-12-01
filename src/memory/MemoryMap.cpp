@@ -53,6 +53,13 @@ Ps1AddressInfo classify_ps1_address(
 Ps1MmioInfo map_ps1_mmio(std::uint32_t address)
 {
     normalize_ps1_address(address);
+    if ((address >= 0x1F801000u && address <= 0x1F801020u) ||
+        address == 0x1F801060u) {
+        return {Ps1MmioKind::MemoryControl,
+                0x1F801000u,
+                0x1F801064u,
+                "native PS1 memory and delay configuration latches"};
+    }
     if (address >= 0x1F801080u && address < 0x1F801100u) {
         return {Ps1MmioKind::Dma,
                 0x1F801080u,
