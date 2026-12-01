@@ -12,6 +12,13 @@
   Real-disc XA/CD-DA inventory is reproducible across repeated runs, with
   deterministic sector, peak, FNV-1a, and SHA-256 evidence. Relinked
   cross-game SDL audio output remains open until real gameplay smoke is verified.
+- [x] Correct MGS static coverage classification. The 145 reported gaps were
+  data-table words falsely reached because the Python audit treated the
+  fallthrough after an unconditional `J` as code; it now matches native CFG
+  semantics. Reserved opcode-0x34 and COP0 encoding checks also match the C++
+  payload classifier. Disc 1 and Disc 2 MGS executables now report zero
+  unsupported reachable instructions; five conservative unknown words remain
+  in a clearly data-shaped table rather than lowerable instructions.
 - [ ] Restore Tony Hawk past JR `0x800AF504`; the native runtime incorrectly
   reaches embedded data at `0x800AF510`. GPU output remains zero.
   Zero/JALR targets and low return addresses are reported explicitly; preserve

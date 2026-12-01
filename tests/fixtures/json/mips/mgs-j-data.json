@@ -1,0 +1,17 @@
+{
+  "kind": "psx_exe",
+  "description": "A real unconditional jump must not make data at PC+8 reachable. The branch-shaped words model the MGS data table around 0x8009FA90.",
+  "header": {
+    "initial_pc": 2147549184,
+    "load_address": 2147549184,
+    "file_size": 24
+  },
+  "instructions": [
+    134217732,
+    0,
+    268439552,
+    0,
+    12,
+    0
+  ]
+}

@@ -101,11 +101,27 @@ def classify_payload_region(word: int) -> str:
         return "instruction" if rt in (0x00, 0x01, 0x10, 0x11) else "unknown"
     if opcode == 0x10:
         rs = (word >> 21) & 0x1F
-        return "instruction" if rs in (0x00, 0x02, 0x04, 0x06, 0x08, 0x0C, 0x10) else "unknown"
+        if rs in (0x08, 0x0C):
+            return (
+                "instruction"
+                if ((word >> 16) & 0x1F) <= 3
+                else "unknown"
+            )
+        if rs == 0x10:
+            return (
+                "instruction"
+                if (word & 0x3F) in (0x01, 0x02, 0x06, 0x08, 0x10)
+                else "unknown"
+            )
+        return (
+            "instruction"
+            if rs in (0x00, 0x02, 0x04, 0x06)
+            else "unknown"
+        )
     if opcode == 0x12:
         rs = (word >> 21) & 0x1F
         return "instruction" if rs in (0x00, 0x02, 0x04, 0x06, 0x12) or rs >= 16 else "unknown"
-    if opcode in (0x3C, 0x3D, 0x3F):
+    if opcode in (0x34, 0x35, 0x36, 0x37, 0x3C, 0x3D, 0x3F):
         return "unknown"
     if 1 <= opcode <= 15 or 32 <= opcode <= 59:
         return "instruction"
@@ -260,8 +276,10 @@ def reachable_leaders(psx_data: bytes) -> tuple[int, int, set[int]]:
             target = ((address + 4) & 0xF0000000) | ((word & 0x03FFFFFF) << 2)
             leaders.add(target)
             work.append(target)
-            leaders.add(address + 8)
-            work.append(address + 8)
+            if opcode == 0x03 or (target & 0xFF000000) in (
+                    0xA0000000, 0xB0000000, 0xC0000000):
+                leaders.add(address + 8)
+                work.append(address + 8)
         elif not (opcode == 0 and special in (0x08, 0x09, 0x0C, 0x0D)):
             leaders.add(address + 4)
             work.append(address + 4)
