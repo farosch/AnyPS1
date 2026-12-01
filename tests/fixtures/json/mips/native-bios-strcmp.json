@@ -1,0 +1,19 @@
+{
+  "kind": "psx_exe",
+  "description": "Call A0 strcmp with equal guest strings, then with strings whose first mismatch is negative. Exit successfully only when both results are correct.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 144,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    1006927873, 881066096, 1006993409, 883228792, 604569623,
+    604504224, 16840713, 0, 339738637, 0, 1006927873, 881066112,
+    1006993409, 883228808, 604569623, 16840713, 0, 604110847,
+    339804163, 0, 604241920, 12, 604569679, 16840713, 0, 0, 0, 0,
+    1162690899, 0, 1162690899, 0, 1145258561, 0, 1162035777, 0
+  ]
+}

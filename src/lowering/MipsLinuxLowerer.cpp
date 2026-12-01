@@ -89,9 +89,10 @@ bool is_shared_runtime_symbol(const std::string& line)
         "dispatch_pending_irq:", "dispatch_pending_irq_done:",
         "bios_irq_return:", "bios_irq_reset:", "bios_irq_hook:",
         "bios_copy_memory:", "bios_copy_string:", "bios_compare_strings:",
+        "bios_compare_strings_unbounded:",
         "bios_save_regs:",
         "bios_b0_dynamic:", "bios_a0_dynamic:", "bios_c0_dynamic:",
-        "bios_dynamic_return:",
+        "bios_dynamic_return:", "bios_dynamic_preserve_return:",
         "native_completion_exit:"
     };
     for (const char* symbol : symbols) {
@@ -101,6 +102,7 @@ bool is_shared_runtime_symbol(const std::string& line)
         line.find("bios_a0_jalr_") == 0u ||
         line.find("bios_c0_jalr_") == 0u ||
         line.find("bios_jalr_return_") == 0u ||
+        line.find("bios_jalr_preserve_return_") == 0u ||
         line.find("jalr_dispatch_") == 0u) {
         if (!line.empty() && line.back() == ':') return true;
     }
@@ -784,11 +786,15 @@ void MipsLinuxLowerer::lower(
     source << "movl %r11d, 24(%r12)\n";
     source << "ret\n";
     source << "bios_compare_strings:\n";
+    source << "movl 24(%r12), %ecx\n";
+    source << "jmp bios_compare_strings_bounded\n";
+    source << "bios_compare_strings_unbounded:\n";
+    source << "movl $0x200000, %ecx\n";
+    source << "bios_compare_strings_bounded:\n";
     source << "movl 16(%r12), %r8d\n";
     source << "andl $0x1FFFFFFF, %r8d\n";
     source << "movl 20(%r12), %r9d\n";
     source << "andl $0x1FFFFFFF, %r9d\n";
-    source << "movl 24(%r12), %ecx\n";
     source << "movl $0, 8(%r12)\n";
     source << "testl %ecx, %ecx\n";
     source << "jz bios_compare_strings_done\n";
@@ -2198,6 +2204,8 @@ void MipsLinuxLowerer::lower(
                                        ? "jne 1f\n"
                                        : function == 0x49u
                                        ? "jne 2f\n"
+                                       : function == 0x17u
+                                       ? "jne 6f\n"
                                        : function == 0x2Au
                                        ? "jne 3f\n"
                                        : function == 0x18u
@@ -2214,18 +2222,21 @@ void MipsLinuxLowerer::lower(
                             output << "movl 16(%r12), %esi\n";
                             output << "call anyps1_host_loop_gpu_write\n";
                             output << "movl %eax, 8(%r12)\n";
-                            output << "jmp bios_dynamic_return\n2:\n";
+                            output << "jmp bios_dynamic_preserve_return\n2:\n";
+                        } else if (function == 0x17u) {
+                            output << "call bios_compare_strings_unbounded\n";
+                            output << "jmp bios_dynamic_preserve_return\n6:\n";
                         } else if (function == 0x2Au) {
                             output << "jne 3f\n";
                             output << "call bios_copy_memory\n";
-                            output << "jmp bios_dynamic_return\n3:\n";
+                            output << "jmp bios_dynamic_preserve_return\n3:\n";
                         } else if (function == 0x18u) {
                             output << "call bios_compare_strings\n";
-                            output << "jmp bios_dynamic_return\n5:\n";
+                            output << "jmp bios_dynamic_preserve_return\n5:\n";
                         } else if (function == 0x19u) {
                             output << "jne 4f\n";
                             output << "call bios_copy_string\n";
-                            output << "jmp bios_dynamic_return\n4:\n";
+                            output << "jmp bios_dynamic_preserve_return\n4:\n";
                         }
                     },
                     [](std::ofstream& output, std::uint32_t) {
@@ -2252,6 +2263,9 @@ void MipsLinuxLowerer::lower(
                     [](std::ofstream& output, std::uint32_t) {
                         output << "jmp unsupported_bios_exit\n";
                     });
+                source << "bios_dynamic_preserve_return:\n";
+                source << "movl 124(%r12), %eax\n";
+                source << "jmp indirect_jump\n";
                 source << "bios_dynamic_return:\n";
                 source << "movl $0, 8(%r12)\n";
                 source << "movl 124(%r12), %eax\n";
@@ -2265,6 +2279,8 @@ void MipsLinuxLowerer::lower(
             const std::string c0_label = "bios_c0_jalr" + suffix.str();
             const std::string a0_label = "bios_a0_jalr" + suffix.str();
             const std::string return_label = "bios_jalr_return" + suffix.str();
+            const std::string preserve_return_label =
+                "bios_jalr_preserve_return" + suffix.str();
             const std::string dispatch_label = "jalr_dispatch" + suffix.str();
             source << "movl " << rs * 4 << "(%r12), %eax\n";
             source << "pushq %rax\n";
@@ -2331,9 +2347,10 @@ void MipsLinuxLowerer::lower(
                 [](std::ofstream& output, std::uint32_t) {
                     output << "movl 36(%r12), %ecx\n";
                 },
-                [&return_label](std::ofstream& output,
-                                std::uint32_t,
-                                std::uint32_t function) {
+                [&return_label, &preserve_return_label](
+                    std::ofstream& output,
+                    std::uint32_t,
+                    std::uint32_t function) {
                     output << "cmpl $0x" << std::hex << function
                            << std::dec << ", %ecx\n";
                     if (function == 0x13u) {
@@ -2349,19 +2366,23 @@ void MipsLinuxLowerer::lower(
                         output << "movl 16(%r12), %esi\n";
                         output << "call anyps1_host_loop_gpu_write\n";
                         output << "movl %eax, 8(%r12)\n";
-                        output << "jmp " << return_label << "\n2:\n";
+                        output << "jmp " << preserve_return_label << "\n2:\n";
+                    } else if (function == 0x17u) {
+                        output << "jne 6f\n";
+                        output << "call bios_compare_strings_unbounded\n";
+                        output << "jmp " << preserve_return_label << "\n6:\n";
                     } else if (function == 0x2Au) {
                         output << "jne 3f\n";
                         output << "call bios_copy_memory\n";
-                        output << "jmp " << return_label << "\n3:\n";
+                        output << "jmp " << preserve_return_label << "\n3:\n";
                     } else if (function == 0x18u) {
                         output << "jne 5f\n";
                         output << "call bios_compare_strings\n";
-                        output << "jmp " << return_label << "\n5:\n";
+                        output << "jmp " << preserve_return_label << "\n5:\n";
                     } else if (function == 0x19u) {
                         output << "jne 4f\n";
                         output << "call bios_copy_string\n";
-                        output << "jmp " << return_label << "\n4:\n";
+                        output << "jmp " << preserve_return_label << "\n4:\n";
                     } else {
                         output << "je " << return_label << "\n";
                     }
@@ -2386,6 +2407,8 @@ void MipsLinuxLowerer::lower(
                 [](std::ofstream& output, std::uint32_t) {
                     output << "jmp unsupported_bios_exit\n";
                 });
+            source << preserve_return_label << ":\n";
+            emit_label_jump(address + 8);
             source << return_label << ":\n";
             source << "movl $0, 8(%r12)\n";
             emit_label_jump(address + 8);

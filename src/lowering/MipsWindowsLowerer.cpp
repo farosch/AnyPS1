@@ -575,6 +575,10 @@ static bool compare_guest_strings(
     }
     result=0;return true;
 }
+static bool compare_guest_strings_unbounded(
+    uint32_t first,uint32_t second,uint32_t& result){
+    return compare_guest_strings(first,second,sizeof(ram),result);
+}
 static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     if(!host_bios_supported(vector,function)){
         write_windows_trace("unsupported_bios_vector=",vector);
@@ -596,6 +600,13 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }else if(vector==0xa0u&&function==0x49u){
         regs[2]=(uint32_t)host_mmio_write(0x1F801810u,regs[4]);
         next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x17u){
+        if(!compare_guest_strings_unbounded(regs[4],regs[5],regs[2])){
+            write_windows_trace("invalid_bios_string_compare_first=",regs[4]);
+            write_windows_trace("invalid_bios_string_compare_second=",regs[5]);
+            ExitProcess(17u);
+        }
+        next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xa0u&&function==0x18u){
         if(!compare_guest_strings(regs[4],regs[5],regs[6],regs[2])){
             write_windows_trace("invalid_bios_string_compare_first=",regs[4]);
@@ -603,12 +614,14 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             write_windows_trace("invalid_bios_string_compare_size=",regs[6]);
             ExitProcess(17u);
         }
+        next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xa0u&&function==0x19u){
         if(!copy_guest_string(regs[4],regs[5],regs[2])){
             write_windows_trace("invalid_bios_string_copy_destination=",regs[4]);
             write_windows_trace("invalid_bios_string_copy_source=",regs[5]);
             ExitProcess(17u);
         }
+        next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xa0u&&function==0x2au){
         if(!copy_guest_memory(regs[4],regs[5],regs[6])){
             write_windows_trace("invalid_bios_memory_copy_destination=",regs[4]);
@@ -617,6 +630,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             ExitProcess(17u);
         }
         regs[2]=regs[4];
+        next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xb0u&&function==0x19u){
         jump_buffer(regs[4]);irq_buffer=regs[4];
     }else if(vector==0xb0u&&function==0x18u){

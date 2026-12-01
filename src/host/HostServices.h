@@ -70,6 +70,7 @@ enum class Ps1BiosCallKind {
     A0CdRemove,
     A0Printf,
     A0GpuCw,
+    A0Strcmp,
     A0Strncmp,
     A0Strcpy,
     A0Memcpy,
