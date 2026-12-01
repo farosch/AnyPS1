@@ -41,8 +41,9 @@
   generic B0 `sim:`/`cdrom:` file aliases, loads `DRA.BIN`, and jumps to
   its authentic overlay entry `0x800E3988`. Matching `sim:`/`cdrom:`
   payloads are now discovered and directly lowered as additional native
-  code regions. Native Linux startup currently stops earlier at B0
-  `ReturnFromException` state; continue that interrupt-context gap.
+  code regions. No-IRQ B0 `ReturnFromException` calls now return to the
+  caller; the original-disc ELF then reaches MMIO `0x1F801020` value
+  `0x1325`, where the host device mapping is explicitly unimplemented.
 - [ ] Verify first-frame progress with a matching raw disc 1 track. The
   extracted-files-only Windows smoke reaches the sector reader, with zero
   VRAM writes and changed frames before the missing-track diagnostic.

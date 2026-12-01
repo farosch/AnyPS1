@@ -911,7 +911,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }else if(vector==0xb0u&&function==0x18u){
         irq_buffer=0;
     }else if(vector==0xb0u&&function==0x17u){
-        if(!irq_active){write_windows_trace("outside_irq_return=",pc);ExitProcess(17u);}
+        if(!irq_active){next_pc=regs[31];pending_target=regs[31];delay_remaining=0u;return;}
         memcpy(regs,irq_saved_regs,sizeof(regs));
         hi_value=irq_saved_hi;lo_value=irq_saved_lo;cop0[12]=irq_saved_status;
         irq_active=0;next_pc=irq_saved_pc;delay_remaining=0;return;

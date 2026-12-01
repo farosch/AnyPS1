@@ -688,6 +688,11 @@ void MipsLinuxLowerer::lower(
     source << "dispatch_pending_irq_done:\n";
     source << "ret\n";
     source << "bios_irq_return:\n";
+    source << "cmpl $0, irq_active(%rip)\n";
+    source << "jne bios_irq_return_saved\n";
+    source << "movl 124(%r12), %eax\n";
+    source << "jmp indirect_jump\n";
+    source << "bios_irq_return_saved:\n";
     static const std::uint32_t jump_registers[] =
         {31u,29u,30u,16u,17u,18u,19u,20u,21u,22u,23u,28u};
     for (std::size_t index = 0u; index < 12u; ++index) {
