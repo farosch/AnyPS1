@@ -414,6 +414,10 @@ void anyps1_host_loop_trace_bios_gap(
     std::uint32_t source_pc,
     std::uint32_t vector,
     std::uint32_t function);
+void anyps1_host_loop_trace_mmio_store(
+    std::uint32_t guest_pc,
+    std::uint32_t address,
+    std::uint32_t value);
 std::uint32_t anyps1_host_loop_frame_count();
 std::uint32_t anyps1_host_loop_presented_frame_count();
 std::uint32_t anyps1_host_loop_changed_frame_count();

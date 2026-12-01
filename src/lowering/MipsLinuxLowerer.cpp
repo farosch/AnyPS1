@@ -1334,8 +1334,12 @@ void MipsLinuxLowerer::lower(
             source << "jae mmio_exit\n";
             source << "cmpl $" << (0x1F802001u - access_size) << ", %ecx\n";
             source << "jae mmio_exit\n";
-            source << "movl %ecx, %edi\n";
-            source << "movl " << rt * 4 << "(%r12), %esi\n";
+            source << "movl %ecx, %r15d\n";
+            source << "movl $" << address << ", %edi\n";
+            source << "movl %ecx, %esi\n";
+            source << "movl " << rt * 4 << "(%r12), %edx\n";
+            source << "call anyps1_host_loop_trace_mmio_store\n";
+            source << "movl %r15d, %ecx\n";
             source << "movl %ecx, %edi\n";
             source << "movl " << rt * 4 << "(%r12), %esi\n";
             source << "leaq ram(%rip), %rdx\n";

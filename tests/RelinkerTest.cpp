@@ -382,6 +382,9 @@ int main(int argc, char** argv)
             source_text.find("dma_source_native") == std::string::npos ||
             source_text.find("dma_bcr_native") == std::string::npos ||
             source_text.find("dma_chcr_native") == std::string::npos ||
+            source_text.find("dma_source_native") == std::string::npos ||
+            source_text.find("dma_bcr_native") == std::string::npos ||
+            source_text.find("dma_chcr_native") == std::string::npos ||
             source_text.find("jr_source_pc") == std::string::npos ||
             source_text.find("jalr_source_pc") == std::string::npos ||
             source_text.find("else if(special==6)regs[rd]=regs[rt]>>(regs[rs]&31u)") == std::string::npos ||

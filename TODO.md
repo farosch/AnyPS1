@@ -24,11 +24,20 @@
   `0x1F8010A4`, or `0x1F8010A8`. The live executable is therefore not reaching
   the GPU DMA2 register sequence; this gap must be fixed generically in
   effective-address construction/store lowering, not by assuming DMA activation.
+  Guest-PC tracing resolved these live writes: FFVII PC `0x8003D2AC` stores
+  `0x33333333` to IRQ/MMIO-adjacent `0x1F8010F0`, and PC `0x8003D924` stores
+  `0` to `0x1F8010F4`. Their executable pointer table contains IRQ/timer
+  addresses, so these are peripheral control writes rather than GPU DMA2 setup.
   A synthetic MADR/BCR/CHCR setup fixture now verifies Linux host MMIO delivery
   for MADR `0x00100000`, BCR/CHCR setup `0x00000401`, and Windows PE source
   state for the DMA register fields. The live FFVII smoke remains unchanged:
   the fixture proves lowering, while the live executable still never delivers
   nonzero GPU DMA2 register writes.
+  Guest MMIO store tracing identified two live FFVII DMA-range writes:
+  PC `0x8003D2AC` stores `0x33333333` at `0x1F8010F0`, and PC `0x8003D924`
+  stores `0` at `0x1F8010F4`. No guest store to GPU DMA2 MADR/BCR/CHCR
+  `0x1F8010A0/A4/A8` was observed; resolve the startup CFG/address sequence
+  that should precede those GPU DMA writes.
 - [x] Restore MGS1/MGS2 startup past COP0 instruction
   `0x42080154` at reachable PC `0x800A2874`; both discs stopped before GPU
   activity in 20-second smokes; live GPU/VRAM output remained zero.

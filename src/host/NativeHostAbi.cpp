@@ -214,6 +214,21 @@ void anyps1_host_loop_trace_bios_gap(
         static_cast<unsigned>(function));
 }
 
+void anyps1_host_loop_trace_mmio_store(
+    std::uint32_t guest_pc,
+    std::uint32_t address,
+    std::uint32_t value)
+{
+    if (address >= 0x1F801080u && address < 0x1F801100u) {
+        std::fprintf(
+            stderr,
+            "runtime_mmio_store guest_pc=0x%08x address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(guest_pc),
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
+}
+
 
 
 std::uint32_t anyps1_host_loop_frame_count()
