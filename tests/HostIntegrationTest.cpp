@@ -549,6 +549,10 @@ int main()
             cd_left[0] = 12000;
             cd_right[0] = -12000;
             devices.submit_cd_audio(cd_left, cd_right, 735u);
+            if (devices.cd_da_sample_frame_count_value() != 735u) {
+                throw std::runtime_error(
+                    "CD-DA frame count did not advance exactly");
+            }
             devices.tick(1u);
             std::int16_t left[735]{};
             std::int16_t right[735]{};
@@ -628,8 +632,8 @@ int main()
                 throw std::runtime_error("DMA channel audit register mismatch");
             }
             devices.write(0x1F801090u, 0x00000200u);
-            devices.write(0x1F801094u, 0x00010001u);
-            devices.write(0x1F801098u, 0x01000401u);
+            devices.write(0x1F801094u, 0x00020001u);
+            devices.write(0x1F801098u, 0x01000201u);
             devices.write(0x1F8010B0u, 0x00000300u);
             devices.write(0x1F8010B4u, 0x00010001u);
             devices.write(0x1F8010B8u, 0x01000401u);
@@ -638,6 +642,22 @@ int main()
                 devices.dma_channel_completed_value(1u) ||
                 devices.dma_channel_completed_value(3u)) {
                 throw std::runtime_error("DMA1/DMA3 channel audit mismatch");
+            }
+            if (devices.dma_channel_block_value(1u) != 0x00020001u ||
+                devices.dma_channel_control_value(1u) != 0x01000201u) {
+                throw std::runtime_error("DMA1 XA setup registers mismatch");
+            }
+            std::array<std::uint32_t, 524288u> xa_ram{};
+            xa_ram[0x200u >> 2u] = 0x12340001u;
+            xa_ram[0x204u >> 2u] = 0x56780002u;
+            if (devices.execute_dma_channel(1u, xa_ram.data()) != 0 ||
+                devices.dma_channel_words_value(1u) != 2u ||
+                devices.xa_sample_frame_count_value() != 1u) {
+                throw std::runtime_error(
+                    "DMA1 XA timing audit failed: words=" +
+                    std::to_string(devices.dma_channel_words_value(1u)) +
+                    ", xa_frames=" +
+                    std::to_string(devices.xa_sample_frame_count_value()));
             }
             {
                 std::array<std::uint32_t, 524288u> cycle_ram{};

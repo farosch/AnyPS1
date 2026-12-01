@@ -83,6 +83,8 @@
 - [ ] Verify real gameplay audio relinking across the same reference games.
   SDL3 audio and SPU state bridges exist, but XA/CD-DA source writes and
   timing need cross-game verification.
+  Synthetic DMA1 XA frame counting and CD-DA frame accounting now pass host
+  fixtures; real-disc peak/checksum verification remains open.
 - [ ] Verify Tomorrow Never Dies first-frame startup. The PAL Europe disc
   image boots `SLES_013.24` on Windows and advances through 249 host frames
   with real CD/SPU/DMA state. DMA source `0x1e010`, CHCR
@@ -135,3 +137,5 @@
   Add cross-game XA/CD-DA timing fixtures, verify channel volume/ADSR state,
   and compare generated audio peaks/checksums rather than only SPU register
   write counters.
+  Generic synthetic timing fixtures are present; real-disc cross-game output
+  verification remains open.

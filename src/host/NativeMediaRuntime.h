@@ -32,6 +32,9 @@ struct NativeMediaRuntime {
     std::uint32_t interrupt_status = 0;
     std::uint32_t interrupt_mask = 0;
     std::uint64_t spu_sample_clock = 0;
+    std::uint64_t spu_dma_word_count = 0;
+    std::uint64_t xa_sample_frame_count = 0;
+    std::uint64_t cd_da_sample_frame_count = 0;
     std::uint32_t spu_control = 0;
     std::uint32_t spu_status = 0;
     std::uint32_t spu_cd_volume_left = 0;
@@ -77,6 +80,7 @@ struct NativeMediaRuntime {
     std::array<std::uint32_t, 4u> dma_channel_bcr{};
     std::array<std::uint32_t, 4u> dma_channel_chcr{};
     std::array<bool, 4u> dma_channel_completed{};
+    std::array<std::uint64_t, 4u> dma_channel_words{};
     std::uint32_t dma_interrupt_control = 0u;
     std::uint32_t gpu_display_x = 0u;
     std::uint32_t gpu_display_y = 0u;
@@ -126,9 +130,13 @@ struct NativeMediaRuntime {
     std::uint32_t dma_channel_block_value(std::uint32_t channel) const;
     std::uint32_t dma_channel_control_value(std::uint32_t channel) const;
     bool dma_channel_completed_value(std::uint32_t channel) const;
+    std::uint64_t dma_channel_words_value(std::uint32_t channel) const;
     std::uint32_t timer_current_value(std::uint32_t timer) const;
     std::uint32_t timer_mode_value(std::uint32_t timer) const;
     std::uint32_t timer_target_value(std::uint32_t timer) const;
+    std::uint64_t spu_dma_word_count_value() const;
+    std::uint64_t xa_sample_frame_count_value() const;
+    std::uint64_t cd_da_sample_frame_count_value() const;
     void submit_cd_audio(
         const std::int16_t* left,
         const std::int16_t* right,
