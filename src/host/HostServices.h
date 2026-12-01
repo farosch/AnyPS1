@@ -374,6 +374,22 @@ public:
         std::size_t size,
         std::string& error);
     void close_memory_card(int slot);
+    int open_guest_file(
+        const std::uint32_t* ram,
+        std::uint32_t address,
+        bool write);
+    int read_guest_file(
+        int handle,
+        std::uint32_t* ram,
+        std::uint32_t address,
+        std::size_t size);
+    int write_guest_file(
+        int handle,
+        const std::uint32_t* ram,
+        std::uint32_t address,
+        std::size_t size);
+    long seek_guest_file(int handle, long offset, int origin);
+    int close_guest_file(int handle);
     bool open_disc(
         const std::string& bin_path,
         bool mode2,
@@ -509,6 +525,25 @@ std::uint32_t anyps1_host_loop_disc_read(
     std::uint32_t offset);
 void anyps1_host_loop_disc_close();
 void anyps1_host_loop_memory_card_close(int slot);
+int anyps1_host_loop_guest_file_open(
+    const std::uint32_t* ram,
+    std::uint32_t address,
+    int write);
+int anyps1_host_loop_guest_file_read(
+    int handle,
+    std::uint32_t* ram,
+    std::uint32_t address,
+    std::uint32_t size);
+int anyps1_host_loop_guest_file_write(
+    int handle,
+    const std::uint32_t* ram,
+    std::uint32_t address,
+    std::uint32_t size);
+long anyps1_host_loop_guest_file_seek(
+    int handle,
+    long offset,
+    int origin);
+int anyps1_host_loop_guest_file_close(int handle);
 int anyps1_host_loop_vulkan_init(
     const char* title,
     std::uint32_t width,

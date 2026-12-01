@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cctype>
 #include <limits>
 #include <cstdint>
 #include <cstdio>
@@ -14,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -830,6 +832,7 @@ void SdlHostRuntime::shutdown()
 struct NativeHostLoopRuntime::Impl {
     SdlHostRuntime host;
     SdlInputRuntime input;
+    NativeFileRuntime files;
     MemoryCardRuntime memory_card;
     DiscImageRuntime disc;
     VulkanSwapchainRuntime vulkan;
@@ -841,6 +844,7 @@ struct NativeHostLoopRuntime::Impl {
     std::vector<std::uint8_t> controller_rx;
     std::size_t controller_rx_read = 0;
     std::uint32_t joy_mode = 0;
+    std::set<int> guest_file_handles;
     std::uint16_t joy_control = 0;
     std::uint16_t joy_baud = 0;
     std::uint8_t cd_status_index = 0;
@@ -1203,6 +1207,203 @@ bool NativeHostLoopRuntime::write_memory_card(
 void NativeHostLoopRuntime::close_memory_card(int slot)
 {
     impl_->memory_card.close_slot(slot);
+}
+
+static bool resolve_guest_file_path(
+    const std::uint32_t* ram,
+    std::uint32_t address,
+    std::string& path)
+{
+    address &= 0x1FFFFFFFu;
+    if (ram == nullptr || address >= 0x00200000u) return false;
+    const auto* bytes =
+        reinterpret_cast<const std::uint8_t*>(ram);
+    std::string raw;
+    for (std::uint32_t index = 0u;
+         address + index < 0x00200000u && index < 4096u;
+         ++index) {
+        const char character =
+            static_cast<char>(bytes[address + index]);
+        if (character == '\0') break;
+        raw.push_back(character);
+    }
+    if (raw.empty() || raw.size() == 4096u) return false;
+    const auto starts_with = [](const std::string& text,
+                                const char* prefix) {
+        std::size_t index = 0u;
+        for (; prefix[index] != '\0'; ++index) {
+            if (index >= text.size() ||
+                std::tolower(static_cast<unsigned char>(text[index])) !=
+                    static_cast<unsigned char>(prefix[index])) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (starts_with(raw, "sim:")) {
+        raw.erase(0u, 4u);
+    } else if (starts_with(raw, "cdrom:")) {
+        raw.erase(0u, 6u);
+    } else {
+        return false;
+    }
+    for (char& character : raw) {
+        if (character == '\\') character = '/';
+    }
+    while (!raw.empty() && raw.front() == '/') raw.erase(raw.begin());
+    if (raw.size() >= 2u && raw[1] == ':') raw.erase(0u, 2u);
+    while (!raw.empty() && raw.front() == '/') raw.erase(raw.begin());
+    const std::size_t version = raw.find(';');
+    if (version != std::string::npos) raw.resize(version);
+    std::replace(raw.begin(), raw.end(), ':', '/');
+    path = raw;
+    return !path.empty();
+}
+
+static std::string resolve_case_insensitive_file(const std::string& path)
+{
+    std::filesystem::path candidate(path);
+    if (std::filesystem::is_regular_file(candidate)) {
+        return candidate.string();
+    }
+    const std::string filename = candidate.filename().string();
+    std::vector<std::filesystem::path> roots = {
+        std::filesystem::current_path(),
+        std::filesystem::current_path() / candidate.parent_path(),
+        std::filesystem::current_path() / "bin",
+    };
+#if !defined(_WIN32)
+    std::array<char, 4096u> executable_path{};
+    const ssize_t executable_length =
+        ::readlink(
+            "/proc/self/exe",
+            executable_path.data(),
+            executable_path.size() - 1u);
+    if (executable_length > 0) {
+        roots.push_back(
+            std::filesystem::path(
+                std::string(
+                    executable_path.data(),
+                    static_cast<std::size_t>(executable_length)))
+                .parent_path());
+    }
+#endif
+    for (const std::filesystem::path& root : roots) {
+        std::error_code filesystem_error;
+        std::filesystem::directory_iterator iterator(
+            root, filesystem_error);
+        const std::filesystem::directory_iterator end;
+        if (filesystem_error) continue;
+        for (; iterator != end; iterator.increment(filesystem_error)) {
+            if (filesystem_error) break;
+            const auto& entry = *iterator;
+            if (!entry.is_regular_file(filesystem_error)) {
+                if (filesystem_error) break;
+                continue;
+            }
+            const std::string entry_name = entry.path().filename().string();
+            if (std::equal(
+                    entry_name.begin(),
+                    entry_name.end(),
+                    filename.begin(),
+                    filename.end(),
+                    [](char left, char right) {
+                        return std::tolower(
+                                   static_cast<unsigned char>(left)) ==
+                               std::tolower(
+                                   static_cast<unsigned char>(right));
+                    })) {
+                return entry.path().string();
+            }
+        }
+    }
+    return path;
+}
+
+int NativeHostLoopRuntime::open_guest_file(
+    const std::uint32_t* ram,
+    std::uint32_t address,
+    bool write)
+{
+    std::string path;
+    if (!resolve_guest_file_path(ram, address, path)) return -2;
+    path = resolve_case_insensitive_file(path);
+    std::string error;
+    const int handle =
+        impl_->files.open(path, write, false, error);
+    if (handle >= 0) impl_->guest_file_handles.insert(handle);
+    return handle;
+}
+
+int NativeHostLoopRuntime::read_guest_file(
+    int handle,
+    std::uint32_t* ram,
+    std::uint32_t address,
+    std::size_t size)
+{
+    if (impl_->guest_file_handles.find(handle) ==
+        impl_->guest_file_handles.end()) {
+        return -2;
+    }
+    address &= 0x1FFFFFFFu;
+    if (ram == nullptr || address >= 0x00200000u ||
+        size > 0x00200000u - address) {
+        return -1;
+    }
+    std::string error;
+    return impl_->files.read(
+        handle,
+        reinterpret_cast<std::uint8_t*>(ram) + address,
+        size,
+        error);
+}
+
+int NativeHostLoopRuntime::write_guest_file(
+    int handle,
+    const std::uint32_t* ram,
+    std::uint32_t address,
+    std::size_t size)
+{
+    if (impl_->guest_file_handles.find(handle) ==
+        impl_->guest_file_handles.end()) {
+        return -2;
+    }
+    address &= 0x1FFFFFFFu;
+    if (ram == nullptr || address >= 0x00200000u ||
+        size > 0x00200000u - address) {
+        return -1;
+    }
+    std::string error;
+    return impl_->files.write(
+        handle,
+        reinterpret_cast<const std::uint8_t*>(ram) + address,
+        size,
+        error);
+}
+
+long NativeHostLoopRuntime::seek_guest_file(
+    int handle,
+    long offset,
+    int origin)
+{
+    if (impl_->guest_file_handles.find(handle) ==
+        impl_->guest_file_handles.end()) {
+        return -2;
+    }
+    std::string error;
+    return impl_->files.seek(handle, offset, origin, error);
+}
+
+int NativeHostLoopRuntime::close_guest_file(int handle)
+{
+    if (impl_->guest_file_handles.find(handle) ==
+        impl_->guest_file_handles.end()) {
+        return -2;
+    }
+    std::string error;
+    const bool result = impl_->files.close(handle, error);
+    impl_->guest_file_handles.erase(handle);
+    return result ? 0 : -1;
 }
 
 bool NativeHostLoopRuntime::open_disc(

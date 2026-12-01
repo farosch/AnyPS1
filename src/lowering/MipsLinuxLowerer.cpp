@@ -2172,10 +2172,60 @@ void MipsLinuxLowerer::lower(
                             output << "je bios_irq_reset\n";
                         } else if (function == 0x19u) {
                             output << "je bios_irq_hook\n";
+                        } else if (function == 0x32u) {
+                            output << "jne 2f\n";
+                            output << "leaq ram(%rip), %rdi\n";
+                            output << "movl 16(%r12), %esi\n";
+                            output << "xorl %edx, %edx\n";
+                            output << "call anyps1_host_loop_guest_file_open\n";
+                            output << "cmpl $-2, %eax\n";
+                            output << "je bios_dynamic_return\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n2:\n";
+                        } else if (function == 0x33u) {
+                            output << "jne 3f\n";
+                            output << "movl 16(%r12), %edi\n";
+                            output << "movslq 20(%r12), %rsi\n";
+                            output << "movl 24(%r12), %edx\n";
+                            output << "call anyps1_host_loop_guest_file_seek\n";
+                            output << "cmpl $-2, %eax\n";
+                            output << "je bios_dynamic_return\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n3:\n";
+                        } else if (function == 0x34u) {
+                            output << "jne 4f\n";
+                            output << "movl 16(%r12), %edi\n";
+                            output << "leaq ram(%rip), %rsi\n";
+                            output << "movl 20(%r12), %edx\n";
+                            output << "movl 24(%r12), %ecx\n";
+                            output << "call anyps1_host_loop_guest_file_read\n";
+                            output << "cmpl $-2, %eax\n";
+                            output << "je bios_dynamic_return\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n4:\n";
+                        } else if (function == 0x35u) {
+                            output << "jne 5f\n";
+                            output << "movl 16(%r12), %edi\n";
+                            output << "leaq ram(%rip), %rsi\n";
+                            output << "movl 20(%r12), %edx\n";
+                            output << "movl 24(%r12), %ecx\n";
+                            output << "call anyps1_host_loop_guest_file_write\n";
+                            output << "cmpl $-2, %eax\n";
+                            output << "je bios_dynamic_return\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n5:\n";
+                        } else if (function == 0x36u) {
+                            output << "jne 6f\n";
+                            output << "movl 16(%r12), %edi\n";
+                            output << "call anyps1_host_loop_guest_file_close\n";
+                            output << "cmpl $-2, %eax\n";
+                            output << "je bios_dynamic_return\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n6:\n";
                         } else if (function >= 0x07u && function <= 0x0du) {
                             output << "movl $1, 8(%r12)\n";
                             output << "je bios_dynamic_return\n";
-                        } else if ((function >= 0x32u && function <= 0x37u) ||
+                        } else if (function == 0x37u ||
                                    (function >= 0x40u && function <= 0x43u) ||
                                    (function >= 0x12u && function <= 0x16u)) {
                             output << "movl $0, 8(%r12)\n";
@@ -2323,9 +2373,10 @@ void MipsLinuxLowerer::lower(
                 [](std::ofstream& output, std::uint32_t) {
                     output << "movl 36(%r12), %ecx\n";
                 },
-                [&return_label](std::ofstream& output,
-                                std::uint32_t,
-                                std::uint32_t function) {
+                [&return_label, &preserve_return_label](
+                    std::ofstream& output,
+                    std::uint32_t,
+                    std::uint32_t function) {
                     output << "cmpl $0x" << std::hex << function
                            << std::dec << ", %ecx\n";
                     if (function == 0x17u) {
@@ -2334,6 +2385,56 @@ void MipsLinuxLowerer::lower(
                         output << "je bios_irq_reset\n";
                     } else if (function == 0x19u) {
                         output << "je bios_irq_hook\n";
+                    } else if (function == 0x32u) {
+                        output << "jne 12f\n";
+                        output << "leaq ram(%rip), %rdi\n";
+                        output << "movl 16(%r12), %esi\n";
+                        output << "xorl %edx, %edx\n";
+                        output << "call anyps1_host_loop_guest_file_open\n";
+                        output << "cmpl $-2, %eax\n";
+                        output << "je " << return_label << "\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n12:\n";
+                    } else if (function == 0x33u) {
+                        output << "jne 13f\n";
+                        output << "movl 16(%r12), %edi\n";
+                        output << "movslq 20(%r12), %rsi\n";
+                        output << "movl 24(%r12), %edx\n";
+                        output << "call anyps1_host_loop_guest_file_seek\n";
+                        output << "cmpl $-2, %eax\n";
+                        output << "je " << return_label << "\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n13:\n";
+                    } else if (function == 0x34u) {
+                        output << "jne 14f\n";
+                        output << "movl 16(%r12), %edi\n";
+                        output << "leaq ram(%rip), %rsi\n";
+                        output << "movl 20(%r12), %edx\n";
+                        output << "movl 24(%r12), %ecx\n";
+                        output << "call anyps1_host_loop_guest_file_read\n";
+                        output << "cmpl $-2, %eax\n";
+                        output << "je " << return_label << "\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n14:\n";
+                    } else if (function == 0x35u) {
+                        output << "jne 15f\n";
+                        output << "movl 16(%r12), %edi\n";
+                        output << "leaq ram(%rip), %rsi\n";
+                        output << "movl 20(%r12), %edx\n";
+                        output << "movl 24(%r12), %ecx\n";
+                        output << "call anyps1_host_loop_guest_file_write\n";
+                        output << "cmpl $-2, %eax\n";
+                        output << "je " << return_label << "\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n15:\n";
+                    } else if (function == 0x36u) {
+                        output << "jne 16f\n";
+                        output << "movl 16(%r12), %edi\n";
+                        output << "call anyps1_host_loop_guest_file_close\n";
+                        output << "cmpl $-2, %eax\n";
+                        output << "je " << return_label << "\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n16:\n";
                     } else {
                         output << "je " << return_label << "\n";
                     }

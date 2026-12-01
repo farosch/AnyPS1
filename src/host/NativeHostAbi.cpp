@@ -502,6 +502,54 @@ void anyps1_host_loop_memory_card_close(int slot)
     }
 }
 
+int anyps1_host_loop_guest_file_open(
+    const std::uint32_t* ram,
+    std::uint32_t address,
+    int write)
+{
+    if (native_host_loop == nullptr) return -1;
+    return native_host_loop->open_guest_file(
+        ram, address, write != 0);
+}
+
+int anyps1_host_loop_guest_file_read(
+    int handle,
+    std::uint32_t* ram,
+    std::uint32_t address,
+    std::uint32_t size)
+{
+    if (native_host_loop == nullptr) return -1;
+    return native_host_loop->read_guest_file(
+        handle, ram, address, size);
+}
+
+int anyps1_host_loop_guest_file_write(
+    int handle,
+    const std::uint32_t* ram,
+    std::uint32_t address,
+    std::uint32_t size)
+{
+    if (native_host_loop == nullptr) return -1;
+    return native_host_loop->write_guest_file(
+        handle, ram, address, size);
+}
+
+long anyps1_host_loop_guest_file_seek(
+    int handle,
+    long offset,
+    int origin)
+{
+    if (native_host_loop == nullptr) return -1;
+    return native_host_loop->seek_guest_file(
+        handle, offset, origin);
+}
+
+int anyps1_host_loop_guest_file_close(int handle)
+{
+    if (native_host_loop == nullptr) return -1;
+    return native_host_loop->close_guest_file(handle);
+}
+
 int anyps1_host_loop_disc_open(const char* path, int mode2)
 {
     if (native_host_loop == nullptr) return host_runtime_error();

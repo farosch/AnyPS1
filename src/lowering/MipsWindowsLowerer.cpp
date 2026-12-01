@@ -704,6 +704,110 @@ static bool copy_guest_string(uint32_t destination,uint32_t source,uint32_t& res
     if(source+size>=sizeof(ram)||!copy_guest_memory(destination,source,size+1u))return false;
     result=regs[4];return true;
 }
+static bool guest_file_path(uint32_t address,char* path,unsigned capacity){
+    address&=0x1fffffffu;
+    if(address>=sizeof(ram)||capacity<2u)return false;
+    const uint8_t* bytes=(const uint8_t*)ram;
+    unsigned length=0;
+    while(address+length<sizeof(ram)&&length+1u<capacity&&
+          bytes[address+length]){
+        char ch=(char)bytes[address+length];
+        path[length++]=ch;
+    }
+    path[length]=0;
+    if(length==0u||length+1u>=capacity)return false;
+    auto lower=[](char value){
+        return value>='A'&&value<='Z'?(char)(value+32):value;
+    };
+    const bool sim=length>=4u&&lower(path[0])=='s'&&
+        lower(path[1])=='i'&&lower(path[2])=='m'&&path[3]==':';
+    const bool cdrom=length>=6u&&lower(path[0])=='c'&&
+        lower(path[1])=='d'&&lower(path[2])=='r'&&
+        lower(path[3])=='o'&&lower(path[4])=='m'&&path[5]==':';
+    if(!sim&&!cdrom)return false;
+    unsigned offset=sim?4u:6u;
+    while(offset<length&&(path[offset]=='\\'||path[offset]=='/'))++offset;
+    if(offset+1u<length&&path[offset+1u]==':')offset+=2u;
+    while(offset<length&&(path[offset]=='\\'||path[offset]=='/'))++offset;
+    unsigned output=0;
+    for(;offset<length&&path[offset]!=';';++offset){
+        char value=path[offset];
+        path[output++]=value=='/'?'\\':value;
+    }
+    path[output]=0;
+    return output!=0u;
+}
+static bool open_guest_file(uint32_t address,uint32_t& result){
+    char path[512];
+    if(!guest_file_path(address,path,sizeof(path)))return false;
+    char* basename=path;
+    char* bin_path=path;
+    for(char* cursor=path;*cursor;++cursor){
+        if(*cursor=='\\'||*cursor=='/'){basename=cursor+1;}
+        char a=(cursor-path)>=3u?cursor[-3]:0;
+        char b=(cursor-path)>=2u?cursor[-2]:0;
+        char c=(cursor-path)>=1u?cursor[-1]:0;
+        if((cursor-path)>=3u&&(a=='b'||a=='B')&&
+           (b=='i'||b=='I')&&(c=='n'||c=='N')&&
+           (*cursor=='\\'||*cursor=='/'))bin_path=cursor+1;
+    }
+    const char* candidates[]={bin_path,basename};
+    void* handle=(void*)-1;
+    for(const char* candidate:candidates){
+        handle=CreateFileA(candidate,0x80000000u,1,0,3,0x80,0);
+        if(handle!=(void*)-1)break;
+        char executable_path[1024];
+        const unsigned executable_length=
+            GetModuleFileNameA(0,executable_path,sizeof(executable_path));
+        if(!executable_length||executable_length>=sizeof(executable_path))continue;
+        unsigned directory_length=executable_length;
+        while(directory_length&&executable_path[directory_length-1]!='\\'&&
+              executable_path[directory_length-1]!='/')--directory_length;
+        unsigned candidate_length=0;
+        while(candidate[candidate_length])++candidate_length;
+        if(directory_length+candidate_length>=sizeof(executable_path))continue;
+        for(unsigned index=0;index<candidate_length;++index)
+            executable_path[directory_length+index]=candidate[index];
+        executable_path[directory_length+candidate_length]=0;
+        handle=CreateFileA(executable_path,0x80000000u,1,0,3,0x80,0);
+        if(handle!=(void*)-1)break;
+    }
+    if(handle==(void*)-1){result=0xffffffffu;return true;}
+    for(unsigned slot=1u;slot<256u;++slot){
+        if(!native_file_handles[slot]){
+            native_file_handles[slot]=handle;
+            result=slot;
+            return true;
+        }
+    }
+    CloseHandle(handle);result=0xffffffffu;return true;
+}
+static bool read_guest_file(uint32_t handle,uint32_t address,uint32_t size,uint32_t& result){
+    if(handle>=256u||!native_file_handles[handle])return false;
+    address&=0x1fffffffu;
+    if(address>=sizeof(ram)||size>sizeof(ram)-address){result=0xffffffffu;return true;}
+    uint32_t bytes=0;
+    result=ReadFile(native_file_handles[handle],(uint8_t*)ram+address,size,&bytes,0)?bytes:0xffffffffu;
+    return true;
+}
+static bool write_guest_file(uint32_t handle,uint32_t address,uint32_t size,uint32_t& result){
+    if(handle>=256u||!native_file_handles[handle])return false;
+    address&=0x1fffffffu;
+    if(address>=sizeof(ram)||size>sizeof(ram)-address){result=0xffffffffu;return true;}
+    uint32_t bytes=0;
+    result=WriteFile(native_file_handles[handle],(const uint8_t*)ram+address,size,&bytes,0)?bytes:0xffffffffu;
+    return true;
+}
+static bool seek_guest_file(uint32_t handle,uint32_t offset,uint32_t method,uint32_t& result){
+    if(handle>=256u||!native_file_handles[handle])return false;
+    result=SetFilePointer(native_file_handles[handle],(int32_t)offset,0,method&3u);
+    return true;
+}
+static bool close_guest_file(uint32_t handle,uint32_t& result){
+    if(handle>=256u||!native_file_handles[handle])return false;
+    CloseHandle(native_file_handles[handle]);native_file_handles[handle]=0;
+    result=0;return true;
+}
 static bool compare_guest_strings(
     uint32_t first,uint32_t second,uint32_t length,uint32_t& result){
     first&=0x1fffffffu;second&=0x1fffffffu;
@@ -776,6 +880,26 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         }
         regs[2]=regs[4];
         next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xb0u&&function==0x32u){
+        if(open_guest_file(regs[4],regs[2])){
+            next_pc=resume;delay_remaining=0;return;
+        }
+    }else if(vector==0xb0u&&function==0x33u){
+        if(seek_guest_file(regs[4],regs[5],regs[6],regs[2])){
+            next_pc=resume;delay_remaining=0;return;
+        }
+    }else if(vector==0xb0u&&function==0x34u){
+        if(read_guest_file(regs[4],regs[5],regs[6],regs[2])){
+            next_pc=resume;delay_remaining=0;return;
+        }
+    }else if(vector==0xb0u&&function==0x35u){
+        if(write_guest_file(regs[4],regs[5],regs[6],regs[2])){
+            next_pc=resume;delay_remaining=0;return;
+        }
+    }else if(vector==0xb0u&&function==0x36u){
+        if(close_guest_file(regs[4],regs[2])){
+            next_pc=resume;delay_remaining=0;return;
+        }
     }else if(vector==0xb0u&&function==0x19u){
         jump_buffer(regs[4]);irq_buffer=regs[4];
     }else if(vector==0xb0u&&function==0x18u){

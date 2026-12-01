@@ -100,6 +100,9 @@ When a native output starts reading CD sectors, set `ANYPS1_DISC_IMAGE` to a
 unset, Windows looks for `disc.bin` beside the executable and then in the
 current working directory. The legacy `ANYPS1_CD_RAW_TRACK` variable
 explicitly selects a 2352-byte raw track.
+Guest `sim:` and `cdrom:` file paths are resolved case-insensitively in the
+executable's working or neighboring directory, including common `c:\bin\...`
+prefixes.
 
 ## Current status
 

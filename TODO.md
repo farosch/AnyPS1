@@ -30,7 +30,10 @@
   RAM pointer `0x800A0000` remains to be remeasured after generic payload
   pointer-table initialization. The relinker now discovers payload pointer
   slots and seeds RAM for supported executable targets; verify live evidence
-  before closing this item.
+  before closing this item. Original-track verification now honors the
+  generic B0 `sim:`/`cdrom:` file aliases, loads `DRA.BIN`, and jumps to
+  its authentic overlay entry `0x800E3988`; direct native lowering of
+  guest-loaded executable overlays remains unsupported and is the next gap.
 - [ ] Verify first-frame progress with a matching raw disc 1 track. The
   extracted-files-only Windows smoke reaches the sector reader, with zero
   VRAM writes and changed frames before the missing-track diagnostic.
@@ -72,7 +75,7 @@
   and fixture-verified. The live PE now reaches `PC 0x800a0030` after
   `0x130` DMA register writes and `0x4cd` IRQ entries; that address lies
   outside the original executable and is disc-loaded code. Verify an
-  original raw track and add explicit support for this relinking state
+  original raw track and add explicit support for guest-loaded overlays
   before continuing to a changed first frame.
 - [x] Implement generic COP0 `LWC0` lowering. A synthetic fixture now
   verifies Linux ELF and Windows PE lowering.
