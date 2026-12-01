@@ -91,6 +91,30 @@ int main()
             !load.supported) {
             throw std::runtime_error("load was not decoded into the instruction IR");
         }
+        const anyps1::MipsInstructionIr addu =
+            anyps1::build_mips_instruction_ir(
+                0x80010000u,
+                0x00651821u);
+        if (addu.kind != anyps1::MipsInstructionKind::Arithmetic ||
+            addu.rs != 3u ||
+            addu.rt != 5u ||
+            addu.rd != 3u ||
+            !addu.supported) {
+            throw std::runtime_error(
+                "ADDU was not decoded into the instruction IR");
+        }
+        const anyps1::MipsInstructionIr srlv =
+            anyps1::build_mips_instruction_ir(
+                0x80010000u,
+                0x00621806u);
+        if (srlv.kind != anyps1::MipsInstructionKind::Shift ||
+            srlv.rs != 3u ||
+            srlv.rt != 2u ||
+            srlv.rd != 3u ||
+            !srlv.supported) {
+            throw std::runtime_error(
+                "SRLV was not decoded into the instruction IR");
+        }
         const std::uint32_t unaligned_opcodes[] = {
             0x88220000u, 0x98260000u, 0xA82A0000u, 0xB82E0000u
         };

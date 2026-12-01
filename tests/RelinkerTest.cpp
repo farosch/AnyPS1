@@ -374,6 +374,9 @@ int main(int argc, char** argv)
             source_text.find("host_mmio_write") == std::string::npos ||
             source_text.find("jr_source_pc") == std::string::npos ||
             source_text.find("jalr_source_pc") == std::string::npos ||
+            source_text.find("else if(special==6)regs[rd]=regs[rt]>>(regs[rs]&31u)") == std::string::npos ||
+            source_text.find("else regs[rd]=(uint32_t)((int32_t)regs[rt]>>(regs[rs]&31u))") == std::string::npos ||
+            source_text.find("else regs[rd]=regs[rs]-regs[rt]") == std::string::npos ||
             source_text.find("undispatched_pc") == std::string::npos) {
             throw std::runtime_error(
                 "Windows PE native source lacks MMIO/frame-tick/host-loop state");
