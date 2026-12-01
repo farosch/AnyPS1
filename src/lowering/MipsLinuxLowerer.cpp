@@ -539,7 +539,6 @@ void MipsLinuxLowerer::lower(
     source << "ret\n";
     source << ".extern anyps1_gte_execute\n";
     source << "indirect_jump:\n";
-    source << "indirect_leader_dispatch:\n";
     for (std::uint32_t indirect_target : emittable_leaders) {
         source << "cmpl $" << indirect_target << ", %eax\n";
         source << "je p" << std::hex << indirect_target << std::dec << "\n";
@@ -1531,6 +1530,38 @@ void MipsLinuxLowerer::lower(
         const bool jump = ir.kind == MipsInstructionKind::Jump;
         const bool jr = ir.kind == MipsInstructionKind::Jr;
         const bool jalr = ir.kind == MipsInstructionKind::Jalr;
+        if (branch) {
+            const char* condition;
+            if (opcode >= 0x10 && opcode <= 0x12) {
+                if (opcode == 0x10) source << "testl $1, cop0+48(%rip)\n";
+                if (opcode == 0x11) source << "testl $1, fpcsr(%rip)\n";
+                if (opcode == 0x12) source << "testl $0x80000000, gte_data+124(%rip)\n";
+                condition = (rt & 1u) ? "nz" : "z";
+            } else if (opcode == 4 || opcode == 5 || opcode == 0x14 || opcode == 0x15) {
+                source << "movl " << rs * 4 << "(%r12), %eax\ncmpl "
+                       << rt * 4 << "(%r12), %eax\n";
+                condition = (opcode & 1u) ? "ne" : "e";
+            } else {
+                source << "cmpl $0, " << rs * 4 << "(%r12)\n";
+                if (opcode == 1) condition = (rt & 1u) ? "ge" : "l";
+                else condition = (opcode & 1u) ? "g" : "le";
+            }
+            // The slot can change either operand or call host code; keep the
+            // decision in a callee-saved native register.
+            source << "set" << condition << " %r15b\n";
+            source << "cmpb $0, pending_load_valid(%rip)\nje 1f\n";
+            source << "movzbl pending_load_register(%rip), %eax\n";
+            source << "movl pending_load_value(%rip), %edx\nmovl %edx, (%r12,%rax,4)\n";
+            source << "movl $0, 0(%r12)\nmovb $0, pending_load_valid(%rip)\n1:\n";
+            if (opcode == 1 && (rt & 16u))
+                source << "movl $" << address + 8 << ", 124(%r12)\n";
+            if ((opcode >= 0x14 && opcode <= 0x17) ||
+                ((opcode == 1 || (opcode >= 0x10 && opcode <= 0x12)) && (rt & 2u))) {
+                source << "testb %r15b, %r15b\njnz 1f\n";
+                emit_label_jump(address + 8);
+                source << "1:\n";
+            }
+        }
         if (branch || jump || jr || jalr) {
             const std::uint32_t delay_address = address + 4;
             if (delay_address >= load_address && delay_address < load_address + file_size) {
@@ -1549,65 +1580,9 @@ void MipsLinuxLowerer::lower(
                 static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) * 4;
             const std::uint32_t branch_target =
                 static_cast<std::uint32_t>(static_cast<std::int64_t>(address) + 4 + displacement);
-            if (emittable_leaders.find(branch_target) ==
-                emittable_leaders.end()) {
-                source << "jmp unsupported_jump_exit\n";
-            } else if (opcode == 0x11 && (rs == 8 || rs == 12)) {
-                source << "movl fpcsr(%rip), %eax\n";
-                source << "testl $1, %eax\n";
-                if (rt == 0 || rt == 2) {
-                    source << "jz p" << std::hex << branch_target << std::dec << "\n";
-                } else {
-                    source << "jnz p" << std::hex << branch_target << std::dec << "\n";
-                }
-            } else if (opcode == 0x12 && (rs == 8 || rs == 12) && rt <= 3) {
-                source << "movl gte_data+124(%rip), %eax\n";
-                source << "testl $0x80000000, %eax\n";
-                if ((rt & 1u) == 0u) {
-                    source << "jz p" << std::hex << branch_target << std::dec << "\n";
-                } else {
-                    source << "jnz p" << std::hex << branch_target << std::dec << "\n";
-                }
-            } else if (opcode == 0x04) {
-                source << "movl " << rs * 4 << "(%r12), %eax\n";
-                source << "cmpl " << rt * 4 << "(%r12), %eax\n";
-                source << "je p" << std::hex << branch_target << std::dec << "\n";
-            } else if (opcode == 0x05) {
-                source << "movl " << rs * 4 << "(%r12), %eax\n";
-                source << "cmpl " << rt * 4 << "(%r12), %eax\n";
-                source << "jne p" << std::hex << branch_target << std::dec << "\n";
-            } else if (opcode == 0x06) {
-                source << "cmpl $0, " << rs * 4 << "(%r12)\njle p" << std::hex << branch_target << std::dec << "\n";
-            } else if (opcode == 0x07) {
-                source << "cmpl $0, " << rs * 4 << "(%r12)\njg p" << std::hex << branch_target << std::dec << "\n";
-            } else if (opcode == 0x14) {
-                source << "movl " << rs * 4 << "(%r12), %eax\n";
-                source << "cmpl " << rt * 4 << "(%r12), %eax\n";
-                source << "je p" << std::hex << branch_target << std::dec << "\n";
-            } else if (opcode == 0x15) {
-                source << "movl " << rs * 4 << "(%r12), %eax\n";
-                source << "cmpl " << rt * 4 << "(%r12), %eax\n";
-                source << "jne p" << std::hex << branch_target << std::dec << "\n";
-            } else if (opcode == 0x16) {
-                source << "cmpl $0, " << rs * 4 << "(%r12)\njle p" << std::hex << branch_target << std::dec << "\n";
-            } else if (opcode == 0x17) {
-                source << "cmpl $0, " << rs * 4 << "(%r12)\njg p" << std::hex << branch_target << std::dec << "\n";
-            } else {
-                source << "cmpl $0, " << rs * 4 << "(%r12)\n";
-                if (rt == 0) {
-                    source << "jl p" << std::hex << branch_target << std::dec << "\n";
-                } else if (rt == 1) {
-                    source << "jge p" << std::hex << branch_target << std::dec << "\n";
-                } else if (rt == 16) {
-                    source << "movl $" << address + 8 << ", " << 31 * 4 << "(%r12)\n";
-                    source << "jl p" << std::hex << branch_target << std::dec << "\n";
-                } else if (rt == 17) {
-                    source << "movl $" << address + 8 << ", " << 31 * 4 << "(%r12)\n";
-                    source << "jge p" << std::hex << branch_target << std::dec << "\n";
-                } else {
-                    emit_unsupported_stub(instruction);
-                }
-            }
+            source << "testb %r15b, %r15b\njz 1f\n";
+            emit_label_jump(branch_target);
+            source << "1:\n";
             emit_label_jump(address + 8);
         } else if (jump) {
             const std::uint32_t jump_target =
@@ -1807,7 +1782,7 @@ void MipsLinuxLowerer::lower(
                 source << "bios_dynamic_return:\n";
                 source << "movl $0, 8(%r12)\n";
                 source << "movl 124(%r12), %eax\n";
-                source << "jmp indirect_leader_dispatch\n";
+                source << "jmp indirect_jump\n";
             }
         } else if (jalr) {
             source << "movl " << rs * 4 << "(%r12), %eax\n";

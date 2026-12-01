@@ -298,42 +298,11 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
                 gpu_vram_y = (value >> 16) & 0xFFFFu;
                 gpu_gp0_mode = 5u;
             } else if (gpu_gp0_mode == 5u) {
-                gpu_vram_remaining =
-                    (value & 0xFFFFu) *
-                    ((value >> 16) & 0xFFFFu);
+                gpu_upload.begin(gpu_vram_x, gpu_vram_y, value);
                 gpu_gp0_mode = 6u;
             } else if (gpu_gp0_mode == 6u) {
-                const std::uint32_t first =
-                    (gpu_vram_y * FRAMEBUFFER_WIDTH + gpu_vram_x) &
-                    (FRAMEBUFFER_WORDS - 1u);
-                gpu_vram[first] =
-                    static_cast<std::uint16_t>(value & 0xFFFFu);
-                ++gpu_vram_write_count;
-                ++gpu_vram_x;
-                if (gpu_vram_remaining > 1u) {
-                    gpu_vram_remaining -= 1u;
-                } else {
-                    gpu_vram_remaining = 0u;
-                }
-                if (gpu_vram_remaining > 0u) {
-                    const std::uint32_t second =
-                        (gpu_vram_y * FRAMEBUFFER_WIDTH + gpu_vram_x) &
-                        (FRAMEBUFFER_WORDS - 1u);
-                    gpu_vram[second] =
-                        static_cast<std::uint16_t>((value >> 16) & 0xFFFFu);
-                    ++gpu_vram_write_count;
-                    ++gpu_vram_x;
-                    gpu_vram_remaining =
-                        gpu_vram_remaining > 1u
-                            ? gpu_vram_remaining - 1u
-                            : 0u;
-                }
-                if (gpu_vram_x >= FRAMEBUFFER_WIDTH) {
-                    gpu_vram_x = 0u;
-                    ++gpu_vram_y;
-                    gpu_vram_y &= (FRAMEBUFFER_HEIGHT - 1u);
-                }
-                if (gpu_vram_remaining == 0u) gpu_gp0_mode = 0u;
+                gpu_vram_write_count += gpu_upload.write(gpu_vram.data(), value);
+                if (!gpu_upload.remaining) gpu_gp0_mode = 0u;
             }
             return 0;
         }

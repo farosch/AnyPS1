@@ -1,14 +1,16 @@
 {
   "kind": "psx_exe",
-  "description": "Upload a red texel at (0,0) via GP0 using an opcode-like payload. Store an upload of a green texel at (1,0) in RAM at zero. Set DMA2 BCR to two blocks of two words, interleave CD/SPU register writes, start DMA2, then loop long enough to present.",
+  "description": "Branch past drawing if the delay slot incorrectly changes an already sampled predicate. Otherwise upload a 1x3 column (red, blue, white) via GP0 with opcode-like padding. Upload green at (1,0) via DMA2 from RAM at zero using two blocks of two words, interleaving CD/SPU register writes, then wait for scanout.",
   "header": {
     "initial_pc": 2147549184,
     "load_address": 2147549184,
-    "file_size": 124
+    "file_size": 156
   },
   "instructions": [
-    1007165312, 1007263744, 2903054352, 2902464528, 1007288321, 894042113,
-    2903119888, 1007394834, 896204831, 2903185424, 2886270976, 604700673,
+    604897281, 297795620, 604897280,
+    1007165312, 1007263744, 2903054352, 2902464528, 1007288323, 894042113,
+    2903119888, 1007418368, 896204831, 2903185424, 1007394816, 896237567,
+    2903185424, 1007288321, 894042113, 2886270976, 604700673,
     2886402052, 2886336520, 873137120, 2886402060, 2902462624, 1007353858,
     896204802, 2903183524, 604700928, 2903183536, 2903183556, 1007354112,
     896205313, 2903183528, 604768512, 629997567, 360775678, 0, 12

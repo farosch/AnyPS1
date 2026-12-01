@@ -1,9 +1,11 @@
 {
   "kind": "psx_exe",
-  "description": "Setloc to 00:02:01, ReadN, acknowledge INT3, wait for INT1, request data, and DMA one word from the zero-filled second sector over a nonzero RAM sentinel. Only draw red if the word was transferred.",
-  "header": {"initial_pc": 2147549184, "load_address": 2147549184, "file_size": 208},
+  "description": "Form the seconds and frame bytes from the high half of a signed product, then store the minute byte in a JR delay slot without disturbing its neighbors. Setloc to 00:02:01, ReadN, acknowledge INT3, wait for INT1 and DMA one word from the second sector over a nonzero RAM sentinel. Only then draw red.",
+  "header": {"initial_pc": 2147549192, "load_address": 2147549184, "file_size": 256},
   "instructions": [
-    1007165312, 604569601, 604635138, 604700679, 2701137922, 2701793282,
+    65011720, 2711617536, 604835840, 1007550465, 1007616258, 30343192,
+    24592, 811520, 2913730560, 201342976, 0, 2443837441, 2443771906, 0,
+    1007165312, 604700679, 2701137922, 2701793282,
     2701727746, 2701793281, 2433488897, 0, 2701727744, 2701858819, 2701137920,
     604766214, 2701924353, 2433488897, 0, 2701727744, 2701858819, 2701137920,
     2701727744, 2433488899, 0, 831258631, 361365500, 0, 2701137920, 604766336,

@@ -29,9 +29,19 @@
   a RAM sentinel via DMA3 before drawing. Extracted directories are not
   sector images. Pregap reads, XA decoding and multi-track addressing are
   not supported by this path.
-- [ ] Trace why FFVII disc 1 requests ReadN after Setloc 00:00:00. That
-  position precedes the first image sector; do not substitute LBA zero.
-  The Windows smoke still reports zero VRAM writes and changed frames.
+- [x] Correct the FFVII disc 1 Setloc on Windows: signed multiply now
+  retains the high product and return-delay byte stores preserve adjacent
+  fields. The relinked game requests LBA 16 (00:02:16).
+- [ ] Verify first-frame progress with a matching raw disc 1 track. The
+  extracted-files-only Windows smoke reaches the sector reader, with zero
+  VRAM writes and changed frames before the missing-track diagnostic.
+- [x] Deliver consecutive ReadN sectors while the CPU still has unread FIFO
+  bytes, and complete Pause with INT3 followed by INT2.
+- [ ] Resolve the startup overlay on an original-layout disc. A rebuilt
+  data-track smoke on Windows read the volume descriptor, directories, and
+  consecutive LBAs `0x1efa9` through `0x1efc7`, then reached an undispatched
+  PC `0x800a0030` without a changed frame. Those LBAs fall inside a movie
+  file on the rebuilt track; do not lower that payload as executable code.
   Repeated host presentations are not game-produced frames:
   compare `runtime_changed_frames` and `runtime_viewport_checksum` rather
   than `runtime_steps` or `runtime_frame` alone. Discs 2-3 remain unverified.
@@ -43,9 +53,13 @@
   `relinked_irq_hook_viewport` checks hook entry and interrupted-code resumption.
 - [ ] Implement and verify equivalent native interrupt-hook delivery on Linux.
 - [x] Verify direct GP0 and GPU DMA delivery through relinked Linux and
-  Windows executables. `relinked_gpu_viewport` checks a known two-color
-  scanout, including opcode-like upload data, a DMA2 source at zero, and a
+  Windows executables. `relinked_gpu_viewport` checks a four-color
+  scanout, including an odd-length multi-row upload, a DMA2 source at zero, and a
   multi-block request interleaved with other channels' register writes.
+- [x] Check branch-before-delay-slot ordering in the GPU viewport fixture.
+  Windows also verifies signed and unsigned RAM/scratchpad loads, partial
+  scratchpad stores, GPUSTAT stability and a multi-row VRAM-to-VRAM copy
+  with nonzero source and destination Y coordinates.
   VRAM-to-RAM DMA and transfers over the synchronous 1M-word limit are
   unsupported. Cross-game gameplay verification remains outstanding.
 - [x] Correct host and Windows GP0 odd-size transfers and triangle rasterization;

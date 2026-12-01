@@ -655,6 +655,50 @@ int main()
                     : host_error);
         }
         disc_runtime.close_disc();
+        {
+            anyps1::CdStatusPort port;
+            unsigned irq = 0;
+            const auto acknowledge = [&] {
+                (void)port.read(1);
+                port.write(0, 1, irq);
+                port.write(3, 7, irq);
+                port.write(0, 0, irq);
+            };
+            const auto track = std::filesystem::path(__FILE__).parent_path() /
+                "fixtures" / "cue" / "discs" / "Disc1.bin";
+            std::ifstream input(track, std::ios::binary);
+            const auto read_sector = [&](unsigned lba, unsigned char* dest, unsigned size) {
+                input.seekg(lba * 2352u + 12u);
+                return size == 2340u && bool(input.read(reinterpret_cast<char*>(dest), size));
+            };
+            port.mode = 0x20u;
+            if (port.write(1, 6, irq)) throw std::runtime_error("ReadN failed");
+            acknowledge();
+            if (port.advance_read(irq, read_sector) || port.flags != 1u)
+                throw std::runtime_error("first sector was not staged");
+            port.write(3, 128, irq);
+            (void)port.read(2);
+            acknowledge();
+            if (port.advance_read(irq, read_sector) || port.next_lba != 2u ||
+                port.flags != 1u || port.cursor != 1u || !(port.read(0) & 64u))
+                throw std::runtime_error("unread FIFO bytes blocked the next sector");
+            port.write(3, 0, irq);
+            port.write(3, 128, irq);
+            if (port.cursor || port.sector_size != 2340u || port.staged_size)
+                throw std::runtime_error("second sector did not replace the discarded FIFO");
+            acknowledge();
+            if (port.write(1, 9, irq) || port.read(1) != 0x22u || port.flags != 3u)
+                throw std::runtime_error("Pause did not acknowledge the active read");
+            port.advance(irq);
+            if (port.flags != 3u) throw std::runtime_error("Pause completed before acknowledgement");
+            acknowledge();
+            port.advance(irq);
+            if (port.flags != 2u || port.read(1) != 2u || port.mode != 0x20u)
+                throw std::runtime_error("Pause did not complete with motor on and mode preserved");
+            acknowledge();
+            if (port.advance_read(irq, read_sector) || port.next_lba != 2u)
+                throw std::runtime_error("sector stream continued after Pause");
+        }
 
         if (anyps1::is_supported_bios_vector(0xE0000040u)) {
             throw std::runtime_error("unsupported BIOS vector was accepted");

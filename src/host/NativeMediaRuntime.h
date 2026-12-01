@@ -1,5 +1,6 @@
 #pragma once
 #include "host/CdStatusPort.h"
+#include "host/GpuUpload.h"
 #include "host/MdecPort.h"
 
 #include <cstddef>
@@ -59,7 +60,7 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_polygon_y1 = 0u;
     std::uint32_t gpu_vram_x = 0u;
     std::uint32_t gpu_vram_y = 0u;
-    std::uint32_t gpu_vram_remaining = 0u;
+    GpuUpload gpu_upload;
     std::uint32_t dma_source = 0u;
     std::uint32_t dma_count = 0u;
     std::uint32_t dma_bcr = 0u;

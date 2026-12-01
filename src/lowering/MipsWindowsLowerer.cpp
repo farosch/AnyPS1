@@ -145,7 +145,7 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t gpu_polygon_y1_native;\n";
     source << "uint32_t gpu_vram_pending_x_native;\n";
     source << "uint32_t gpu_vram_pending_y_native;\n";
-    source << "uint32_t gpu_vram_pending_remaining_native;\n";
+    source << gpu_upload_source << "\nstatic anyps1::GpuUpload gpu_upload;\n";
     source << "uint32_t dma_source_native;\n";
     source << "uint32_t dma_count_native;\n";
     source << "uint32_t dma_bcr_native;\n";
@@ -161,8 +161,6 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t trace_target_register;\n";
     source << "uint32_t trace_target_value;\n";
     source << "uint32_t trace_stack_depth;\n";
-    source << "static uint32_t payload_load_address_native=0x" << std::hex
-           << plan.load_address << std::dec << "u;\n";
     source << "static uint32_t payload[] = {";
     bool payload_first = true;
     for (std::uint32_t offset = 0; offset < plan.file_size; offset += 4u) {
@@ -195,13 +193,14 @@ void MipsWindowsLowerer::lower(
     }
 )";
     source << mdec_source << "\nstatic anyps1::MdecPort mdec;\n";
+    source << "static uint32_t gpu_draw_status_native;\n";
     source << "static uint32_t host_mmio_read(uint32_t address){\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(address>=0x1F801040u&&address<=0x1F80104Cu)return controller_state_native;\n";
     source << "if(address==0x1F801810u)return gpu_counter_native;\n";
     source << "if(address==0x1F801824u)return mdec.status;\n";
     source << "if(address==0x1F801080u)return mdec.dma_address;if(address==0x1F801084u)return mdec.dma_blocks;if(address==0x1F801088u)return mdec.dma_control;\n";
-    source << "if(address==0x1F801814u)return 0x1C000000u|gpu_counter_native;\n";
+    source << "if(address==0x1F801814u)return 0x1C000000u|gpu_draw_status_native;\n";
     source << "if(address>=0x1F801800u&&address<=0x1F801803u)return cd_port.read(address&3u);\n";
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u)return mmio_state[(offset>>2u)];\n";
     source << "if(offset<4096u)return mmio_state[offset>>2u];\n";
@@ -209,15 +208,23 @@ void MipsWindowsLowerer::lower(
     source << "static void gpu_put_pixel(uint32_t x,uint32_t y,uint16_t color){if(x<1024u&&y<512u)gpu_vram_native[y*1024u+x]=color;}\n";
     source << "static void gpu_fill_rect(uint32_t x,uint32_t y,uint32_t width,uint32_t height,uint16_t color){for(uint32_t yy=y;yy<y+height&&yy<512u;++yy)for(uint32_t xx=x;xx<x+width&&xx<1024u;++xx)gpu_put_pixel(xx,yy,color);}\n";
     source << "static void gpu_draw_triangle(uint32_t x1,uint32_t y1,uint32_t x2,uint32_t y2,uint32_t x3,uint32_t y3,uint16_t color){uint32_t vx[3]={x1,x2,x3};uint32_t vy[3]={y1,y2,y3};uint32_t miny=y1;if(y2<miny)miny=y2;if(y3<miny)miny=y3;uint32_t maxy=y1;if(y2>maxy)maxy=y2;if(y3>maxy)maxy=y3;for(uint32_t y=miny;y<=maxy&&y<512u;++y){int64_t xs[6];uint32_t count=0;for(uint32_t e=0;e<3u;++e){uint32_t n=(e+1u)%3u;if(vy[e]==vy[n])continue;uint32_t low=vy[e]<vy[n]?vy[e]:vy[n];uint32_t high=vy[e]>vy[n]?vy[e]:vy[n];if(y<low||y>high)continue;int64_t x0=(int64_t)vx[e];int64_t y0=(int64_t)vy[e];int64_t dx=(int64_t)vx[n]-x0;int64_t dy=(int64_t)vy[n]-y0;xs[count++]=x0+((int64_t)y-y0)*dx/dy;}if(count<2u)continue;if(xs[0]>xs[1]){int64_t t=xs[0];xs[0]=xs[1];xs[1]=t;}for(int64_t x=xs[0];x<=xs[1]&&x<1024;x++)if(x>=0)gpu_put_pixel((uint32_t)x,y,color);}}\n";
-    source << "static void gpu_copy_cpu_vram(uint32_t packed_address,uint32_t value){uint32_t x=(packed_address&0xffffu);uint32_t y=((packed_address>>16)&0xffffu);uint32_t index=y*1024u+x;if(index<524288u){gpu_vram_native[index]=(uint16_t)(value&0xffffu);gpu_vram_write_count_native+=1u;if(gpu_vram_pending_remaining_native>1u){gpu_vram_pending_remaining_native-=1u;if(x+1u<1024u){gpu_vram_native[index+1u]=(uint16_t)((value>>16)&0xffffu);gpu_vram_pending_x_native=x+1u;gpu_vram_pending_y_native=y;gpu_vram_write_count_native+=1u;gpu_vram_pending_remaining_native-=1u;}else{gpu_vram_pending_x_native=0u;gpu_vram_pending_y_native=(y+1u)&511u;}if(gpu_vram_pending_remaining_native==0u)gpu_gp0_mode_native=0u;}else{gpu_vram_pending_remaining_native=0u;gpu_gp0_mode_native=0u;if(x+1u<1024u){gpu_vram_pending_x_native=x+1u;gpu_vram_pending_y_native=y;}else{gpu_vram_pending_x_native=0u;gpu_vram_pending_y_native=(y+1u)&511u;}}gpu_counter_native+=1u;}}\n";
     source << "static void gpu_copy_ram_to_vram(uint32_t source,uint32_t destination,uint32_t count){uint32_t x=destination&1023u;uint32_t y=(destination>>10)&511u;for(uint32_t i=0;i<count&&i<0x100000u;i+=1u){uint32_t src=source+i*4u;if(src>=0x00200000u)break;uint32_t value=ram[src>>2u];uint32_t dx=(x+(i*2u))&1023u;uint32_t dy=y+((i*2u)/1024u);if(dy<512u){gpu_vram_native[dy*1024u+dx]=(uint16_t)(value&0xffffu);if(dx+1u<1024u)gpu_vram_native[dy*1024u+dx+1u]=(uint16_t)((value>>16)&0xffffu);}}gpu_counter_native+=1u;gpu_vram_write_count_native+=count*2u;}\n";
-    source << "static void gpu_vram_to_vram(uint32_t source,uint32_t destination,uint32_t size){uint32_t sx=source&1023u,sy=(source>>10)&511u,dx=destination&1023u,dy=(destination>>10)&511u,w=size&1023u,h=(size>>10)&511u;if(w==0u)w=1u;if(h==0u)h=1u;for(uint32_t y=0;y<h&&y<512u;++y)for(uint32_t x=0;x<w&&x<1024u;++x){uint32_t from=((sy+y)&511u)*1024u+((sx+x)&1023u);uint32_t to=((dy+y)&511u)*1024u+((dx+x)&1023u);gpu_vram_native[to]=gpu_vram_native[from];++gpu_vram_write_count_native;}}\n";
+    source << R"(static void gpu_vram_to_vram(uint32_t source,uint32_t destination,uint32_t size){
+        uint32_t sx=source&1023u,sy=(source>>16)&511u,dx=destination&1023u,dy=(destination>>16)&511u;
+        uint32_t w=((size-1u)&1023u)+1u,h=(((size>>16)-1u)&511u)+1u;
+        for(uint32_t y=0;y<h;++y)for(uint32_t x=0;x<w;++x){
+            gpu_vram_native[((dy+y)&511u)*1024u+((dx+x)&1023u)]=gpu_vram_native[((sy+y)&511u)*1024u+((sx+x)&1023u)];
+            ++gpu_vram_write_count_native;
+        }
+    }
+)";
     source << "static int host_mmio_write(uint32_t address,uint32_t value);\n";
     source << gpu_dma_source << "\n";
     source << "static int host_mmio_write(uint32_t address,uint32_t value){\n";
     source << "if(address==0x1F801824u){mdec.write_control(value);return 0;}\n";
     source << "if(address==0x1F801820u){int error=mdec.write_word(value);if(error)write_windows_trace(\"unsupported_mdec_word=\",value);return error;}\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
+    source << "if(address==0x1F801814u&&(value>>24)==0u)gpu_draw_status_native=0;\n";
     source << "if(address==0x1F801814u){uint32_t command=(value>>24)&255u;uint32_t parameter=value&0x00ffffffu;if(command==0x05u){gpu_display_x_native=parameter&0x3ffu;gpu_display_y_native=(parameter>>10)&0x1ffu;}else if(command==0x06u){uint32_t x1=parameter&0xfffu;uint32_t x2=(parameter>>12)&0xfffu;gpu_display_width_native=x2>=x1?x2-x1+1u:320u;}else if(command==0x07u){uint32_t y1=parameter&0x3ffu;uint32_t y2=(parameter>>10)&0x3ffu;gpu_display_height_native=y2>=y1?y2-y1+1u:240u;}else if(command==0x08u){gpu_display_width_native=(parameter&1u)?640u:320u;gpu_display_height_native=(parameter&0x18u)?480u:240u;}return 0;}\n";
     source << R"(if(address==0x1F801810u){
         uint32_t command=value>>24;
@@ -236,9 +243,11 @@ void MipsWindowsLowerer::lower(
         case 4:
             gpu_vram_pending_x_native=value&0xffffu; gpu_vram_pending_y_native=value>>16; gpu_gp0_mode_native=5; return 0;
         case 5:
-            gpu_vram_pending_remaining_native=(value&0xffffu)*(value>>16); gpu_gp0_mode_native=6; return 0;
+            gpu_upload.begin(gpu_vram_pending_x_native,gpu_vram_pending_y_native,value); gpu_gp0_mode_native=6; return 0;
         case 6:
-            gpu_copy_cpu_vram((gpu_vram_pending_y_native<<16)|gpu_vram_pending_x_native,value); return 0;
+            gpu_vram_write_count_native+=gpu_upload.write(gpu_vram_native,value); ++gpu_counter_native;
+            if(!gpu_upload.remaining)gpu_gp0_mode_native=0;
+            return 0;
         case 8:
             if(gpu_polygon_step_native==0){gpu_vram_pending_x_native=value&0xffffu;gpu_vram_pending_y_native=value>>16;++gpu_polygon_step_native;}
             else if(gpu_polygon_step_native==1){gpu_polygon_x0_native=value&0xffffu;gpu_polygon_y0_native=value>>16;++gpu_polygon_step_native;}
@@ -249,12 +258,12 @@ void MipsWindowsLowerer::lower(
         else if(command==0x80u){++gpu_counter_native;gpu_gp0_mode_native=8;gpu_polygon_step_native=0;}
         else if(command>=0x20u&&command<=0x2du){++gpu_counter_native;gpu_gp0_mode_native=3;gpu_polygon_step_native=0;gpu_gp0_color_native=value&0xffffu;}
         else if(command>=0x60u&&command<=0x7fu){++gpu_counter_native;gpu_gp0_mode_native=1;gpu_gp0_color_native=value&0xffffu;}
-        else if(command==0xe1u)gpu_draw_x1_native=value&1023u;
+        else if(command==0xe1u)gpu_draw_status_native=(gpu_draw_status_native&0x1800u)|(value&0x7ffu)|((value&0x800u)<<4);
         else if(command==0xe2u)gpu_draw_y1_native=value&511u;
         else if(command==0xe3u)gpu_draw_x2_native=value&1023u;
         else if(command==0xe4u)gpu_draw_y2_native=value&511u;
         else if(command==0xe5u)gpu_display_x_native=value&1023u;
-        else if(command==0xe6u)gpu_display_y_native=(value>>10)&511u;
+        else if(command==0xe6u)gpu_draw_status_native=(gpu_draw_status_native&~0x1800u)|((value&3u)<<11);
         return 0;
     }
 )";
@@ -385,7 +394,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "else regs[rd]=regs[rs]<regs[rt]?1u:0u;\n";
     source << "return;\n";
     source << "case 6:\n";
-    source << "{uint64_t value=special==24?(uint64_t)(int64_t)((int32_t)regs[rs]*(int32_t)regs[rt]):(uint64_t)regs[rs]*(uint64_t)regs[rt];lo_value=(uint32_t)value;hi_value=(uint32_t)(value>>32u);}\n";
+    source << "{uint64_t value=special==24?(uint64_t)((int64_t)(int32_t)regs[rs]*(int32_t)regs[rt]):(uint64_t)regs[rs]*(uint64_t)regs[rt];lo_value=(uint32_t)value;hi_value=(uint32_t)(value>>32u);}\n";
     source << "return;\n";
     source << "case 7:\n";
     source << "if(regs[rt]!=0){if(special==26){lo_value=(uint32_t)((int32_t)regs[rs]/(int32_t)regs[rt]);hi_value=(uint32_t)((int32_t)regs[rs]%(int32_t)regs[rt]);}else{lo_value=regs[rs]/regs[rt];hi_value=regs[rs]%regs[rt];}}\n";
@@ -451,18 +460,42 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "{uint32_t target=regs[rs];trace_source_pc=address;trace_target_register=rs;trace_target_value=target;trace_stack_depth=native_call_depth;execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(target==0u||(target>=0x00200000u&&target<0x80010000u)){write_windows_trace(\"jalr_source_pc=\",address);write_windows_trace(\"jalr_target_register=\",rs);write_windows_trace(\"jalr_target_value=\",target);write_windows_trace(\"jalr_stack_depth=\",native_call_depth);ExitProcess(17u);}if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[rd]=address+8u;regs[2]=0u;pending_target=address+8u;delay_remaining=2u;return;}write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);ExitProcess(17u);}}\n";
     source << "regs[rd]=address+8u;pending_target=trace_target_value;next_pc=trace_target_value;delay_remaining=0u;\n";
     source << "return;\n";
-    source << "case 18:\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(ea>=0x1FC00000u&&ea<=0x1FFFFFFFu){regs[rt]=0u;return;}}\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(ea>=0x1F801000u&&ea<0x1F802000u){regs[rt]=host_mmio_read(ea);return;}}\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(ea>=0x00800000u&&ea<0x00900000u){uint32_t mirrored=ea&0x1FFFFFu;if(size_value==1)regs[rt]=(uint32_t)*((uint8_t*)ram+mirrored);else if(size_value==2)regs[rt]=(uint32_t)*((uint16_t*)((uint8_t*)ram+mirrored));else regs[rt]=ram[mirrored>>2u];return;}}\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t opcode=(word>>26)&63u;if(opcode==0x22u||opcode==0x26u){uint32_t align=ea&3u;uint32_t aligned=ea&~3u;uint32_t value=0;if(aligned<0x00200000u)value=ram[aligned>>2u];else if(aligned>=0x00200000u&&aligned<0x00800000u)value=ram[(aligned&0x1FFFFFu)>>2u];else if(aligned>=0x1F800000u&&aligned<0x1F800400u)value=scratchpad[(aligned&0x3FFu)>>2u];else{write_windows_trace(\"unaligned_load_address=\",ea);ExitProcess(17u);}if(opcode==0x22u){if(align==0u)regs[rt]=(regs[rt]&0x00FFFFFFu)|(value<<24u);else if(align==1u)regs[rt]=(regs[rt]&0x0000FFFFu)|(value<<16u);else if(align==2u)regs[rt]=(regs[rt]&0x000000FFu)|(value<<8u);else regs[rt]=value;}else{if(align==0u)regs[rt]=value;else if(align==1u)regs[rt]=(regs[rt]&0xFF000000u)|(value>>8u);else if(align==2u)regs[rt]=(regs[rt]&0xFFFF0000u)|(value>>16u);else regs[rt]=(regs[rt]&0xFFFFFF00u)|(value>>24u);}}else if(ea<0x00200000u){if(size_value==1)regs[rt]=(uint32_t)*((uint8_t*)ram+ea);else if(size_value==2)regs[rt]=(uint32_t)*((uint16_t*)((uint8_t*)ram+ea));else regs[rt]=ram[ea>>2u];}else if(ea>=0x00200000u&&ea<0x00800000u){uint32_t mirrored=ea&0x1FFFFFu;if(size_value==1)regs[rt]=(uint32_t)*((uint8_t*)ram+mirrored);else if(size_value==2)regs[rt]=(uint32_t)*((uint16_t*)((uint8_t*)ram+mirrored));else regs[rt]=ram[mirrored>>2u];}else if(ea>=0x1F800000u&&ea<0x1F800400u)regs[rt]=scratchpad[(ea&0x3FFu)>>2u];else if(ea>=0x1F801000u&&ea<0x1F802000u){write_windows_trace(\"unsupported_mmio_load_address=\",ea);ExitProcess(17u);}else{write_windows_trace(\"invalid_load_address=\",ea);ExitProcess(17u);}}\n";
-    source << "return;\n";
-    source << "case 19:\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(ea>=0x1FC00000u&&ea<=0x1FFFFFFFu)return;}\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(ea>=0x1F801000u&&ea<0x1F802000u){if(host_mmio_write(ea,regs[rt])!=0)ExitProcess(17u);return;}}\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;if(ea>=0x00800000u&&ea<0x00900000u){uint32_t mirrored=ea&0x1FFFFFu;if(size_value==1)*((uint8_t*)ram+mirrored)=(uint8_t)regs[rt];else if(size_value==2)*((uint16_t*)((uint8_t*)ram+mirrored))=(uint16_t)regs[rt];else ram[mirrored>>2u]=regs[rt];return;}}\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t opcode=(word>>26)&63u;if(opcode==0x2Au||opcode==0x2Eu){uint32_t align=ea&3u;uint32_t aligned=ea&~3u;uint32_t old=0;if(aligned<0x00200000u)old=ram[aligned>>2u];else if(aligned>=0x00200000u&&aligned<0x00800000u)old=ram[(aligned&0x1FFFFFu)>>2u];else if(aligned>=0x1F800000u&&aligned<0x1F800400u)old=scratchpad[(aligned&0x3FFu)>>2u];else{write_windows_trace(\"unaligned_store_address=\",ea);ExitProcess(17u);}uint32_t value=regs[rt];uint32_t merged=old;if(opcode==0x2Au){if(align==0u)merged=(old&0xFFFFFF00u)|(value>>24u);else if(align==1u)merged=(old&0xFFFF0000u)|(value>>16u);else if(align==2u)merged=(old&0xFF000000u)|(value>>8u);else merged=value;}else{if(align==0u)merged=value;else if(align==1u)merged=(old&0x000000FFu)|(value<<8u);else if(align==2u)merged=(old&0x0000FFFFu)|(value<<16u);else merged=(old&0x00FFFFFFu)|(value<<24u);}if(aligned<0x00200000u)ram[aligned>>2u]=merged;else if(aligned>=0x00200000u&&aligned<0x00800000u)ram[(aligned&0x1FFFFFu)>>2u]=merged;else scratchpad[(aligned&0x3FFu)>>2u]=merged;}else if(ea<0x00200000u){if(size_value==1)*((uint8_t*)ram+ea)=(uint8_t)regs[rt];else if(size_value==2)*((uint16_t*)((uint8_t*)ram+ea))=(uint16_t)regs[rt];else ram[ea>>2u]=regs[rt];}else if(ea>=0x00200000u&&ea<0x00800000u){uint32_t mirrored=ea&0x1FFFFFu;if(size_value==1)*((uint8_t*)ram+mirrored)=(uint8_t)regs[rt];else if(size_value==2)*((uint16_t*)((uint8_t*)ram+mirrored))=(uint16_t)regs[rt];else ram[mirrored>>2u]=regs[rt];}else if(ea>=0x1F800000u&&ea<0x1F800400u)scratchpad[(ea&0x3FFu)>>2u]=regs[rt];else if(ea>=0x1F801000u&&ea<0x1F802000u){write_windows_trace(\"unsupported_mmio_store_address=\",ea);ExitProcess(17u);}else{write_windows_trace(\"invalid_store_address=\",ea);ExitProcess(17u);}}\n";
-    source << "return;\n";
+    source << R"(case 18: case 19:{
+        const uint32_t ea=(regs[rs]+(int16_t)immediate)&0x1fffffffu, opcode=word>>26;
+        const bool load=kind==18;
+        uint32_t value=regs[rt];
+        if(ea>=0x1fc00000u){if(load)regs[rt]=0;return;}
+        if(ea>=0x1f801000u && ea<0x1f802000u){
+            if(opcode==0x22u || opcode==0x26u || opcode==0x2au || opcode==0x2eu){
+                write_windows_trace(load?"unsupported_mmio_load_address=":"unsupported_mmio_store_address=",ea);
+                ExitProcess(17u);return;
+            }
+            if(load)value=host_mmio_read(ea);
+            else{if(host_mmio_write(ea,value))ExitProcess(17u);return;}
+        }else{
+            uint32_t* cell;
+            if(ea<0x00900000u)cell=&ram[(ea&0x1fffffu)>>2];
+            else if(ea>=0x1f800000u && ea<0x1f800400u)cell=&scratchpad[(ea&1023u)>>2];
+            else{write_windows_trace(load?"invalid_load_address=":"invalid_store_address=",ea);ExitProcess(17u);return;}
+            const uint32_t shift=(ea&3u)*8u;
+            if(opcode==0x22u){const unsigned n=24u-shift;regs[rt]=(value&~(~0u<<n))|(*cell<<n);return;}
+            if(opcode==0x26u){regs[rt]=(value&~(~0u>>shift))|(*cell>>shift);return;}
+            if(opcode==0x2au){const unsigned n=24u-shift;*cell=(*cell&~(~0u>>n))|(value>>n);return;}
+            if(opcode==0x2eu){*cell=(*cell&~(~0u<<shift))|(value<<shift);return;}
+            if(ea&(size_value-1u)){write_windows_trace(load?"unaligned_load_address=":"unaligned_store_address=",ea);ExitProcess(17u);return;}
+            if(load)value=*cell>>shift;
+            else{
+                const uint32_t mask=size_value==1?255u:size_value==2?65535u:~0u;
+                *cell=(*cell&~(mask<<shift))|((value&mask)<<shift);
+                return;
+            }
+        }
+        if(size_value==1)value=opcode==0x20u?(uint32_t)(int8_t)value:(uint8_t)value;
+        if(size_value==2)value=opcode==0x21u?(uint32_t)(int16_t)value:(uint16_t)value;
+        regs[rt]=value;
+        return;
+    }
+)";
     source << "case 20:\n";
     source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t cop_rd=rt;uint32_t opcode=(word>>26)&63u;uint32_t cop_rs=(word>>21)&31u;if(opcode==0x30u){uint32_t value=ea<0x00200000u?ram[ea>>2u]:0u;cop0[cop_rd]=value;}else if(opcode==0x33u)cop3_data[cop_rd]=ea<0x00200000u?ram[ea>>2u]:0u;else if(opcode==0x32u)gte_data[cop_rd]=ea<0x00200000u?ram[ea>>2u]:0u;else if(opcode==0x10u&&(cop_rs!=0u&&cop_rs!=2u&&cop_rs!=4u&&cop_rs!=6u&&cop_rs!=16u)){write_windows_trace(\"unsupported_cop0_word=\",word);ExitProcess(16u);}else if(ea>=0x1F800000u&&ea<0x1F800400u){}else{write_windows_trace(\"cop_load_address=\",ea);ExitProcess(17u);}}\n";
     source << "return;\n";
@@ -476,18 +509,30 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "default:ExitProcess(16u);\n";
     source << "}\n}\n";
     source << "extern \"C\" void execute_windows_delay_slot(uint32_t address){\n";
-    source << "if(address<payload_load_address_native)return;\n";
-    source << "uint32_t offset=address-payload_load_address_native;\n";
-    source << "if(offset+4u>sizeof(payload))return;\n";
-    source << "uint32_t word=payload[offset>>2u];\n";
-    source << "uint32_t opcode=word>>26;uint32_t rs=(word>>21)&31u;uint32_t rt=(word>>16)&31u;uint32_t rd=(word>>11)&31u;uint32_t shamt=(word>>6)&31u;uint32_t immediate=word&0xffffu;uint32_t special=word&63u;\n";
-    source << "uint32_t kind=1u;\n";
-    source << "if(opcode==0u)kind=(special==12u||special==13u)?22u:(special>=24u&&special<=27u)?6u:(special>=32u&&special<=43u)?((special==36u||special==37u||special==38u||special==39u)?4u:(special>=42u&&special<=43u)?5u:3u):(special>=16u&&special<=19u)?8u:2u;\n";
-    source << "else if(opcode>=8u&&opcode<=15u)kind=13u;\n";
-    source << "else if(opcode>=32u&&opcode<=37u)kind=18u;\n";
-    source << "else if(opcode==40u||opcode==41u||opcode==43u||opcode==46u)kind=19u;\n";
-    source << "native_execute_ir(kind,address,word,rs,rt,rd,shamt,immediate,0u,4u,special);\n";
-    source << "regs[0]=0u;}\n";
+    const auto emit_instruction = [](std::ostream& out, const MipsInstructionIr& op) {
+        out << "native_execute_ir(" << static_cast<unsigned>(op.kind) << ",0x"
+            << std::hex << op.address << "u,0x" << op.word << std::dec << "u,"
+            << op.rs << "u," << op.rt << "u," << op.rd << "u," << op.shamt
+            << "u," << op.immediate << "u,0x" << std::hex << op.target << std::dec
+            << "u," << op.size << "u," << op.special << "u);\nregs[0]=0u;\n";
+    };
+    source << "switch(address){\n";
+    for (std::uint32_t offset = 4; offset + 4u <= file_size; offset += 4u) {
+        const auto jump = build_mips_instruction_ir(load_address + offset - 4,
+            read_psx32(data, PSX_HEADER_SIZE + offset - 4));
+        if (jump.kind != MipsInstructionKind::Jr && jump.kind != MipsInstructionKind::Jalr &&
+            !(jump.kind == MipsInstructionKind::Jump &&
+              (jump.target == 0xb0u || jump.target == 0xc0u ||
+               (jump.target >> 24) == 0xb0u || (jump.target >> 24) == 0xc0u))) continue;
+        const auto slot = build_mips_instruction_ir(load_address + offset,
+            read_psx32(data, PSX_HEADER_SIZE + offset));
+        if (!slot.supported || (slot.kind >= MipsInstructionKind::Branch &&
+            slot.kind <= MipsInstructionKind::Jalr)) continue;
+        source << "case " << slot.address << "u:\n";
+        emit_instruction(source, slot);
+        source << "return;\n";
+    }
+    source << "default:write_windows_trace(\"unsupported_delay_slot=\",address);ExitProcess(16u);}}\n";
     for (std::size_t chunk_index = 0; chunk_index < plan.leader_chunks.size(); ++chunk_index) {
         source << "extern \"C\" bool native_chunk_" << chunk_index << "(void);\n";
     }
@@ -735,19 +780,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                 }
                 chunk << "next_pc=0x" << std::hex << block_address
                       << std::dec << "u+4u;\n";
-                chunk << "native_execute_ir("
-                      << static_cast<std::uint32_t>(instruction_ir.kind)
-                      << ",0x" << std::hex << block_address << std::dec << "u,"
-                      << "0x" << std::hex << word << std::dec << "u,"
-                      << instruction_ir.rs << "u,"
-                      << instruction_ir.rt << "u,"
-                      << instruction_ir.rd << "u,"
-                      << instruction_ir.shamt << "u,"
-                      << instruction_ir.immediate << "u,"
-                      << "0x" << std::hex << instruction_ir.target << std::dec << "u,"
-                      << instruction_ir.size << "u,"
-                      << instruction_ir.special << "u);\n";
-                chunk << "regs[0]=0u;\n";
+                emit_instruction(chunk, instruction_ir);
                 chunk << "if(delay_remaining==1u)return true;\n";
                 const std::uint32_t instruction_kind =
                     static_cast<std::uint32_t>(instruction_ir.kind);
