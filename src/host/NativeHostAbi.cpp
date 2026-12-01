@@ -296,6 +296,27 @@ std::uint64_t anyps1_host_loop_queued_audio_samples()
         : native_host_loop->queued_audio_samples();
 }
 
+std::uint64_t anyps1_host_loop_audio_output_frames()
+{
+    return native_host_loop == nullptr
+        ? 0u
+        : native_host_loop->audio_output_frame_count();
+}
+
+std::uint64_t anyps1_host_loop_audio_output_checksum()
+{
+    return native_host_loop == nullptr
+        ? 0u
+        : native_host_loop->audio_output_checksum();
+}
+
+std::uint32_t anyps1_host_loop_audio_output_peak()
+{
+    return native_host_loop == nullptr
+        ? 0u
+        : native_host_loop->audio_output_peak();
+}
+
 std::uint32_t anyps1_host_loop_gpu_command_count()
 {
     return native_host_loop == nullptr
@@ -328,6 +349,19 @@ void anyps1_host_loop_trace_dma_state()
         static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A8u)),
         static_cast<unsigned>(native_host_loop->gpu_dma_count()),
         static_cast<unsigned>(native_host_loop->gpu_vram_write_count()));
+}
+
+void anyps1_host_loop_trace_audio_state()
+{
+    if (native_host_loop == nullptr) return;
+    std::fprintf(
+        stderr,
+        "runtime_audio_frames=0x%08x runtime_audio_peak=0x%08x "
+        "runtime_audio_checksum=0x%08x\n",
+        static_cast<unsigned>(native_host_loop->audio_output_frame_count()),
+        static_cast<unsigned>(native_host_loop->audio_output_peak()),
+        static_cast<unsigned>(
+            native_host_loop->audio_output_checksum()));
 }
 
 void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)

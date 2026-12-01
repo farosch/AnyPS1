@@ -279,6 +279,7 @@ public:
         std::size_t size,
         std::string& error);
     bool is_open() const;
+    std::size_t sector_size() const;
     void close_disc();
 
 private:
@@ -406,6 +407,9 @@ public:
     std::uint32_t gpu_vram_write_count() const;
     std::uint32_t spu_write_count() const;
     std::uint32_t cd_write_count() const;
+    std::uint64_t audio_output_frame_count() const;
+    std::uint64_t audio_output_checksum() const;
+    std::uint32_t audio_output_peak() const;
     void remove_cd();
     int vulkan_init(
         const std::string& title,
@@ -470,10 +474,14 @@ std::uint32_t anyps1_host_loop_changed_frame_count();
 std::uint64_t anyps1_host_loop_presented_frame_checksum();
 std::uint32_t anyps1_host_loop_vblank_count();
 std::uint64_t anyps1_host_loop_queued_audio_samples();
+std::uint64_t anyps1_host_loop_audio_output_frames();
+std::uint64_t anyps1_host_loop_audio_output_checksum();
+std::uint32_t anyps1_host_loop_audio_output_peak();
 std::uint32_t anyps1_host_loop_gpu_command_count();
 std::uint32_t anyps1_host_loop_gpu_dma_count();
 std::uint32_t anyps1_host_loop_gpu_vram_write_count();
 void anyps1_host_loop_trace_dma_state();
+void anyps1_host_loop_trace_audio_state();
 void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc);
 void anyps1_host_loop_trace_termination(
     std::uint32_t kind,

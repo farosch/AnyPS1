@@ -25,8 +25,10 @@ def classify_sector(sector: bytes) -> str:
                              0xFF, 0xFF, 0xFF, 0xFF,
                              0xFF, 0xFF, 0xFF, 0x00]):
         mode = sector[15]
-        if mode in (1, 2):
-            return "xa" if mode == 2 else "cdda"
+        if mode == 2 and sector[18] & 4:
+            return "xa"
+        if mode == 1:
+            return "unknown"
     if all(byte == 0 for byte in sector[:16]):
         return "cdda"
     return "unknown"

@@ -1,8 +1,10 @@
 #include "gpu/Graphics.h"
 #include "host/HostServices.h"
 #include "input/Input.h"
+#include "audio/XaAdpcm.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -659,6 +661,62 @@ int main()
                 left[0] == 0 || right[0] == 0) {
                 throw std::runtime_error("native CD/SPU audio did not mix");
             }
+            if (devices.audio_output_frame_count_value() != 736u ||
+                devices.audio_output_peak_value() == 0u ||
+                devices.audio_output_checksum_value() == 2166136261u) {
+                throw std::runtime_error(
+                    "native audio peak/checksum accounting did not progress");
+            }
+            std::array<std::uint8_t, 2352u> xa_sector{};
+            xa_sector[17] = 0u;
+            xa_sector[19] = 0u;
+            for (std::size_t group = 0u; group < 18u; ++group) {
+                xa_sector[24u + group * 128u] = 0x01u;
+                for (std::size_t nibble = 0u; nibble < 14u; ++nibble) {
+                    xa_sector[24u + group * 128u + 2u + nibble] = 0x11u;
+                }
+            }
+            std::int16_t xa_left[735]{};
+            std::int16_t xa_right[735]{};
+            anyps1::XaAudioFormat xa_format{};
+            const std::size_t xa_frames =
+                anyps1::decode_xa_adpcm_sector(
+                    xa_sector.data(),
+                    xa_sector.size(),
+                    xa_left,
+                    xa_right,
+                    735u,
+                    xa_format);
+            if (xa_frames != 504u ||
+                xa_format.channels != 1u ||
+                xa_format.sample_rate != 37800u ||
+                xa_left[0] == 0 ||
+                xa_left[503] == 0 ||
+                xa_left[503] != xa_right[503]) {
+                throw std::runtime_error(
+                    "XA-ADPCM sector did not decode deterministically");
+            }
+            xa_sector[19] = 4u;
+            const std::size_t xa_half_rate_frames =
+                anyps1::decode_xa_adpcm_sector(
+                    xa_sector.data(),
+                    xa_sector.size(),
+                    xa_left,
+                    xa_right,
+                    735u,
+                    xa_format);
+            if (xa_half_rate_frames != 252u ||
+                xa_format.sample_rate != 18900u ||
+                anyps1::resample_audio_stereo(
+                    xa_left,
+                    xa_right,
+                    xa_half_rate_frames,
+                    xa_format.sample_rate,
+                    44100u,
+                    735u) != 588u) {
+                throw std::runtime_error(
+                    "XA-ADPCM half-rate resampling was not 44.1 kHz");
+            }
             if (devices.gpu_write(0x1F801810u, 0u) != 0 ||
                 devices.gpu_command_count_value() != 1u) {
                 throw std::runtime_error("native GPU work counter failed");
@@ -746,6 +804,40 @@ int main()
                     ", xa_frames=" +
                     std::to_string(devices.xa_sample_frame_count_value()));
             }
+            std::vector<std::uint32_t> voice_ram(524288u, 0u);
+            voice_ram[0x100u >> 2u] = 0x11111200u;
+            voice_ram[0x104u >> 2u] = 0x11111111u;
+            voice_ram[0x108u >> 2u] = 0x11111111u;
+            voice_ram[0x10Cu >> 2u] = 0x11111111u;
+            devices.spu_write(0x1F801DA6u, 0u);
+            devices.write(0x1F801090u, 0x00000100u);
+            devices.write(0x1F801094u, 0x00010004u);
+            if (devices.write(0x1F801098u, 0x01000201u, voice_ram.data()) != 0) {
+                throw std::runtime_error("SPU DMA voice upload failed");
+            }
+            devices.spu_write(0x1F801C00u, 0x4000u);
+            devices.spu_write(0x1F801C02u, 0x4000u);
+            devices.spu_write(0x1F801C04u, 0x1000u);
+            devices.spu_write(0x1F801C06u, 0u);
+            devices.spu_write(0x1F801C08u, 0u);
+            devices.spu_write(0x1F801C0Au, 0u);
+            devices.spu_write(0x1F801C0Eu, 0u);
+            devices.spu_write(0x1F801D80u, 0x4000u);
+            devices.spu_write(0x1F801D82u, 0x4000u);
+            devices.spu_write(0x1F801DAAu, 0x8000u);
+            devices.spu_write(0x1F801D88u, 1u);
+            std::array<std::int16_t, 28u> voice_left{};
+            std::array<std::int16_t, 28u> voice_right{};
+            if (devices.mix_spu(
+                    voice_left.data(),
+                    voice_right.data(),
+                    voice_left.size()) == 0u ||
+                !devices.voice_active_value(0u) ||
+                devices.voice_envelope_value(0u) == 0u) {
+                throw std::runtime_error(
+                    "SPU DMA-backed voice ADSR output did not progress");
+            }
+            devices.spu_write(0x1F801D8Cu, 1u);
             std::vector<std::uint32_t> cd_dma_ram(524288u, 0u);
             devices.cd_port.data_requested = true;
             devices.cd_port.sector_size = 4u;

@@ -1,5 +1,6 @@
 #include "host/HostServices.h"
 #include "gpu/Graphics.h"
+#include "audio/XaAdpcm.h"
 
 #include <SDL3/SDL.h>
 
@@ -1330,52 +1331,64 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     if (impl_->cd_read_active) {
         std::array<std::uint8_t, 2352u> sector{};
         std::string disc_error;
+        const std::size_t disc_sector_size = impl_->disc.sector_size();
         if (impl_->disc.read_sector(
                 impl_->cd_lba,
                 sector.data(),
-                sector.size(),
+                disc_sector_size,
                 disc_error)) {
             std::int16_t left[735]{};
             std::int16_t right[735]{};
-        const bool xa_sector =
-            sector[15] == 2u &&
-            sector[12] >= 1u &&
-            sector[12] <= 2u;
-        std::size_t frame_count = 0u;
-        if (xa_sector) {
-            impl_->devices.note_xa_sector();
-            const std::size_t payload_offset = 24u;
-            frame_count = (sector.size() - payload_offset) / 128u;
-            if (frame_count > 735u) frame_count = 735u;
-            for (std::size_t frame = 0u;
-                 frame < frame_count;
-                 ++frame) {
-                const std::size_t block =
-                    payload_offset + frame * 128u;
-                left[frame] = static_cast<std::int16_t>(
-                    sector[block] |
-                    (sector[block + 1u] << 8));
-                right[frame] = static_cast<std::int16_t>(
-                    sector[block + 2u] |
-                    (sector[block + 3u] << 8));
+            const bool xa_sector =
+                sector[15] == 2u &&
+                (sector[18] & 4u) != 0u &&
+                sector[12] >= 1u &&
+                sector[12] <= 2u;
+            const bool raw_sync =
+                disc_sector_size == 2352u &&
+                sector[0] == 0u &&
+                std::all_of(
+                    sector.begin() + 1u,
+                    sector.begin() + 11u,
+                    [](std::uint8_t byte) { return byte == 0xffu; }) &&
+                sector[11] == 0u;
+            std::size_t frame_count = 0u;
+            if (xa_sector) {
+                impl_->devices.note_xa_sector();
+                XaAudioFormat format{};
+                const std::size_t decoded_frames =
+                    decode_xa_adpcm_sector(
+                        sector.data(),
+                        sector.size(),
+                        left,
+                        right,
+                        735u,
+                        format);
+                frame_count = resample_audio_stereo(
+                    left,
+                    right,
+                    decoded_frames,
+                    format.sample_rate,
+                    44100u,
+                    735u);
+            } else if (disc_sector_size == 2352u &&
+                       !raw_sync) {
+                impl_->devices.note_cd_da_sector();
+                frame_count = disc_sector_size / 4u;
+                if (frame_count > 735u) frame_count = 735u;
+                for (std::size_t frame = 0u;
+                     frame < frame_count;
+                     ++frame) {
+                    const std::size_t offset = frame * 4u;
+                    left[frame] = static_cast<std::int16_t>(
+                        sector[offset] |
+                        (sector[offset + 1u] << 8));
+                    right[frame] = static_cast<std::int16_t>(
+                        sector[offset + 2u] |
+                        (sector[offset + 3u] << 8));
+                }
             }
-        } else {
-            impl_->devices.note_cd_da_sector();
-            frame_count = sector.size() / 4u;
-            if (frame_count > 735u) frame_count = 735u;
-            for (std::size_t frame = 0u;
-                 frame < frame_count;
-                 ++frame) {
-                const std::size_t offset = frame * 4u;
-                left[frame] = static_cast<std::int16_t>(
-                    sector[offset] |
-                    (sector[offset + 1u] << 8));
-                right[frame] = static_cast<std::int16_t>(
-                    sector[offset + 2u] |
-                    (sector[offset + 3u] << 8));
-            }
-        }
-        impl_->devices.submit_cd_audio(left, right, frame_count);
+            impl_->devices.submit_cd_audio(left, right, frame_count);
             ++impl_->cd_lba;
         } else if (!impl_->disc.is_open()) {
             impl_->cd_read_active = false;
@@ -1517,6 +1530,21 @@ std::uint32_t NativeHostLoopRuntime::spu_write_count() const
 std::uint32_t NativeHostLoopRuntime::cd_write_count() const
 {
     return impl_->devices.cd_write_count_value();
+}
+
+std::uint64_t NativeHostLoopRuntime::audio_output_frame_count() const
+{
+    return impl_->devices.audio_output_frame_count_value();
+}
+
+std::uint64_t NativeHostLoopRuntime::audio_output_checksum() const
+{
+    return impl_->devices.audio_output_checksum_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::audio_output_peak() const
+{
+    return impl_->devices.audio_output_peak_value();
 }
 
 void NativeHostLoopRuntime::remove_cd()
@@ -1746,7 +1774,7 @@ bool DiscImageRuntime::read_sector(
     }
     disc.seekg(sector_offset);
     if (expand_user_sector) {
-        std::fill_n(data, size, 0u);
+        std::fill_n(data, size, static_cast<std::uint8_t>(0));
         const std::uint32_t absolute_frame = lba + 150u;
         const auto bcd = [](std::uint32_t value) {
             return static_cast<std::uint8_t>(
@@ -1777,6 +1805,11 @@ void DiscImageRuntime::close_disc()
 bool DiscImageRuntime::is_open() const
 {
     return !bin_path_.empty();
+}
+
+std::size_t DiscImageRuntime::sector_size() const
+{
+    return mode2_ ? 2352u : 2048u;
 }
 
 HostLoopPlan plan_native_host_loop()

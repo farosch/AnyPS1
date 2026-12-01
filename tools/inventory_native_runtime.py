@@ -19,6 +19,9 @@ MEDIA_COUNTERS = (
     "spu",
     "irq_entries",
     "changed_frames",
+    "audio_frames",
+    "audio_peak",
+    "audio_checksum",
 )
 
 TRACE_PATTERNS = {

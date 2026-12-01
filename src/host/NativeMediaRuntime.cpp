@@ -186,9 +186,13 @@ int NativeMediaRuntime::spu_write(std::uint32_t address, std::uint32_t value)
             if (register_offset == 0u) voice_volume_left[voice] = value & 0xFFFFu;
             else if (register_offset == 2u) voice_volume_right[voice] = value & 0xFFFFu;
             else if (register_offset == 4u) voice_pitch[voice] = value & 0xFFFFu;
-            else if (register_offset == 6u) voice_adsr_lo[voice] = value & 0xFFFFu;
-            else if (register_offset == 8u) voice_adsr_hi[voice] = value & 0xFFFFu;
-            else if (register_offset == 10u) voice_env[voice] = value & 0xFFFFu;
+            else if (register_offset == 6u) voice_start_address[voice] =
+                (value & 0xFFFFu) * 8u;
+            else if (register_offset == 8u) voice_adsr_lo[voice] = value & 0xFFFFu;
+            else if (register_offset == 10u) voice_adsr_hi[voice] = value & 0xFFFFu;
+            else if (register_offset == 12u) voice_env[voice] = value & 0x7FFFu;
+            else if (register_offset == 14u) voice_repeat_address[voice] =
+                (value & 0xFFFFu) * 8u;
         }
         return 0;
     }
@@ -211,6 +215,36 @@ int NativeMediaRuntime::spu_write(std::uint32_t address, std::uint32_t value)
     case 0x1F801DB2u:
         spu_cd_volume_right = value & 0xFFFFu;
         break;
+    case 0x1F801DA6u:
+        spu_transfer_address = (value & 0xFFFFu) * 8u;
+        break;
+    case 0x1F801D88u:
+    case 0x1F801D8Au:
+    case 0x1F801D8Cu:
+    case 0x1F801D8Eu: {
+        const std::uint32_t first_voice =
+            (address == 0x1F801D8Au || address == 0x1F801D8Eu) ? 16u : 0u;
+        const bool key_on =
+            address == 0x1F801D88u || address == 0x1F801D8Au;
+        for (std::uint32_t bit = 0u; bit < 16u; ++bit) {
+            if ((value & (1u << bit)) == 0u) continue;
+            const std::uint32_t voice = first_voice + bit;
+            if (voice >= voice_active.size()) continue;
+            if (key_on) {
+                voice_active[voice] = true;
+                voice_env[voice] = 0u;
+                voice_envelope_stage[voice] = 0u;
+                voice_phase[voice] = 0u;
+                voice_block_address[voice] = voice_start_address[voice];
+                voice_adpcm_old[voice] = voice_adpcm_older[voice] = 0;
+                voice_samples[voice].fill(0);
+                voice_block_loaded[voice] = false;
+            } else {
+                voice_envelope_stage[voice] = 3u;
+            }
+        }
+        break;
+    }
     default:
         if (address < 0x1F801D80u || address >= 0x1F801E00u) return 17;
     }
@@ -227,9 +261,11 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
         if (register_offset == 0u) return voice_volume_left[voice];
         if (register_offset == 2u) return voice_volume_right[voice];
         if (register_offset == 4u) return voice_pitch[voice];
-        if (register_offset == 6u) return voice_adsr_lo[voice];
-        if (register_offset == 8u) return voice_adsr_hi[voice];
-        if (register_offset == 10u) return voice_env[voice];
+        if (register_offset == 6u) return voice_start_address[voice] >> 3;
+        if (register_offset == 8u) return voice_adsr_lo[voice];
+        if (register_offset == 10u) return voice_adsr_hi[voice];
+        if (register_offset == 12u) return voice_env[voice];
+        if (register_offset == 14u) return voice_repeat_address[voice] >> 3;
         return 0u;
     }
     if (address == 0x1F801D80u) return spu_main_volume_left;
@@ -238,6 +274,7 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
     if (address == 0x1F801DAEu) return spu_status;
     if (address == 0x1F801DB0u) return spu_cd_volume_left;
     if (address == 0x1F801DB2u) return spu_cd_volume_right;
+    if (address == 0x1F801DA6u) return spu_transfer_address >> 3;
     return 0u;
 }
 
@@ -293,7 +330,49 @@ int NativeMediaRuntime::execute_dma_channel(
                             status = 17;
                             break;
                         }
-                        (void)ram[address >> 2u];
+                        const std::uint32_t word = ram[address >> 2u];
+                        if ((chcr & 1u) != 0u) {
+                            const std::size_t spu_address =
+                                static_cast<std::size_t>(
+                                    spu_transfer_address) +
+                                static_cast<std::size_t>(
+                                    transferred_words) * 4u;
+                            if (spu_address > spu_ram.size() ||
+                                spu_ram.size() - spu_address < 4u) {
+                                status = 17;
+                                break;
+                            }
+                            spu_ram[spu_address] =
+                                static_cast<std::uint8_t>(word);
+                            spu_ram[spu_address + 1u] =
+                                static_cast<std::uint8_t>(word >> 8);
+                            spu_ram[spu_address + 2u] =
+                                static_cast<std::uint8_t>(word >> 16);
+                            spu_ram[spu_address + 3u] =
+                                static_cast<std::uint8_t>(word >> 24);
+                        } else {
+                            const std::size_t spu_address =
+                                static_cast<std::size_t>(
+                                    spu_transfer_address) +
+                                static_cast<std::size_t>(
+                                    transferred_words) * 4u;
+                            if (spu_address > spu_ram.size() ||
+                                spu_ram.size() - spu_address < 4u) {
+                                status = 17;
+                                break;
+                            }
+                            const std::uint32_t packed =
+                                static_cast<std::uint32_t>(
+                                    spu_ram[spu_address]) |
+                                (static_cast<std::uint32_t>(
+                                    spu_ram[spu_address + 1u]) << 8) |
+                                (static_cast<std::uint32_t>(
+                                    spu_ram[spu_address + 2u]) << 16) |
+                                (static_cast<std::uint32_t>(
+                                    spu_ram[spu_address + 3u]) << 24);
+                            const_cast<std::uint32_t*>(
+                                ram)[address >> 2u] = packed;
+                        }
                         ++spu_write_count;
                         ++spu_dma_word_count;
                         ++transferred_words;
@@ -301,6 +380,9 @@ int NativeMediaRuntime::execute_dma_channel(
                     }
                 }
                 if (status == 0) {
+                    spu_transfer_address =
+                        (spu_transfer_address +
+                         transferred_words * 4u) & 0x7FFFFu;
                     xa_sample_frame_count +=
                         transferred_words / 2u;
                     chcr &= ~0x11000000u;
@@ -703,6 +785,32 @@ std::uint64_t NativeMediaRuntime::cd_da_sector_count_value() const
     return cd_da_sector_count;
 }
 
+std::uint64_t NativeMediaRuntime::audio_output_frame_count_value() const
+{
+    return audio_output_frame_count;
+}
+
+std::uint64_t NativeMediaRuntime::audio_output_checksum_value() const
+{
+    return audio_output_checksum;
+}
+
+std::uint32_t NativeMediaRuntime::audio_output_peak_value() const
+{
+    return audio_output_peak;
+}
+
+std::uint32_t NativeMediaRuntime::voice_envelope_value(
+    std::uint32_t voice) const
+{
+    return voice < voice_env.size() ? voice_env[voice] : 0u;
+}
+
+bool NativeMediaRuntime::voice_active_value(std::uint32_t voice) const
+{
+    return voice < voice_active.size() && voice_active[voice];
+}
+
 void NativeMediaRuntime::note_xa_sector()
 {
     ++xa_sector_count;
@@ -757,41 +865,132 @@ std::uint32_t NativeMediaRuntime::mix_spu(
         std::int32_t right_mix = 0;
         for (std::uint32_t voice = 0; voice < 24u; ++voice) {
             const std::uint32_t pitch = voice_pitch[voice];
-            if (pitch == 0u) continue;
-            voice_phase[voice] =
-                (voice_phase[voice] + pitch) & 0x0FFFFFFFu;
+            if (pitch == 0u || !voice_active[voice]) continue;
+            if (!voice_block_loaded[voice]) {
+                const std::uint32_t block = voice_block_address[voice];
+                if (block > spu_ram.size() || spu_ram.size() - block < 16u) {
+                    voice_active[voice] = false;
+                    continue;
+                }
+                const std::uint8_t* data = spu_ram.data() + block;
+                const std::uint32_t shift = data[0] & 0x0Fu;
+                const std::uint32_t filter = (data[0] >> 4) & 3u;
+                static constexpr std::int32_t f0[] = {0, 60, 115, 98};
+                static constexpr std::int32_t f1[] = {0, 0, -52, -55};
+                for (std::size_t sample = 0u; sample < 28u; ++sample) {
+                    const std::uint8_t packed = data[2u + (sample >> 1u)];
+                    const std::int32_t nibble =
+                        static_cast<std::int8_t>(
+                            ((sample & 1u) != 0u
+                                ? packed >> 4u : packed) << 4u) >> 4;
+                    const std::int64_t scaled =
+                        (static_cast<std::int64_t>(nibble)
+                         << (12u + shift)) +
+                        static_cast<std::int64_t>(
+                            voice_adpcm_old[voice]) * f0[filter] +
+                        static_cast<std::int64_t>(
+                            voice_adpcm_older[voice]) * f1[filter];
+                    const std::int64_t value = scaled >> 6;
+                    const std::int16_t decoded = static_cast<std::int16_t>(
+                        std::max<std::int64_t>(
+                            -32768, std::min<std::int64_t>(
+                                32767, value)));
+                    voice_adpcm_older[voice] = voice_adpcm_old[voice];
+                    voice_adpcm_old[voice] = decoded;
+                    voice_samples[voice][sample] = decoded;
+                }
+                voice_block_loaded[voice] = true;
+            }
+            const std::uint32_t sample_index =
+                voice_phase[voice] >> 12u;
+            voice_phase[voice] += pitch;
+            if ((voice_phase[voice] >> 12u) >= 28u) {
+                const std::uint32_t block = voice_block_address[voice];
+                if (block > spu_ram.size() || spu_ram.size() - block < 16u) {
+                    voice_active[voice] = false;
+                    continue;
+                }
+                const std::uint8_t flags = spu_ram[block + 1u];
+                voice_phase[voice] %= 28u << 12;
+                voice_block_loaded[voice] = false;
+                const bool loop_end = (flags & 1u) != 0u;
+                const bool loop_repeat = (flags & 2u) != 0u;
+                if (loop_end && !loop_repeat) {
+                    voice_active[voice] = false;
+                    continue;
+                }
+                voice_block_address[voice] =
+                    loop_end ? voice_repeat_address[voice] : block + 16u;
+            }
+            std::uint32_t& env = voice_env[voice];
             const std::uint32_t sustain =
-                ((voice_adsr_hi[voice] >> 8u) & 0x7Fu) << 7u;
-            std::uint32_t env =
-                voice_env[voice] == 0u
-                    ? (sustain == 0u ? 0x4000u : sustain)
-                    : voice_env[voice];
-            if (env > 0x4000u) env -= 32u;
-            else if (env < 0x4000u) env += 32u;
-            voice_env[voice] = env;
+                std::min(0x7FFFu,
+                    ((voice_adsr_lo[voice] & 0x0Fu) + 1u) * 0x800u);
+            if (voice_envelope_stage[voice] == 0u) {
+                const std::uint32_t attack_shift =
+                    (voice_adsr_lo[voice] >> 10) & 0x1Fu;
+                const std::uint32_t step =
+                    std::max(1u, 0x2000u >> std::min(14u, attack_shift));
+                env = std::min(0x7FFFu, env + step);
+                if (env >= 0x7FFFu) voice_envelope_stage[voice] = 1u;
+            } else if (voice_envelope_stage[voice] == 1u) {
+                const std::uint32_t decay_shift =
+                    (voice_adsr_lo[voice] >> 4) & 0x0Fu;
+                const std::uint32_t step =
+                    std::max(1u, 0x400u >> decay_shift);
+                env = env > sustain ? std::max(sustain, env - step) : env;
+                if (env <= sustain) voice_envelope_stage[voice] = 2u;
+            } else if (voice_envelope_stage[voice] == 2u) {
+                const std::uint32_t sustain_shift =
+                    (voice_adsr_hi[voice] >> 8) & 0x1Fu;
+                const bool decrease =
+                    (voice_adsr_hi[voice] & 0x8000u) != 0u;
+                const std::uint32_t step =
+                    std::max(1u, 0x20u >> std::min(5u, sustain_shift));
+                env = decrease
+                    ? (env > step ? env - step : 0u)
+                    : std::min(0x7FFFu, env + step);
+            } else {
+                const std::uint32_t release_shift =
+                    voice_adsr_hi[voice] & 0x1Fu;
+                const std::uint32_t step =
+                    std::max(1u, 0x400u >> release_shift);
+                env = env > step ? env - step : 0u;
+                if (env == 0u) voice_active[voice] = false;
+            }
             const std::int32_t wave =
-                (voice_phase[voice] & 0x800000u) != 0u ? -8000 : 8000;
+                voice_samples[voice][sample_index < 28u ? sample_index : 0u];
             const std::int32_t level =
-                static_cast<std::int32_t>((wave * env) >> 14);
+                static_cast<std::int32_t>((wave * env) >> 15);
             left_mix += (level *
-                static_cast<std::int32_t>(voice_volume_left[voice])) >> 15;
+                static_cast<std::int32_t>(
+                    static_cast<std::int16_t>(
+                        voice_volume_left[voice]))) >> 15;
             right_mix += (level *
-                static_cast<std::int32_t>(voice_volume_right[voice])) >> 15;
+                static_cast<std::int32_t>(
+                    static_cast<std::int16_t>(
+                        voice_volume_right[voice]))) >> 15;
         }
         if (!cd_port.muted && frame < cd_audio_frames) {
             left_mix += cd_audio_left[frame] *
-                static_cast<std::int32_t>(spu_cd_volume_left) >> 15;
+                static_cast<std::int32_t>(
+                    static_cast<std::int16_t>(
+                        spu_cd_volume_left)) >> 15;
             right_mix += cd_audio_right[frame] *
-                static_cast<std::int32_t>(spu_cd_volume_right) >> 15;
+                static_cast<std::int32_t>(
+                    static_cast<std::int16_t>(
+                        spu_cd_volume_right)) >> 15;
         }
         const std::int32_t main_left =
-            static_cast<std::int32_t>(spu_main_volume_left);
+            static_cast<std::int32_t>(
+                static_cast<std::int16_t>(spu_main_volume_left));
         const std::int32_t main_right =
-            static_cast<std::int32_t>(spu_main_volume_right);
+            static_cast<std::int32_t>(
+                static_cast<std::int16_t>(spu_main_volume_right));
         const std::int32_t scaled_left =
-            left_mix * (main_left == 0 ? 0x4000 : main_left) >> 15;
+            left_mix * main_left >> 15;
         const std::int32_t scaled_right =
-            right_mix * (main_right == 0 ? 0x4000 : main_right) >> 15;
+            right_mix * main_right >> 15;
         const std::int32_t delayed_left =
             reverb_buffer[(reverb_index + 128u) & 255u];
         const std::int32_t delayed_right =
@@ -808,6 +1007,16 @@ std::uint32_t NativeMediaRuntime::mix_spu(
         right[frame] = static_cast<std::int16_t>(
             reverbed_right < -32768 ? -32768 :
             reverbed_right > 32767 ? 32767 : reverbed_right);
+        const std::int16_t output[] = {left[frame], right[frame]};
+        for (std::size_t channel = 0u; channel < 2u; ++channel) {
+            const std::uint16_t sample =
+                static_cast<std::uint16_t>(output[channel]);
+            audio_output_checksum ^= sample & 0xffu;
+            audio_output_checksum *= 16777619u;
+            audio_output_checksum ^= sample >> 8;
+            audio_output_checksum *= 16777619u;
+        }
+        ++audio_output_frame_count;
         const std::uint32_t left_peak =
             left[frame] < 0
                 ? static_cast<std::uint32_t>(-left[frame])
@@ -817,6 +1026,7 @@ std::uint32_t NativeMediaRuntime::mix_spu(
                 ? static_cast<std::uint32_t>(-right[frame])
                 : static_cast<std::uint32_t>(right[frame]);
         peak = std::max(peak, std::max(left_peak, right_peak));
+        audio_output_peak = std::max(audio_output_peak, peak);
     }
     spu_sample_clock += frame_count;
     return peak;
