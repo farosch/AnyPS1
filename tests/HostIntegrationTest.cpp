@@ -162,6 +162,14 @@ int main()
         if (b0_hook.kind != anyps1::Ps1BiosCallKind::B0HookEntryInt) {
             throw std::runtime_error("B0 HookEntryInt BIOS call mapping failed");
         }
+        for (const std::uint32_t function : {0x13u, 0x15u}) {
+            const anyps1::Ps1BiosCallPlan call =
+                anyps1::map_ps1_bios_call(0xB0u, function);
+            if (call.kind == anyps1::Ps1BiosCallKind::Unsupported) {
+                throw std::runtime_error(
+                    "B0 pad BIOS call mapping failed");
+            }
+        }
         for (const std::uint32_t function : {0x17u, 0x18u}) {
             const anyps1::Ps1BiosCallPlan exception_call =
                 anyps1::map_ps1_bios_call(0xB0u, function);
