@@ -6,7 +6,7 @@ set(MIPS_OPCODE_REGISTRY_HEADER
     ${CMAKE_BINARY_DIR}/generated/MipsOpcodeRegistry.h)
 add_custom_command(
     OUTPUT ${MIPS_OPCODE_REGISTRY_HEADER}
-    COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/generate_mips_opcode_registry.py
+    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/generate_mips_opcode_registry.py
         --registry ${CMAKE_SOURCE_DIR}/tools/mips_opcode_registry.json
         --output ${MIPS_OPCODE_REGISTRY_HEADER}
     DEPENDS

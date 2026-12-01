@@ -17,37 +17,48 @@ Ps1AddressInfo classify_ps1_address(
         address < 0x80000000u) {
         return {Ps1AddressKind::Invalid, address, 0, 0};
     }
-    normalize_ps1_address(address);
-    if (address < 0x00800000u) {
-        const std::uint32_t offset = address & 0x001FFFFFu;
-        return {Ps1AddressKind::Ram, offset, offset, 0x00200000u};
-    }
-    if (address >= 0x1F800000u && address < 0x1F800400u) {
-        return {Ps1AddressKind::Scratchpad,
-                address,
-                address - 0x1F800000u,
-                0x400u};
-    }
-    if (address >= 0x1F801000u && address < 0x1F803000u) {
-        return {Ps1AddressKind::Mmio,
-                address,
-                address - 0x1F801000u,
-                0x2000u};
-    }
-    if (address >= 0x1FC00000u && address < 0x1FC80000u) {
-        return {Ps1AddressKind::Bios,
-                address,
-                address - 0x1FC00000u,
-                0x80000u};
-    }
-    if (address >= executable_load &&
-        address < executable_load + executable_size) {
+    std::uint32_t normalized_address = address;
+    normalize_ps1_address(normalized_address);
+    std::uint32_t normalized_executable_load = executable_load;
+    normalize_ps1_address(normalized_executable_load);
+    const std::uint64_t executable_end =
+        static_cast<std::uint64_t>(normalized_executable_load) +
+        executable_size;
+    if (normalized_address >= normalized_executable_load &&
+        static_cast<std::uint64_t>(normalized_address) <
+            executable_end) {
         return {Ps1AddressKind::Executable,
-                address,
-                address - executable_load,
+                normalized_address,
+                normalized_address - normalized_executable_load,
                 executable_size};
     }
-    return {Ps1AddressKind::Invalid, address, 0, 0};
+    if (normalized_address < 0x00800000u) {
+        const std::uint32_t offset =
+            normalized_address & 0x001FFFFFu;
+        return {Ps1AddressKind::Ram, offset, offset, 0x00200000u};
+    }
+    if (normalized_address >= 0x1F800000u &&
+        normalized_address < 0x1F800400u) {
+        return {Ps1AddressKind::Scratchpad,
+                normalized_address,
+                normalized_address - 0x1F800000u,
+                0x400u};
+    }
+    if (normalized_address >= 0x1F801000u &&
+        normalized_address < 0x1F803000u) {
+        return {Ps1AddressKind::Mmio,
+                normalized_address,
+                normalized_address - 0x1F801000u,
+                0x2000u};
+    }
+    if (normalized_address >= 0x1FC00000u &&
+        normalized_address < 0x1FC80000u) {
+        return {Ps1AddressKind::Bios,
+                normalized_address,
+                normalized_address - 0x1FC00000u,
+                0x80000u};
+    }
+    return {Ps1AddressKind::Invalid, normalized_address, 0, 0};
 }
 
 Ps1MmioInfo map_ps1_mmio(std::uint32_t address)

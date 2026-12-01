@@ -952,6 +952,34 @@ static bool close_guest_file(uint32_t handle,uint32_t& result){
     CloseHandle(native_file_handles[handle]);native_file_handles[handle]=0;
     result=0;return true;
 }
+static bool load_guest_executable(
+    uint32_t path_address,uint32_t stack_base,uint32_t stack_offset,
+    uint32_t& entry,uint32_t& gp,uint32_t& sp){
+    uint32_t handle=0,result=0;
+    if(!open_guest_file(path_address,handle))return false;
+    if(handle>=256u||!native_file_handles[handle])return false;
+    uint8_t header[2048]{};
+    uint32_t bytes=0;
+    if(!ReadFile(native_file_handles[handle],header,sizeof(header),&bytes,0)||
+       bytes!=sizeof(header)||header[0]!='P'||header[1]!='S'||
+       header[2]!='-'||header[3]!='X'||header[4]!=' '||
+       header[5]!='E'||header[6]!='X'||header[7]!='E')
+        {CloseHandle(native_file_handles[handle]);native_file_handles[handle]=0;return false;}
+    entry=*(uint32_t*)(header+0x10u);
+    gp=*(uint32_t*)(header+0x14u);
+    uint32_t load=*(uint32_t*)(header+0x18u)&0x1fffffffu;
+    uint32_t size=*(uint32_t*)(header+0x1cu);
+    uint32_t header_sp=*(uint32_t*)(header+0x30u)+*(uint32_t*)(header+0x34u);
+    sp=stack_base?(stack_base+stack_offset):header_sp;
+    if(!size||size%4u||load>=sizeof(ram)||size>sizeof(ram)-load||
+       entry<(load|0x80000000u)||entry>=(load|0x80000000u)+size||
+       (entry&3u)!=0u){
+        CloseHandle(native_file_handles[handle]);native_file_handles[handle]=0;return false;
+    }
+    const bool read=ReadFile(native_file_handles[handle],(uint8_t*)ram+load,size,&bytes,0)&&bytes==size;
+    if(!close_guest_file(handle,result)||!read)return false;
+    return true;
+}
 static bool compare_guest_strings(
     uint32_t first,uint32_t second,uint32_t length,uint32_t& result){
     first&=0x1fffffffu;second&=0x1fffffffu;
@@ -985,7 +1013,22 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             write_windows_trace("unsupported_bios_a1_word=",ram[(regs[5]&0x1fffffffu)>>2]);
         ExitProcess(17u);
     }
-    if(vector==0xa0u&&function==0x13u){
+    if(vector==0xa0u&&function==0x00u){
+        if(!open_guest_file(regs[4],regs[2]))regs[2]=0xffffffffu;
+        next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x01u){
+        if(!seek_guest_file(regs[4],regs[5],regs[6],regs[2]))regs[2]=0xffffffffu;
+        next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x02u){
+        if(!read_guest_file(regs[4],regs[5],regs[6],regs[2]))regs[2]=0xffffffffu;
+        next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x03u){
+        if(!write_guest_file(regs[4],regs[5],regs[6],regs[2]))regs[2]=0xffffffffu;
+        next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x04u){
+        if(!close_guest_file(regs[4],regs[2]))regs[2]=0xffffffffu;
+        next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x13u){
         uint32_t* context=jump_buffer(regs[4]);
         for(unsigned i=0;i<sizeof(jump_regs)/sizeof(jump_regs[0]);++i)context[i]=regs[jump_regs[i]];
     }else if(vector==0xa0u&&function==0x72u){
@@ -1033,6 +1076,16 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         for(uint32_t index=0;index<size;++index)((uint8_t*)ram)[address+index]=0;
         regs[2]=regs[4];
         next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x51u){
+        uint32_t entry=0,gp=0,sp=0;
+        if(!load_guest_executable(regs[4],regs[5],regs[6],entry,gp,sp)){
+            write_windows_trace("invalid_bios_load_exec_path=",regs[4]);
+            ExitProcess(17u);
+        }
+        regs[28]=gp;regs[29]=sp;
+        pending_target=0;delay_remaining=0;
+        next_pc=entry;regs[0]=0;
+        return;
     }else if(vector==0xb0u&&function==0x32u){
         if(open_guest_file(regs[4],regs[2])){
             next_pc=resume;delay_remaining=0;return;
@@ -1066,10 +1119,9 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         regs[2]=0;
     }else if(vector==0xb0u&&(function==0x12u||function==0x13u||function==0x14u||function==0x15u||function==0x16u)){
         regs[2]=0;
-    }else if(vector==0xb0u&&(function==0x40u||function==0x42u||function==0x43u)){
+    }else if(vector==0xb0u&&(function==0x02u||function==0x04u||function==0x05u)){
         regs[2]=0;
-    }else if(vector==0xc0u&&function==0x10u){
-        cop0[12]&=~1u;
+    }else if(vector==0xc0u&&function==0x0au){
         regs[2]=0;
     }else if(vector==0xb0u&&(function>=0x07u&&function<=0x0du)){
         regs[2]=1;
@@ -1156,7 +1208,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "{uint32_t take=0;if((word>>26)==4)take=regs[rs]==regs[rt];else if((word>>26)==5)take=regs[rs]!=regs[rt];else if((word>>26)==6)take=(int32_t)regs[rs]<=0;else if((word>>26)==7)take=(int32_t)regs[rs]>0;else if((word>>26)==1u){uint32_t rt=(word>>16)&31u;if(rt==0u)take=(int32_t)regs[rs]<0;else if(rt==1u)take=(int32_t)regs[rs]>=0;else if(rt==16u){regs[31]=address+8u;take=(int32_t)regs[rs]<0;}else if(rt==17u){regs[31]=address+8u;take=(int32_t)regs[rs]>=0;}}else if((word>>26)==0x12u){uint32_t cop_rs=(word>>21)&31u;uint32_t bc_rt=(word>>16)&31u;if((cop_rs==8u||cop_rs==12u)&&bc_rt<=3u){take=((gte_data[31]&0x80000000u)!=0u)==((bc_rt&1u)!=0u);}}if(take){pending_target=target;delay_remaining=2u;}}\n";
     source << "return;\n";
     source << "case 15:\n";
-    source << "{uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xB0u||vector==0xC0u){if((word>>26)==3u)regs[31]=address+8u;execute_windows_delay_slot(address+4u);finish_bios_call(vector,regs[9],regs[31]);return;}}\n";
+    source << "{uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u||vector==0xB0u||vector==0xC0u){if((word>>26)==3u)regs[31]=address+8u;execute_windows_delay_slot(address+4u);finish_bios_call(vector,regs[9],regs[31]);return;}}\n";
     source << "if(target==0x32u||target==0x33u||target==0x34u||target==0x35u||target==0x36u){if((word>>26)==3)regs[31]=address+8u;uint32_t vector=target;uint32_t fd=regs[4];if(vector==0x32u){uint32_t path_address=regs[4]&0x1FFFFFFFu;char path_native[260];uint32_t path_index=0u;while(path_index<259u&&path_address+path_index<0x00200000u){char ch=(char)*((uint8_t*)ram+(path_address+path_index));path_native[path_index++]=ch;if(ch==0)break;}path_native[path_index<260u?path_index:259u]=0;if(path_index==0u||path_native[0]==0)regs[2]=0xffffffffu;else{void* handle_native=CreateFileA(path_native,(uint32_t)(regs[5]&0x3u)==1u?0x40000000u:0x80000000u,1u,0,regs[5]&0x1u?2u:3u,0x80u,0);if(handle_native==(void*)-1)regs[2]=0xffffffffu;else{uint32_t slot=1u;for(;slot<256u&&native_file_handles[slot]!=0;++slot);if(slot>=256u){CloseHandle(handle_native);regs[2]=0xffffffffu;}else{native_file_handles[slot]=handle_native;regs[2]=slot;}}}}else if(vector==0x33u){uint32_t distance=regs[5];uint32_t method=regs[6]&3u;uint32_t handle_slot=fd;if(handle_slot>=256u||native_file_handles[handle_slot]==0)regs[2]=0xffffffffu;else{int32_t result=(int32_t)SetFilePointer(native_file_handles[handle_slot],(int32_t)distance,0,method);regs[2]=(uint32_t)result;}}else if(vector==0x34u){uint32_t handle_slot=fd;uint32_t buffer_address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(handle_slot>=256u||native_file_handles[handle_slot]==0||buffer_address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(ReadFile(native_file_handles[handle_slot],(void*)((uint8_t*)ram+buffer_address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(vector==0x35u){uint32_t handle_slot=fd;uint32_t buffer_address=regs[5]&0x1FFFFFFFu;uint32_t size=regs[6];if(handle_slot>=256u||native_file_handles[handle_slot]==0||buffer_address+size>0x00200000u)regs[2]=0xffffffffu;else{uint32_t bytes=0;if(WriteFile(native_file_handles[handle_slot],(const void*)((uint8_t*)ram+buffer_address),size,&bytes,0))regs[2]=bytes;else regs[2]=0xffffffffu;}}else if(vector==0x36u){uint32_t handle_slot=fd;if(handle_slot>=256u||native_file_handles[handle_slot]==0)regs[2]=0xffffffffu;else{CloseHandle(native_file_handles[handle_slot]);native_file_handles[handle_slot]=0;regs[2]=0u;}}pending_target=address+8u;delay_remaining=2u;return;}\n";
     source << "if((word>>26)==3)regs[31]=address+8u;if(target<0x100u||target>=0x80010000u){pending_target=target;delay_remaining=2u;}else{write_windows_trace(\"invalid_static_jal_target=\",target);ExitProcess(17u);}\n";
     source << "return;\n";
@@ -1536,7 +1588,18 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                           << "u);write_windows_trace("
                           << "\"unsupported_chunk_word=\",0x"
                           << std::hex << word << std::dec
-                          << "u);ExitProcess(16u);return true;\n";
+                          << "u);write_windows_trace("
+                          << "\"unsupported_chunk_source_pc=\",trace_source_pc);"
+                          << "write_windows_trace("
+                          << "\"unsupported_chunk_target_register=\","
+                          << "trace_target_register);"
+                          << "write_windows_trace("
+                          << "\"unsupported_chunk_target_value=\","
+                          << "trace_target_value);"
+                          << "write_windows_trace("
+                          << "\"unsupported_chunk_stack_depth=\","
+                          << "trace_stack_depth);"
+                          << "ExitProcess(16u);return true;\n";
                     break;
                 }
                 chunk << "next_pc=0x" << std::hex << block_address

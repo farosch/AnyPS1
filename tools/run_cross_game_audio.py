@@ -165,6 +165,7 @@ def main() -> int:
                         r"([0-9a-fA-F]+)",
                         trace)[-2:]
                 ),
+                "traceTail": trace.splitlines()[-40:],
                 "audioOutputObserved": bool(
                     parsed["counters"].get("audio_peak")),
             })

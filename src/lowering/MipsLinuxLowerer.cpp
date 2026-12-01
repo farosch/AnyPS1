@@ -488,6 +488,7 @@ void MipsLinuxLowerer::lower(
     source << "trace_target_register:\n.skip 4\n";
     source << "trace_target_value:\n.skip 4\n";
     source << "trace_stack_depth:\n.skip 4\n";
+    source << "load_exec_state:\n.skip 12\n";
     source << "irq_buffer:\n.skip 4\nirq_active:\n.skip 4\nirq_count:\n.skip 4\n";
     source << "irq_saved_pc:\n.skip 4\n";
     source << "irq_dispatch_pc:\n.skip 4\n";
@@ -2199,7 +2200,9 @@ void MipsLinuxLowerer::lower(
                             output << "xorl %edx, %edx\n";
                             output << "call anyps1_host_loop_guest_file_open\n";
                             output << "cmpl $-2, %eax\n";
-                            output << "je bios_dynamic_return\n";
+                            output << "jne 20f\n";
+                            output << "movl $-1, %eax\n";
+                            output << "20:\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n2:\n";
                         } else if (function == 0x33u) {
@@ -2209,7 +2212,9 @@ void MipsLinuxLowerer::lower(
                             output << "movl 24(%r12), %edx\n";
                             output << "call anyps1_host_loop_guest_file_seek\n";
                             output << "cmpl $-2, %eax\n";
-                            output << "je bios_dynamic_return\n";
+                            output << "jne 30f\n";
+                            output << "movl $-1, %eax\n";
+                            output << "30:\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n3:\n";
                         } else if (function == 0x34u) {
@@ -2220,7 +2225,9 @@ void MipsLinuxLowerer::lower(
                             output << "movl 24(%r12), %ecx\n";
                             output << "call anyps1_host_loop_guest_file_read\n";
                             output << "cmpl $-2, %eax\n";
-                            output << "je bios_dynamic_return\n";
+                            output << "jne 40f\n";
+                            output << "movl $-1, %eax\n";
+                            output << "40:\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n4:\n";
                         } else if (function == 0x35u) {
@@ -2231,7 +2238,9 @@ void MipsLinuxLowerer::lower(
                             output << "movl 24(%r12), %ecx\n";
                             output << "call anyps1_host_loop_guest_file_write\n";
                             output << "cmpl $-2, %eax\n";
-                            output << "je bios_dynamic_return\n";
+                            output << "jne 50f\n";
+                            output << "movl $-1, %eax\n";
+                            output << "50:\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n5:\n";
                         } else if (function == 0x36u) {
@@ -2239,7 +2248,9 @@ void MipsLinuxLowerer::lower(
                             output << "movl 16(%r12), %edi\n";
                             output << "call anyps1_host_loop_guest_file_close\n";
                             output << "cmpl $-2, %eax\n";
-                            output << "je bios_dynamic_return\n";
+                            output << "jne 60f\n";
+                            output << "movl $-1, %eax\n";
+                            output << "60:\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n6:\n";
                         } else if (function >= 0x07u && function <= 0x0du) {
@@ -2269,7 +2280,17 @@ void MipsLinuxLowerer::lower(
                        std::uint32_t function) {
                         output << "cmpl $0x" << std::hex << function
                                << std::dec << ", %ecx\n";
-                        output << (function == 0x13u
+                        output << (function == 0x00u
+                                       ? "jne 10f\n"
+                                       : function == 0x01u
+                                       ? "jne 11f\n"
+                                       : function == 0x02u
+                                       ? "jne 12f\n"
+                                       : function == 0x03u
+                                       ? "jne 13f\n"
+                                       : function == 0x04u
+                                       ? "jne 14f\n"
+                                       : function == 0x13u
                                        ? "je bios_save_regs\n"
                                        : function == 0x72u
                                        ? "jne 1f\n"
@@ -2281,12 +2302,60 @@ void MipsLinuxLowerer::lower(
                                        ? "jne 3f\n"
                                        : function == 0x28u
                                        ? "jne 7f\n"
+                                       : function == 0x51u
+                                       ? "jne 8f\n"
                                        : function == 0x18u
                                        ? "jne 5f\n"
                                        : function == 0x19u
                                        ? "jne 4f\n"
                                        : "je bios_dynamic_return\n");
-                        if (function == 0x72u) {
+                        if (function == 0x00u) {
+                            output << "leaq ram(%rip), %rdi\n";
+                            output << "movl 16(%r12), %esi\n";
+                            output << "movl 20(%r12), %edx\n";
+                            output << "andl $1, %edx\n";
+                            output << "call anyps1_host_loop_guest_file_open\n";
+                            output << "cmpl $-2, %eax\njne 100f\n";
+                            output << "movl $-1, %eax\n100:\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n10:\n";
+                        } else if (function == 0x01u) {
+                            output << "movl 16(%r12), %edi\n";
+                            output << "movslq 20(%r12), %rsi\n";
+                            output << "movl 24(%r12), %edx\n";
+                            output << "call anyps1_host_loop_guest_file_seek\n";
+                            output << "cmpl $-2, %eax\njne 110f\n";
+                            output << "movl $-1, %eax\n110:\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n11:\n";
+                        } else if (function == 0x02u) {
+                            output << "movl 16(%r12), %edi\n";
+                            output << "leaq ram(%rip), %rsi\n";
+                            output << "movl 20(%r12), %edx\n";
+                            output << "movl 24(%r12), %ecx\n";
+                            output << "call anyps1_host_loop_guest_file_read\n";
+                            output << "cmpl $-2, %eax\njne 120f\n";
+                            output << "movl $-1, %eax\n120:\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n12:\n";
+                        } else if (function == 0x03u) {
+                            output << "movl 16(%r12), %edi\n";
+                            output << "leaq ram(%rip), %rsi\n";
+                            output << "movl 20(%r12), %edx\n";
+                            output << "movl 24(%r12), %ecx\n";
+                            output << "call anyps1_host_loop_guest_file_write\n";
+                            output << "cmpl $-2, %eax\njne 130f\n";
+                            output << "movl $-1, %eax\n130:\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n13:\n";
+                        } else if (function == 0x04u) {
+                            output << "movl 16(%r12), %edi\n";
+                            output << "call anyps1_host_loop_guest_file_close\n";
+                            output << "cmpl $-2, %eax\njne 140f\n";
+                            output << "movl $-1, %eax\n140:\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n14:\n";
+                        } else if (function == 0x72u) {
                             output << "call anyps1_host_loop_remove_cd\n";
                             output << "movl $0, 8(%r12)\n";
                             output << "jmp bios_dynamic_return\n1:\n";
@@ -2306,6 +2375,21 @@ void MipsLinuxLowerer::lower(
                         } else if (function == 0x28u) {
                             output << "call bios_zero_memory\n";
                             output << "jmp bios_dynamic_preserve_return\n7:\n";
+                        } else if (function == 0x51u) {
+                            output << "leaq ram(%rip), %rdi\n";
+                            output << "movl 16(%r12), %esi\n";
+                            output << "movl 20(%r12), %edx\n";
+                            output << "movl 24(%r12), %ecx\n";
+                            output << "leaq load_exec_state(%rip), %r8\n";
+                            output << "call anyps1_host_loop_load_guest_executable\n";
+                            output << "testl %eax, %eax\n";
+                            output << "jne unsupported_bios_exit\n";
+                            output << "movl 4+load_exec_state(%rip), %eax\n";
+                            output << "movl %eax, 112(%r12)\n";
+                            output << "movl 8+load_exec_state(%rip), %eax\n";
+                            output << "movl %eax, 116(%r12)\n";
+                            output << "movl load_exec_state(%rip), %eax\n";
+                            output << "jmp indirect_jump\n8:\n";
                         } else if (function == 0x18u) {
                             output << "call bios_compare_strings\n";
                             output << "jmp bios_dynamic_preserve_return\n5:\n";
@@ -2330,9 +2414,7 @@ void MipsLinuxLowerer::lower(
                        std::uint32_t function) {
                         output << "cmpl $0x" << std::hex << function
                                << std::dec << ", %ecx\n";
-                        if (function == 0x10u) {
-                            output << "andl $-2, cop0+48(%rip)\n";
-                        }
+                        if (function == 0x0Au) output << "nop\n";
                         output << "movl $0, 8(%r12)\n";
                         output << "je bios_dynamic_return\n";
                     },
@@ -2416,7 +2498,8 @@ void MipsLinuxLowerer::lower(
                         output << "xorl %edx, %edx\n";
                         output << "call anyps1_host_loop_guest_file_open\n";
                         output << "cmpl $-2, %eax\n";
-                        output << "je " << return_label << "\n";
+                        output << "jne 22f\n";
+                        output << "movl $-1, %eax\n22:\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n12:\n";
                     } else if (function == 0x33u) {
@@ -2426,7 +2509,8 @@ void MipsLinuxLowerer::lower(
                         output << "movl 24(%r12), %edx\n";
                         output << "call anyps1_host_loop_guest_file_seek\n";
                         output << "cmpl $-2, %eax\n";
-                        output << "je " << return_label << "\n";
+                        output << "jne 23f\n";
+                        output << "movl $-1, %eax\n23:\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n13:\n";
                     } else if (function == 0x34u) {
@@ -2437,7 +2521,8 @@ void MipsLinuxLowerer::lower(
                         output << "movl 24(%r12), %ecx\n";
                         output << "call anyps1_host_loop_guest_file_read\n";
                         output << "cmpl $-2, %eax\n";
-                        output << "je " << return_label << "\n";
+                        output << "jne 24f\n";
+                        output << "movl $-1, %eax\n24:\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n14:\n";
                     } else if (function == 0x35u) {
@@ -2448,7 +2533,8 @@ void MipsLinuxLowerer::lower(
                         output << "movl 24(%r12), %ecx\n";
                         output << "call anyps1_host_loop_guest_file_write\n";
                         output << "cmpl $-2, %eax\n";
-                        output << "je " << return_label << "\n";
+                        output << "jne 25f\n";
+                        output << "movl $-1, %eax\n25:\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n15:\n";
                     } else if (function == 0x36u) {
@@ -2456,7 +2542,8 @@ void MipsLinuxLowerer::lower(
                         output << "movl 16(%r12), %edi\n";
                         output << "call anyps1_host_loop_guest_file_close\n";
                         output << "cmpl $-2, %eax\n";
-                        output << "je " << return_label << "\n";
+                        output << "jne 26f\n";
+                        output << "movl $-1, %eax\n26:\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n16:\n";
                     } else {
@@ -2479,7 +2566,58 @@ void MipsLinuxLowerer::lower(
                     std::uint32_t function) {
                     output << "cmpl $0x" << std::hex << function
                            << std::dec << ", %ecx\n";
-                    if (function == 0x13u) {
+                    if (function == 0x00u) {
+                        output << "jne 20f\n";
+                        output << "leaq ram(%rip), %rdi\n";
+                        output << "movl 16(%r12), %esi\n";
+                        output << "movl 20(%r12), %edx\n";
+                        output << "andl $1, %edx\n";
+                        output << "call anyps1_host_loop_guest_file_open\n";
+                        output << "cmpl $-2, %eax\njne 27f\n";
+                        output << "movl $-1, %eax\n27:\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n20:\n";
+                    } else if (function == 0x01u) {
+                        output << "jne 21f\n";
+                        output << "movl 16(%r12), %edi\n";
+                        output << "movslq 20(%r12), %rsi\n";
+                        output << "movl 24(%r12), %edx\n";
+                        output << "call anyps1_host_loop_guest_file_seek\n";
+                        output << "cmpl $-2, %eax\njne 28f\n";
+                        output << "movl $-1, %eax\n28:\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n21:\n";
+                    } else if (function == 0x02u) {
+                        output << "jne 29f\n";
+                        output << "movl 16(%r12), %edi\n";
+                        output << "leaq ram(%rip), %rsi\n";
+                        output << "movl 20(%r12), %edx\n";
+                        output << "movl 24(%r12), %ecx\n";
+                        output << "call anyps1_host_loop_guest_file_read\n";
+                        output << "cmpl $-2, %eax\njne 30f\n";
+                        output << "movl $-1, %eax\n30:\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n29:\n";
+                    } else if (function == 0x03u) {
+                        output << "jne 31f\n";
+                        output << "movl 16(%r12), %edi\n";
+                        output << "leaq ram(%rip), %rsi\n";
+                        output << "movl 20(%r12), %edx\n";
+                        output << "movl 24(%r12), %ecx\n";
+                        output << "call anyps1_host_loop_guest_file_write\n";
+                        output << "cmpl $-2, %eax\njne 32f\n";
+                        output << "movl $-1, %eax\n32:\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n31:\n";
+                    } else if (function == 0x04u) {
+                        output << "jne 33f\n";
+                        output << "movl 16(%r12), %edi\n";
+                        output << "call anyps1_host_loop_guest_file_close\n";
+                        output << "cmpl $-2, %eax\njne 34f\n";
+                        output << "movl $-1, %eax\n34:\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n33:\n";
+                    } else if (function == 0x13u) {
                         output << "je bios_save_regs\n";
                     } else if (function == 0x72u) {
                         output << "jne 1f\n";
@@ -2505,6 +2643,22 @@ void MipsLinuxLowerer::lower(
                         output << "jne 7f\n";
                         output << "call bios_zero_memory\n";
                         output << "jmp " << preserve_return_label << "\n7:\n";
+                    } else if (function == 0x51u) {
+                        output << "jne 8f\n";
+                        output << "leaq ram(%rip), %rdi\n";
+                        output << "movl 16(%r12), %esi\n";
+                        output << "movl 20(%r12), %edx\n";
+                        output << "movl 24(%r12), %ecx\n";
+                        output << "leaq load_exec_state(%rip), %r8\n";
+                        output << "call anyps1_host_loop_load_guest_executable\n";
+                        output << "testl %eax, %eax\n";
+                        output << "jne unsupported_bios_exit\n";
+                        output << "movl 4+load_exec_state(%rip), %eax\n";
+                        output << "movl %eax, 112(%r12)\n";
+                        output << "movl 8+load_exec_state(%rip), %eax\n";
+                        output << "movl %eax, 116(%r12)\n";
+                        output << "movl load_exec_state(%rip), %eax\n";
+                        output << "jmp indirect_jump\n8:\n";
                     } else if (function == 0x18u) {
                         output << "jne 5f\n";
                         output << "call bios_compare_strings\n";

@@ -219,12 +219,12 @@ add_test(NAME pe_format_inspector
         --fixture ${FIXTURE_OUTPUT_DIR}/valid.ps-exe)
 
 add_test(NAME pe_format_comprehensive
-    COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/comprehensive.ps-exe)
 
 add_test(NAME pe_format_partial
-    COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-unsupported.ps-exe)
 add_test(NAME pe_semantic_load_delay
