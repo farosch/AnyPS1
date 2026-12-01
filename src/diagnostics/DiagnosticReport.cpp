@@ -137,6 +137,9 @@ std::string format_diagnostic_report(
              << "\"presentedFrameChecksum\":" << report.runtime.presented_frame_checksum << ","
              << "\"vblanks\":" << report.runtime.vblank_count << ","
              << "\"queuedAudioSamples\":" << report.runtime.queued_audio_samples << ","
+             << "\"audioOutputFrames\":" << report.runtime.audio_output_frames << ","
+             << "\"audioOutputChecksum\":" << report.runtime.audio_output_checksum << ","
+             << "\"audioOutputPeak\":" << report.runtime.audio_output_peak << ","
              << "\"gpuCommandCount\":" << report.runtime.gpu_command_count << ","
              << "\"gpuDmaCount\":" << report.runtime.gpu_dma_count << ","
              << "\"gpuVramWriteCount\":" << report.runtime.gpu_vram_write_count << ","
@@ -200,6 +203,11 @@ std::string format_diagnostic_report(
              << "\n"
              << "VBlanks         " << report.runtime.vblank_count << "\n"
              << "Audio samples   " << report.runtime.queued_audio_samples << "\n"
+             << "Audio frames    " << report.runtime.audio_output_frames << "\n"
+             << "Audio checksum  " << hex32(
+                 static_cast<std::uint32_t>(report.runtime.audio_output_checksum))
+             << "\n"
+             << "Audio peak      " << report.runtime.audio_output_peak << "\n"
              << "GPU commands    " << report.runtime.gpu_command_count << "\n"
              << "GPU DMA         " << report.runtime.gpu_dma_count << "\n"
              << "GPU VRAM writes " << report.runtime.gpu_vram_write_count << "\n"

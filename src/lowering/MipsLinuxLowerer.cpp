@@ -1867,6 +1867,7 @@ void MipsLinuxLowerer::lower(
             source << "movl $" << address << ", %edi\n";
             source << "call anyps1_host_loop_trace_guest_pc\n";
             source << "call anyps1_host_loop_trace_dma_state\n";
+            source << "call anyps1_host_loop_trace_audio_state\n";
             source << "movl $" << address << ", irq_dispatch_pc(%rip)\n";
             source << "call dispatch_pending_irq\n";
             source << "movl $0x1F801070, %edi\n";

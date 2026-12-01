@@ -35,6 +35,9 @@ struct NativeMediaRuntime {
     std::uint64_t spu_dma_word_count = 0;
     std::uint64_t xa_sample_frame_count = 0;
     std::uint64_t cd_da_sample_frame_count = 0;
+    std::uint64_t audio_output_frame_count = 0;
+    std::uint64_t audio_output_checksum = 2166136261u;
+    std::uint32_t audio_output_peak = 0;
     std::uint32_t spu_control = 0;
     std::uint32_t spu_status = 0;
     std::uint32_t spu_cd_volume_left = 0;
@@ -48,6 +51,17 @@ struct NativeMediaRuntime {
     std::array<std::uint32_t, 24u> voice_adsr_hi{};
     std::array<std::uint32_t, 24u> voice_env{};
     std::array<std::uint32_t, 24u> voice_phase{};
+    std::array<std::uint32_t, 24u> voice_start_address{};
+    std::array<std::uint32_t, 24u> voice_repeat_address{};
+    std::array<std::uint32_t, 24u> voice_block_address{};
+    std::array<std::int32_t, 24u> voice_adpcm_old{};
+    std::array<std::int32_t, 24u> voice_adpcm_older{};
+    std::array<std::array<std::int16_t, 28u>, 24u> voice_samples{};
+    std::array<std::uint8_t, 24u> voice_envelope_stage{};
+    std::array<bool, 24u> voice_block_loaded{};
+    std::array<bool, 24u> voice_active{};
+    std::vector<std::uint8_t> spu_ram;
+    std::uint32_t spu_transfer_address = 0u;
     std::array<std::int16_t, 735u> cd_audio_left{};
     std::array<std::int16_t, 735u> cd_audio_right{};
     std::array<std::int32_t, 256u> reverb_buffer{};
@@ -107,6 +121,7 @@ struct NativeMediaRuntime {
     NativeMediaRuntime()
     {
         gpu_vram.resize(FRAMEBUFFER_WORDS, 0u);
+        spu_ram.resize(512u * 1024u, 0u);
     }
 
     void set_controller_state(std::uint32_t buttons);
@@ -141,6 +156,11 @@ struct NativeMediaRuntime {
     std::uint64_t cd_da_sample_frame_count_value() const;
     std::uint64_t xa_sector_count_value() const;
     std::uint64_t cd_da_sector_count_value() const;
+    std::uint64_t audio_output_frame_count_value() const;
+    std::uint64_t audio_output_checksum_value() const;
+    std::uint32_t audio_output_peak_value() const;
+    std::uint32_t voice_envelope_value(std::uint32_t voice) const;
+    bool voice_active_value(std::uint32_t voice) const;
     void note_xa_sector();
     void note_cd_da_sector();
     void submit_cd_audio(

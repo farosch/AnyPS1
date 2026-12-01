@@ -401,6 +401,16 @@ add_test(NAME pe_audio_timing
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-audio-timing.ps-exe)
+if(EXISTS "${CMAKE_SOURCE_DIR}/references/007 - Tomorrow Never Dies (Europe)/007 - Tomorrow Never Dies (Europe).bin")
+    add_test(NAME relinked_real_xa_audio
+        COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_relink_audio.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/graphics/read-sector-frame.ps-exe
+        --disc "${CMAKE_SOURCE_DIR}/references/007 - Tomorrow Never Dies (Europe)/007 - Tomorrow Never Dies (Europe).bin")
+    set_tests_properties(relinked_real_xa_audio PROPERTIES
+        TIMEOUT 60
+        RUN_SERIAL TRUE)
+endif()
 
 add_test(NAME relinker_load_family_delay
     COMMAND anyps1_relinker_test

@@ -111,8 +111,16 @@
   Real-disc inventory now reports deterministic XA/CD-DA sector, frame,
   peak, FNV-1a, and SHA-256 evidence in `real-audio-inventory.json`, but
   cross-game relinked SDL output peak/checksum verification remains open.
-  Add cross-game XA/CD-DA timing fixtures, verify channel volume/ADSR state,
-  and compare generated audio peaks/checksums rather than only SPU register
-  write counters.
-  Generic synthetic timing fixtures are present; real-disc cross-game output
-  verification remains open.
+  Native SPU DMA now fills shared SPU RAM, key-on/off voices decode PS-X
+  ADPCM with tracked ADSR envelopes, and CD-DA/XA sectors are scaled and
+  resampled to SDL's 44.1-kHz stereo output. XA Form 2 payloads are decoded
+  rather than interpreted as raw PCM. Linux and Windows emit audio frame,
+  peak, and FNV-1a checksum counters, with host and relinker fixtures covering
+  SPU DMA, ADSR/key state, XA half/full-rate decoding, and CD/peak/checksum
+  progression. A real Tomorrow Never Dies MODE2 XA audio sector now matches an
+  independent reference decoder exactly after native relinking:
+  588 frames, peak `0x2000`, checksum `0xc376c6ba`. The inventory now requires
+  the XA audio submode bit instead of classifying all MODE2 sectors as audio.
+  Repeat inventories and cross-reference analysis pass deterministically.
+  Full-disc native output comparison remains open for the other reference
+  games because no complete local disc images are currently available.

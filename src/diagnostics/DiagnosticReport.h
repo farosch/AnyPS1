@@ -16,6 +16,9 @@ struct RuntimeCounters {
     std::uint64_t presented_frame_checksum = 0;
     std::uint64_t vblank_count = 0;
     std::uint64_t queued_audio_samples = 0;
+    std::uint64_t audio_output_frames = 0;
+    std::uint64_t audio_output_checksum = 0;
+    std::uint32_t audio_output_peak = 0;
     std::uint64_t gpu_command_count = 0;
     std::uint64_t gpu_dma_count = 0;
     std::uint64_t gpu_vram_write_count = 0;

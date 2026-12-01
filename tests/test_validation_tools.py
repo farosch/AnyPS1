@@ -94,12 +94,18 @@ class RelinkGapReportTest(unittest.TestCase):
             "runtime_gpu_vram=0x00000004\n"
             "runtime_vram_checksum=0x1234abcd\n"
             "runtime_changed_frames=0x00000002\n"
+            "runtime_audio_frames=0x0000002c\n"
+            "runtime_audio_peak=0x00001234\n"
+            "runtime_audio_checksum=0xabcd1234\n"
             "runtime_frame=0x00000003\n"
         )
         parsed = inventory_module.parse_runtime_trace(trace)
         self.assertEqual(parsed["counters"]["dma"], 1)
         self.assertEqual(parsed["counters"]["gpu_vram"], 4)
         self.assertEqual(parsed["counters"]["changed_frames"], 2)
+        self.assertEqual(parsed["counters"]["audio_frames"], 44)
+        self.assertEqual(parsed["counters"]["audio_peak"], 0x1234)
+        self.assertEqual(parsed["counters"]["audio_checksum"], 0xABCD1234)
         self.assertEqual(parsed["frames"], 3)
 
 
@@ -164,6 +170,7 @@ class RealAudioInventoryTest(unittest.TestCase):
         xa[0:12] = bytes([0, 255, 255, 255, 255,
                           255, 255, 255, 255, 255, 255, 0])
         xa[15] = 2
+        xa[18] = 4
         self.assertEqual(module.classify_sector(bytes(xa)), "xa")
 
         pcm = bytes((0x00, 0x10, 0xF0, 0xFF))
