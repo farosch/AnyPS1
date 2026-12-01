@@ -106,14 +106,19 @@ class UnsupportedInstructionInventoryTest(unittest.TestCase):
             "inventory_mgs_executables", script)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        executables = [
-            root / "references" / "Metal Gear Solid (USA)" /
-            "disc1" / "SLUS_005.94",
-            root / "references" / "Metal Gear Solid (USA)" /
-            "disc2" / "SLUS_007.76",
-        ]
+        executables = []
+        references = root / "references" / "games"
+        for game in references.glob("*Metal Gear Solid*"):
+            for disc in game.glob("disc*"):
+                for candidate in disc.iterdir():
+                    if not candidate.is_file():
+                        continue
+                    with candidate.open("rb") as stream:
+                        if stream.read(8) == b"PS-X EXE":
+                            executables.append(candidate)
+        executables.sort()
+        self.assertGreaterEqual(len(executables), 2)
         for executable in executables:
-            self.assertTrue(executable.is_file())
             report = module.inventory(executable)
             self.assertEqual(
                 report["unsupported_count"],
