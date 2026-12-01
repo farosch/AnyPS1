@@ -322,6 +322,20 @@ add_test(NAME relinker_native_likely_branches
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-likely-branches.ps-exe)
 
+set_tests_properties(
+    relinker_native_cop1
+    relinker_native_cop1_edge_cases
+    relinker_native_a0_file_calls
+    relinker_native_cop2_transfers
+    relinker_load_family_delay
+    relinker_sparse_cfg
+    relinker_mips_edge_cases
+    relinker_native_likely_branches
+    PROPERTIES
+        ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
+        TIMEOUT 15
+        RUN_SERIAL TRUE)
+
 
 add_executable(anyps1_payload_region_test PayloadRegionTest.cpp)
 target_include_directories(anyps1_payload_region_test PRIVATE ${CMAKE_SOURCE_DIR}/src)

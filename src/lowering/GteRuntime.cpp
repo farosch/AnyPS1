@@ -22,12 +22,6 @@ std::int32_t clamp16(std::int64_t value)
         value > 32767 ? 32767 : value);
 }
 
-std::uint32_t clamp_color(std::int64_t value)
-{
-    return static_cast<std::uint32_t>(
-        value < 0 ? 0 : value > 32767 ? 32767 : value);
-}
-
 void set_gte_flags(std::uint32_t* control)
 {
     if (control != nullptr) control[31] = 0u;
