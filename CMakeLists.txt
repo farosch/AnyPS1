@@ -10,7 +10,15 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|MSVC")
 endif()
 
 if(WIN32)
-    find_program(ANYPS1_LINKER lld-link REQUIRED)
+    get_filename_component(_anyps1_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    find_program(ANYPS1_LINKER
+        NAMES lld-link
+        HINTS "${_anyps1_compiler_dir}"
+              "$ENV{LLVM_HOME}/bin"
+              "$ENV{ProgramFiles}/LLVM/bin"
+              "$ENV{VCINSTALLDIR}/Tools/Llvm/x64/bin"
+              "$ENV{VCINSTALLDIR}/Tools/Llvm/bin"
+        REQUIRED)
 else()
     find_program(ANYPS1_ASSEMBLER clang REQUIRED)
     find_program(ANYPS1_LINKER ld.lld REQUIRED)

@@ -317,6 +317,13 @@ int main(int argc, char** argv)
             throw std::runtime_error(
                 "COP0 LWC0 fixture lacked generic lowering coverage");
         }
+        if (std::string(fixture_path).find(
+                "native-audio-timing.ps-exe") != std::string::npos &&
+            terminal_output.find("unsupported_instructions=0") ==
+                std::string::npos) {
+            throw std::runtime_error(
+                "audio timing fixture lacked zero-gap lowering coverage");
+        }
         if (terminal_output.find("lowered_coverage_percent=") == std::string::npos ||
             terminal_output.find("call_edges=") == std::string::npos ||
             terminal_output.find("unresolved_indirect_transfers=") == std::string::npos ||

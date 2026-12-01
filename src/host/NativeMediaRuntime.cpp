@@ -256,6 +256,7 @@ int NativeMediaRuntime::execute_dma_channel(
     std::uint32_t& source = dma_channel_source[channel];
     std::uint32_t& bcr = dma_channel_bcr[channel];
     std::uint32_t& chcr = dma_channel_chcr[channel];
+    dma_channel_words[channel] = 0u;
     if (!(chcr & (1u << 24u))) return 17;
 
     dma_channel_completed[channel] = false;
@@ -278,6 +279,7 @@ int NativeMediaRuntime::execute_dma_channel(
                 status = 17;
             } else {
                 status = 0;
+                std::uint32_t transferred_words = 0u;
                 for (std::uint32_t block = 0u;
                      block < blocks && status == 0;
                      ++block) {
@@ -290,9 +292,16 @@ int NativeMediaRuntime::execute_dma_channel(
                         }
                         (void)ram[address >> 2u];
                         ++spu_write_count;
+                        ++spu_dma_word_count;
+                        ++transferred_words;
+                        ++dma_channel_words[channel];
                     }
                 }
-                if (status == 0) chcr &= ~0x11000000u;
+                if (status == 0) {
+                    xa_sample_frame_count +=
+                        transferred_words / 2u;
+                    chcr &= ~0x11000000u;
+                }
             }
         }
     } else if (channel == 2u) {
@@ -643,6 +652,13 @@ bool NativeMediaRuntime::dma_channel_completed_value(
         && dma_channel_completed[channel];
 }
 
+std::uint64_t NativeMediaRuntime::dma_channel_words_value(
+    std::uint32_t channel) const
+{
+    return channel < dma_channel_words.size()
+        ? dma_channel_words[channel] : 0u;
+}
+
 std::uint32_t NativeMediaRuntime::timer_current_value(std::uint32_t timer) const
 {
     return timer < timer_current.size() ? timer_current[timer] : 0u;
@@ -656,6 +672,21 @@ std::uint32_t NativeMediaRuntime::timer_mode_value(std::uint32_t timer) const
 std::uint32_t NativeMediaRuntime::timer_target_value(std::uint32_t timer) const
 {
     return timer < timer_target.size() ? timer_target[timer] : 0u;
+}
+
+std::uint64_t NativeMediaRuntime::spu_dma_word_count_value() const
+{
+    return spu_dma_word_count;
+}
+
+std::uint64_t NativeMediaRuntime::xa_sample_frame_count_value() const
+{
+    return xa_sample_frame_count;
+}
+
+std::uint64_t NativeMediaRuntime::cd_da_sample_frame_count_value() const
+{
+    return cd_da_sample_frame_count;
 }
 
 void NativeMediaRuntime::submit_cd_audio(
@@ -674,6 +705,7 @@ void NativeMediaRuntime::submit_cd_audio(
         cd_audio_right[index] = right[index];
     }
     cd_audio_frames = count;
+    cd_da_sample_frame_count += count;
 }
 
 std::uint32_t NativeMediaRuntime::spu_write_count_value() const

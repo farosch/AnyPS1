@@ -342,6 +342,13 @@ add_test(NAME pe_cop0_lwc0
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-cop0-lwc0.ps-exe)
+add_test(NAME relinker_native_audio_timing
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-audio-timing.ps-exe)
+add_test(NAME pe_audio_timing
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-audio-timing.ps-exe)
 
 add_test(NAME relinker_load_family_delay
     COMMAND anyps1_relinker_test
