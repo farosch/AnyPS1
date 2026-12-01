@@ -4,13 +4,16 @@
     "initial_pc": 2147549184,
     "initial_gp": 0,
     "load_address": 2147549184,
-    "file_size": 16,
-    "initial_sp_base": 0,
+    "file_size": 32,
+    "initial_sp_base": 2149580800,
     "initial_sp_offset": 0
   },
   "instructions": [
     1007190144,
     2902458368,
+    659505148,
+    2944385024,
+    2411724800,
     13,
     12
   ]
