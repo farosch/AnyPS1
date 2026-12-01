@@ -121,6 +121,13 @@ int anyps1_host_loop_mmio_write(
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
+    if (address >= 0x1F801080u && address < 0x1F801100u) {
+        std::fprintf(
+            stderr,
+            "runtime_dma_range_store address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
     const int status = native_host_loop->mmio_write(address, value, ram);
     if (status) {
         std::fprintf(stderr,
@@ -206,6 +213,7 @@ void anyps1_host_loop_trace_bios_gap(
         static_cast<unsigned>(vector),
         static_cast<unsigned>(function));
 }
+
 
 std::uint32_t anyps1_host_loop_frame_count()
 {

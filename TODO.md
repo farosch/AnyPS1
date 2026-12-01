@@ -19,6 +19,11 @@
   counter 1 and zero GPU VRAM writes across 247 viewport samples. This isolates
   the live blocker before the GPU DMA registers, not in linked-list payload
   execution: store lowering and DMA register delivery must be verified next.
+  A broader live DMA-range trace observed stores to `0x1F8010F0` and
+  `0x1F8010F4`, but no writes to GPU DMA2 MADR/BCR/CHCR `0x1F8010A0`,
+  `0x1F8010A4`, or `0x1F8010A8`. The live executable is therefore not reaching
+  the GPU DMA2 register sequence; this gap must be fixed generically in
+  effective-address construction/store lowering, not by assuming DMA activation.
 - [x] Restore MGS1/MGS2 startup past COP0 instruction
   `0x42080154` at reachable PC `0x800A2874`; both discs stopped before GPU
   activity in 20-second smokes; live GPU/VRAM output remained zero.
