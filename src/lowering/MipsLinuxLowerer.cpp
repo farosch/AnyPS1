@@ -1820,6 +1820,8 @@ void MipsLinuxLowerer::lower(
                         source << "je 1f\n";
                         source << "cmpl $0x38, %eax\n";
                         source << "je 1f\n";
+                        source << "cmpl $0x4B, %eax\n";
+                        source << "je 1f\n";
                         source << "cmpl $0x9F, %eax\n";
                         source << "je 1f\n";
                         source << "cmpl $0xA1, %eax\n";
@@ -1937,6 +1939,8 @@ void MipsLinuxLowerer::lower(
                 source << "je bios_dynamic_return\n";
                 source << "cmpl $0x44, %ecx\n";
                 source << "je bios_dynamic_return\n";
+                source << "cmpl $0x4B, %ecx\n";
+                source << "je bios_dynamic_return\n";
                 source << "cmpl $0x38, %ecx\n";
                 source << "je bios_dynamic_return\n";
                 source << "cmpl $0x13, %ecx\n";
@@ -2016,6 +2020,8 @@ void MipsLinuxLowerer::lower(
             source << "cmpl $0x4A, %ecx\n";
             source << "je bios_jalr_return\n";
             source << "cmpl $0x44, %ecx\n";
+            source << "je bios_jalr_return\n";
+            source << "cmpl $0x4B, %ecx\n";
             source << "je bios_jalr_return\n";
             source << "cmpl $0x38, %ecx\n";
             source << "je bios_jalr_return\n";

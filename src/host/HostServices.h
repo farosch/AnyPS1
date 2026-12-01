@@ -114,6 +114,7 @@ enum class Ps1BiosCallKind {
     B0Unknown2A,
     B0Unknown5B,
     B0Unknown38,
+    B0Unknown4B,
     B0HookEntryInt,
     B0CdInit,
     C0InitRCnt,

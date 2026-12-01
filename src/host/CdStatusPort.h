@@ -127,7 +127,8 @@ struct CdStatusPort {
                 if (parameters != 1u) return 17;
                 mode = parameter_fifo[0];
                 parameters = 0;
-            } else if ((value != 1u && value != 9u && value != 0x0au && value != 0x0bu && value != 0x0cu) ||
+            } else if ((value != 1u && value != 9u && value != 0x0au && value != 0x0bu &&
+                        value != 0x0cu && value != 0x13u) ||
                        parameters) return 17;
             if (value == 9u || value == 0x0au) completing_command = value;
             if (value == 0x0bu || value == 0x0cu) muted = value == 0x0bu;

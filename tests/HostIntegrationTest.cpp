@@ -92,6 +92,11 @@ int main()
         if (b0_card_info.kind != anyps1::Ps1BiosCallKind::B0Unknown38) {
             throw std::runtime_error("B0 card-info BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan b0_unknown_4b =
+            anyps1::map_ps1_bios_call(0xB0u, 0x4Bu);
+        if (b0_unknown_4b.kind != anyps1::Ps1BiosCallKind::B0Unknown4B) {
+            throw std::runtime_error("B0 0x4B BIOS call mapping failed");
+        }
         const anyps1::Ps1BiosCallPlan b0_get_timer =
             anyps1::map_ps1_bios_call(0xB0u, 0x41u);
         if (b0_get_timer.kind != anyps1::Ps1BiosCallKind::B0GetTimer) {
@@ -680,6 +685,20 @@ int main()
         {
             anyps1::CdStatusPort port;
             unsigned irq = 0;
+            port.enable = anyps1::CdStatusPort::executable_entry_enable;
+            if (port.write(0, 0, irq) ||
+                port.write(1, 0x13u, irq) ||
+                port.flags != 3u ||
+                !port.response_pending ||
+                (irq & 4u) == 0u ||
+                port.last_command != 0x13u) {
+                throw std::runtime_error(
+                    "CD 0x13 acknowledged command failed");
+            }
+            (void)port.read(1);
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
             const auto acknowledge = [&] {
                 (void)port.read(1);
                 port.write(0, 1, irq);
