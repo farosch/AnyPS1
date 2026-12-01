@@ -2,6 +2,7 @@ build/
 build-*/
 .cache/
 .agents/
+.vscode/
 .venv/
 __pycache__/
 *.py[cod]
