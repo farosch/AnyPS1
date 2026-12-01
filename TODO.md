@@ -66,8 +66,10 @@
   synthetic 2352-byte raw and 2048-byte user-data tracks both complete
   CD-to-RAM DMA3 and change the GPU viewport. A rebuilt 2048-byte FFVII
   disc also advances beyond that read and reaches 0x18 DMA register
-  accesses, but still has no GPU writes: live startup now stops
-  explicitly at unsupported A0 function `0x18`. Verify an original raw
+  accesses, but still has no GPU writes. Generic A0 `strncmp` (`0x18`)
+  is now implemented and verified by Linux/Windows fixtures; live
+  startup passes it and reaches the adjacent unsupported A0 `strcmp`
+  (`0x17`) after additional CD/DMA/IRQ progress. Verify an original raw
   track and continue from that BIOS gap to a changed first frame.
 - [x] Implement generic COP0 `LWC0` lowering. A synthetic fixture now
   verifies Linux ELF and Windows PE lowering.

@@ -145,6 +145,9 @@ add_test(NAME relinker_native_regimm_branches
 add_test(NAME relinker_native_bios_next_blockers
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-next-blockers.ps-exe)
+add_test(NAME relinker_native_bios_strncmp
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-bios-strncmp.ps-exe)
 set_tests_properties(
     relinker_artifact
     relinker_native_subset
@@ -302,6 +305,10 @@ add_test(NAME pe_bios_next_blockers
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-next-blockers.ps-exe)
+add_test(NAME pe_bios_strncmp
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-strncmp.ps-exe)
 add_test(NAME relinker_native_bios_execution_parity
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-execution-parity.ps-exe)

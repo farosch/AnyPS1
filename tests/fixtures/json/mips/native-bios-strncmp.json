@@ -1,0 +1,17 @@
+{
+  "kind": "psx_exe",
+  "description": "Call A0 strncmp with two guest strings that differ after the bounded length. A mismatch causes the fixture to invoke an unsupported A0 function; successful bounded comparison falls through to break.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 80,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    1006927873, 881066048, 1006993409, 883228744, 604372996,
+    604569624, 604504224, 16840713, 0, 339738627, 0, 604241920, 12,
+    604569679, 16840713, 0, 1162690899, 49, 1162690899, 50
+  ]
+}

@@ -187,6 +187,17 @@ int main()
                 "copy-guest-string") {
             throw std::runtime_error("A0 strcpy BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan a0_strncmp =
+            anyps1::map_ps1_bios_call(0xA0u, 0x18u);
+        if (a0_strncmp.kind != anyps1::Ps1BiosCallKind::A0Strncmp ||
+            anyps1::build_ps1_bios_execution_plan(0xA0u, 0x18u).effect !=
+                anyps1::Ps1BiosEffect::CompareString ||
+            std::string(anyps1::describe_ps1_bios_call(
+                            0xA0u, 0x18u).semantics) !=
+                "compare-guest-strings" ||
+            !anyps1::is_supported_ps1_bios_call(0xA0u, 0x18u)) {
+            throw std::runtime_error("A0 strncmp BIOS call mapping failed");
+        }
         const anyps1::Ps1BiosCallPlan a0_unknown_3f =
             anyps1::map_ps1_bios_call(0xA0u, 0x3Fu);
         if (a0_unknown_3f.kind !=

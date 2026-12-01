@@ -90,6 +90,8 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::SetV0, 0u};
     case Ps1BiosCallKind::A0GpuCw:
         return {plan.kind, Ps1BiosEffect::WriteGpu, 0u};
+    case Ps1BiosCallKind::A0Strncmp:
+        return {plan.kind, Ps1BiosEffect::CompareString, 0u};
     case Ps1BiosCallKind::A0Strcpy:
         return {plan.kind, Ps1BiosEffect::CopyString, 0u};
     case Ps1BiosCallKind::A0Memcpy:
@@ -187,6 +189,9 @@ Ps1BiosCallPlan map_ps1_bios_call(
     if (vector_id == 0xA0u && function == 0x2Au) {
         return {Ps1BiosCallKind::A0Memcpy, vector, function};
     }
+    if (vector_id == 0xA0u && function == 0x18u) {
+        return {Ps1BiosCallKind::A0Strncmp, vector, function};
+    }
     if (vector_id == 0xA0u && function == 0x19u) {
         return {Ps1BiosCallKind::A0Strcpy, vector, function};
     }
@@ -281,7 +286,8 @@ bool is_supported_ps1_bios_call(
             (function >= 0x32u && function <= 0x36u)) {
             return true;
         }
-        if (function <= 0x04u || function == 0x19u ||
+        if (function <= 0x04u || function == 0x18u ||
+            function == 0x19u ||
             function == 0x2Au || function == 0x3Fu ||
             function == 0x44u ||
             function == 0x49u) {
@@ -372,6 +378,9 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::A0GpuCw:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "gpu-command-write"};
+    case Ps1BiosCallKind::A0Strncmp:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "compare-guest-strings"};
     case Ps1BiosCallKind::A0Strcpy:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "copy-guest-string"};

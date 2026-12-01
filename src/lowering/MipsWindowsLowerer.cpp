@@ -559,6 +559,22 @@ static bool copy_guest_string(uint32_t destination,uint32_t source,uint32_t& res
     if(source+size>=sizeof(ram)||!copy_guest_memory(destination,source,size+1u))return false;
     result=regs[4];return true;
 }
+static bool compare_guest_strings(
+    uint32_t first,uint32_t second,uint32_t length,uint32_t& result){
+    first&=0x1fffffffu;second&=0x1fffffffu;
+    const uint8_t* bytes=(const uint8_t*)ram;
+    for(uint32_t index=0;index<length;++index){
+        if(first+index>=sizeof(ram)||second+index>=sizeof(ram))return false;
+        const uint32_t left=bytes[first+index];
+        const uint32_t right=bytes[second+index];
+        if(left!=right){
+            result=(uint32_t)(left-right);
+            return true;
+        }
+        if(left==0u){result=0;return true;}
+    }
+    result=0;return true;
+}
 static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     if(!host_bios_supported(vector,function)){
         write_windows_trace("unsupported_bios_vector=",vector);
@@ -580,6 +596,13 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }else if(vector==0xa0u&&function==0x49u){
         regs[2]=(uint32_t)host_mmio_write(0x1F801810u,regs[4]);
         next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x18u){
+        if(!compare_guest_strings(regs[4],regs[5],regs[6],regs[2])){
+            write_windows_trace("invalid_bios_string_compare_first=",regs[4]);
+            write_windows_trace("invalid_bios_string_compare_second=",regs[5]);
+            write_windows_trace("invalid_bios_string_compare_size=",regs[6]);
+            ExitProcess(17u);
+        }
     }else if(vector==0xa0u&&function==0x19u){
         if(!copy_guest_string(regs[4],regs[5],regs[2])){
             write_windows_trace("invalid_bios_string_copy_destination=",regs[4]);
