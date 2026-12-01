@@ -73,6 +73,7 @@ void MipsWindowsLowerer::lower(
         TargetPlatform::Windows,
         plan,
         {},
+        plan.native_host_loop_required,
     };
     diagnostics << "\n" << format_diagnostic_report(report, mode);
     std::ostringstream source;

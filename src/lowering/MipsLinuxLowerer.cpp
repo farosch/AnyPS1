@@ -437,6 +437,7 @@ void MipsLinuxLowerer::lower(
         TargetPlatform::Linux,
         plan,
         {},
+        plan.native_host_loop_required,
     };
     const std::string formatted_report =
         format_diagnostic_report(report, mode);
