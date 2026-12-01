@@ -78,6 +78,10 @@
   with real CD/SPU/DMA state. DMA source `0x1e010`, CHCR
   `0x01000401`, DMA count, and IRQ/BIOS delivery progress, but GPU and VRAM
   counters remain zero, the VRAM checksum is unchanged, and no frame changes.
+  Stack-frame SW/LW at `0x801FFFFC`/`0x801FFFxx` now passes generic memory
+  boundary fixtures on Windows and Linux, so the live stop is not known to be
+  a stack setup defect. The live smoke remains unchanged after that check:
+  frame 249 still ends at PC/RA `0x07000000`.
   The earlier unresolved PC/RA `0x07000000` stop was followed by a
   later-address trace. At guest PC `0x80019b9c` (`SH`) the effective address
   was `0x1f0039a2`; preceding `ADDU` operands were `0x1f801da2` and
