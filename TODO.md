@@ -54,7 +54,11 @@
 - [x] Resolve the Windows pre-draw CD interrupt wait. FFVII disc 1 services
   interrupts and advances through `Getstat`, `Init` and `Demute`.
   `relinked_irq_hook_viewport` checks hook entry and interrupted-code resumption.
-- [x] Implement and verify equivalent native interrupt-hook delivery on Linux.
+- [ ] Implement and verify equivalent native interrupt-hook delivery on Linux.
+  The interrupt-hook viewport fixture assembles but segfaults on Linux and
+  does not present the expected frame or IRQ entry count. The Windows hook
+  fixture remains green; Linux hook state and dynamic BIOS labels need a
+  safe bounded implementation and verified register restore.
 - [x] Verify direct GP0 and GPU DMA delivery through relinked Linux and
   Windows executables. `relinked_gpu_viewport` checks a four-color
   scanout, including an odd-length multi-row upload, a DMA2 source at zero, and a
