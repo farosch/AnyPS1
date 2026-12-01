@@ -44,12 +44,12 @@ int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
     if (!blocks) blocks = 65536u;
     // Keep synchronous host work bounded; never report a truncated transfer as complete.
     if (blocks > 0x100000u / words) return 17;
-    const unsigned step = control & 2u ? -4u : 4u;
     for (unsigned block = 0; block < blocks; ++block) {
-        for (unsigned i = 0; i < words; ++i, address += step) {
+        for (unsigned i = 0; i < words; ++i) {
             if (address >= 0x200000u) return 17;
             if (write_gp0(ram[(address & ram_mask) >> 2]) != 0) return 17;
             ++transferred;
+            address = control & 2u ? address - 4u : address + 4u;
         }
     }
     control &= ~0x11000000u;

@@ -239,6 +239,19 @@ void anyps1_host_loop_trace_mmio_store(
     }
 }
 
+void anyps1_host_loop_trace_ram_store(
+    std::uint32_t guest_pc,
+    std::uint32_t address,
+    std::uint32_t value)
+{
+    std::fprintf(
+        stderr,
+        "runtime_ram_store guest_pc=0x%08x address=0x%08x value=0x%08x\n",
+        static_cast<unsigned>(guest_pc),
+        static_cast<unsigned>(address),
+        static_cast<unsigned>(value));
+}
+
 
 
 std::uint32_t anyps1_host_loop_frame_count()
@@ -345,6 +358,11 @@ std::uint32_t anyps1_host_loop_cd_write_count()
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->cd_write_count();
+}
+
+void anyps1_host_loop_remove_cd()
+{
+    if (native_host_loop != nullptr) native_host_loop->remove_cd();
 }
 
 int anyps1_host_loop_vulkan_init(

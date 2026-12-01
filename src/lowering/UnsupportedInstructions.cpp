@@ -165,7 +165,6 @@ bool is_supported_mips_instruction(std::uint32_t instruction)
             rs == 8;
     }
     if (opcode == 0x01) {
-        const std::uint32_t rt = (instruction >> 16) & 31u;
         return rt == 0x00u || rt == 0x01u ||
             rt == 0x10u || rt == 0x11u;
     }

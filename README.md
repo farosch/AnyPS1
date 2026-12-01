@@ -95,6 +95,11 @@ catalog, and explicit unsupported-state reporting as Linux. It has fixture
 coverage for native instructions, BIOS dispatch, GPU/VRAM, CD-ROM, DMA/MMIO,
 and interrupt hooks.
 
+When a native output starts reading CD sectors, set `ANYPS1_DISC_IMAGE` to a
+2352-byte raw track or a 2048-byte user-data track. `disc.bin` in the current
+working directory is used when the variable is unset. The legacy
+`ANYPS1_CD_RAW_TRACK` variable explicitly selects a 2352-byte raw track.
+
 ## Current status
 
 - Native Linux ELF and Windows PE lowering are implemented for a tested MIPS subset.

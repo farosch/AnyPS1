@@ -67,6 +67,10 @@ enum class Ps1BiosCallKind {
     InitHeap,
     A0SetMemSize,
     A0Setjmp,
+    A0CdRemove,
+    A0Printf,
+    A0GpuCw,
+    A0FlushCache,
     A0Unknown3F,
     A0Unknown,
     A0Unknown44,
@@ -166,7 +170,9 @@ enum class Ps1BiosEffect {
     InitializeTimer,
     EnableTimer,
     DisableTimer,
-    FlushCache
+    FlushCache,
+    RemoveCd,
+    WriteGpu
 };
 
 struct Ps1BiosExecutionPlan {
@@ -392,6 +398,7 @@ public:
     std::uint32_t gpu_vram_write_count() const;
     std::uint32_t spu_write_count() const;
     std::uint32_t cd_write_count() const;
+    void remove_cd();
     int vulkan_init(
         const std::string& title,
         std::uint32_t width,
@@ -445,6 +452,10 @@ void anyps1_host_loop_trace_mmio_store(
     std::uint32_t guest_pc,
     std::uint32_t address,
     std::uint32_t value);
+void anyps1_host_loop_trace_ram_store(
+    std::uint32_t guest_pc,
+    std::uint32_t address,
+    std::uint32_t value);
 std::uint32_t anyps1_host_loop_frame_count();
 std::uint32_t anyps1_host_loop_presented_frame_count();
 std::uint32_t anyps1_host_loop_changed_frame_count();
@@ -461,6 +472,7 @@ void anyps1_host_loop_trace_termination(
     std::uint32_t guest_pc);
 std::uint32_t anyps1_host_loop_spu_write_count();
 std::uint32_t anyps1_host_loop_cd_write_count();
+void anyps1_host_loop_remove_cd();
 int anyps1_host_loop_memory_card_open(
     int slot,
     const char* path);

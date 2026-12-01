@@ -27,6 +27,30 @@ namespace anyps1 {
 
 namespace {
 
+std::uint32_t watched_ram_address()
+{
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, "ANYPS1_TRACE_RAM_ADDRESS") != 0 ||
+        value == nullptr) {
+        return 0u;
+    }
+#else
+    const char* value = std::getenv("ANYPS1_TRACE_RAM_ADDRESS");
+    if (value == nullptr || value[0] == '\0') return 0u;
+#endif
+    char* end = nullptr;
+    const auto parsed = std::strtoull(value, &end, 0);
+    const std::uint32_t address = end != value && *end == '\0'
+        ? static_cast<std::uint32_t>(parsed & 0x1FFFFFFFu)
+        : 0u;
+#ifdef _WIN32
+    std::free(value);
+#endif
+    return address;
+}
+
 bool is_leader_line(const std::string& line)
 {
     if (line.size() < 3u ||
@@ -368,6 +392,7 @@ void MipsLinuxLowerer::lower(
     const std::set<std::uint32_t>& emittable_leaders =
         plan.emittable_leaders;
     const bool native_host_loop_required = plan.native_host_loop_required;
+    const std::uint32_t trace_ram_address = watched_ram_address();
 
     const std::filesystem::path assembly = std::filesystem::path(options.output + ".native.s");
     const std::filesystem::path payload = std::filesystem::path(options.output + ".native.bin");
@@ -1397,6 +1422,18 @@ void MipsLinuxLowerer::lower(
             source << "jae memory_fault_exit\n";
             source << "leaq ram(%rip), %rbx\n";
             source << "scratch_store_" << std::hex << address << std::dec << ": \n";
+            if (trace_ram_address != 0u) {
+                source << "cmpl $0x" << std::hex << trace_ram_address
+                       << std::dec << ", %ecx\n";
+                source << "jne ram_trace_done_" << std::hex << address
+                       << std::dec << "\n";
+                source << "movl $" << address << ", %edi\n";
+                source << "movl %ecx, %esi\n";
+                source << "movl " << rt * 4 << "(%r12), %edx\n";
+                source << "call anyps1_host_loop_trace_ram_store\n";
+                source << "ram_trace_done_" << std::hex << address
+                       << std::dec << ": \n";
+            }
             source << "movl " << rt * 4 << "(%r12), %edx\n";
             if (opcode == 0x28) source << "movb %dl, (%rbx,%rcx)\n";
             else if (opcode == 0x29) source << "movw %dx, (%rbx,%rcx)\n";
@@ -2049,7 +2086,22 @@ void MipsLinuxLowerer::lower(
                                << std::dec << ", %ecx\n";
                         output << (function == 0x13u
                                        ? "je bios_save_regs\n"
+                                       : function == 0x72u
+                                       ? "jne 1f\n"
+                                       : function == 0x49u
+                                       ? "jne 2f\n"
                                        : "je bios_dynamic_return\n");
+                        if (function == 0x72u) {
+                            output << "call anyps1_host_loop_remove_cd\n";
+                            output << "movl $0, 8(%r12)\n";
+                            output << "jmp bios_dynamic_return\n1:\n";
+                        } else if (function == 0x49u) {
+                            output << "movl $0x1F801810, %edi\n";
+                            output << "movl 16(%r12), %esi\n";
+                            output << "call anyps1_host_loop_gpu_write\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_return\n2:\n";
+                        }
                     },
                     [](std::ofstream& output, std::uint32_t) {
                         output << "jmp bios_dynamic_return\n";
@@ -2159,9 +2211,23 @@ void MipsLinuxLowerer::lower(
                                 std::uint32_t function) {
                     output << "cmpl $0x" << std::hex << function
                            << std::dec << ", %ecx\n";
-                    output << (function == 0x13u
-                                   ? "je bios_save_regs\n"
-                                   : "je " + return_label + "\n");
+                    if (function == 0x13u) {
+                        output << "je bios_save_regs\n";
+                    } else if (function == 0x72u) {
+                        output << "jne 1f\n";
+                        output << "call anyps1_host_loop_remove_cd\n";
+                        output << "movl $0, 8(%r12)\n";
+                        output << "jmp " << return_label << "\n1:\n";
+                    } else if (function == 0x49u) {
+                        output << "jne 2f\n";
+                        output << "movl $0x1F801810, %edi\n";
+                        output << "movl 16(%r12), %esi\n";
+                        output << "call anyps1_host_loop_gpu_write\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << return_label << "\n2:\n";
+                    } else {
+                        output << "je " << return_label << "\n";
+                    }
                 },
                 [](std::ofstream& output, std::uint32_t) {
                     output << "jmp unsupported_bios_exit\n";

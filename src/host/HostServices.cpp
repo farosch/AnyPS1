@@ -83,6 +83,14 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
     switch (plan.kind) {
     case Ps1BiosCallKind::A0Setjmp:
         return {plan.kind, Ps1BiosEffect::SaveContext, 0u};
+    case Ps1BiosCallKind::A0CdRemove:
+        return {plan.kind, Ps1BiosEffect::RemoveCd, 0u};
+    case Ps1BiosCallKind::A0Printf:
+        return {plan.kind, Ps1BiosEffect::SetV0, 0u};
+    case Ps1BiosCallKind::A0GpuCw:
+        return {plan.kind, Ps1BiosEffect::WriteGpu, 0u};
+    case Ps1BiosCallKind::A0FlushCache:
+        return {plan.kind, Ps1BiosEffect::FlushCache, 0u};
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::InitHeap:
     case Ps1BiosCallKind::B0InitHeap:
@@ -157,13 +165,19 @@ Ps1BiosCallPlan map_ps1_bios_call(
         return {Ps1BiosCallKind::A0SetMemSize, vector, function};
     }
     if (vector_id == 0xA0u && function == 0x44u) {
-        return {Ps1BiosCallKind::A0Unknown44, vector, function};
+        return {Ps1BiosCallKind::A0FlushCache, vector, function};
     }
     if (vector_id == 0xA0u && function == 0x13u) {
         return {Ps1BiosCallKind::A0Setjmp, vector, function};
     }
+    if (vector_id == 0xA0u && function == 0x72u) {
+        return {Ps1BiosCallKind::A0CdRemove, vector, function};
+    }
     if (vector_id == 0xA0u && function == 0x3Fu) {
-        return {Ps1BiosCallKind::A0Unknown3F, vector, function};
+        return {Ps1BiosCallKind::A0Printf, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x49u) {
+        return {Ps1BiosCallKind::A0GpuCw, vector, function};
     }
     if (vector_id == 0xA0u) {
         return {Ps1BiosCallKind::A0Unknown, vector, function};
@@ -252,11 +266,13 @@ bool is_supported_ps1_bios_call(
     }
     if (vector_id == 0xA0u) {
         if (function == 0x13u || function == 0x39u ||
-            function == 0x9Fu ||
+            function == 0x72u || function == 0x9Fu ||
             (function >= 0x32u && function <= 0x36u)) {
             return true;
         }
-        if (function <= 0x04u) {
+        if (function <= 0x04u || function == 0x3Fu ||
+            function == 0x44u ||
+            function == 0x49u) {
             return true;
         }
         return false;
@@ -335,6 +351,18 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::A0Setjmp:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "save-register-context"};
+    case Ps1BiosCallKind::A0CdRemove:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "remove-cdrom-driver-state"};
+    case Ps1BiosCallKind::A0Printf:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "console-format-write"};
+    case Ps1BiosCallKind::A0GpuCw:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "gpu-command-write"};
+    case Ps1BiosCallKind::A0FlushCache:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "native-code-cache-noop"};
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::InitHeap:
     case Ps1BiosCallKind::B0InitHeap:
@@ -1437,6 +1465,12 @@ std::uint32_t NativeHostLoopRuntime::spu_write_count() const
 std::uint32_t NativeHostLoopRuntime::cd_write_count() const
 {
     return impl_->devices.cd_write_count_value();
+}
+
+void NativeHostLoopRuntime::remove_cd()
+{
+    impl_->cd_read_active = false;
+    impl_->devices.cd_port.remove();
 }
 
 int NativeHostLoopRuntime::vulkan_init(

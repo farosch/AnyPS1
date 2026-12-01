@@ -145,14 +145,36 @@ int main()
             anyps1::Ps1BiosCallKind::A0Setjmp) {
             throw std::runtime_error("A0 0x13 BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan a0_cd_remove =
+            anyps1::map_ps1_bios_call(0xA0u, 0x72u);
+        if (a0_cd_remove.kind != anyps1::Ps1BiosCallKind::A0CdRemove ||
+            anyps1::build_ps1_bios_execution_plan(0xA0u, 0x72u).effect !=
+                anyps1::Ps1BiosEffect::RemoveCd) {
+            throw std::runtime_error("A0 CdRemove BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan a0_flush_cache =
+            anyps1::map_ps1_bios_call(0xA0u, 0x44u);
+        if (a0_flush_cache.kind !=
+                anyps1::Ps1BiosCallKind::A0FlushCache ||
+            anyps1::build_ps1_bios_execution_plan(0xA0u, 0x44u).effect !=
+                anyps1::Ps1BiosEffect::FlushCache) {
+            throw std::runtime_error("A0 FlushCache BIOS call mapping failed");
+        }
+        const anyps1::Ps1BiosCallPlan a0_gpu_cw =
+            anyps1::map_ps1_bios_call(0xA0u, 0x49u);
+        if (a0_gpu_cw.kind != anyps1::Ps1BiosCallKind::A0GpuCw ||
+            anyps1::build_ps1_bios_execution_plan(0xA0u, 0x49u).effect !=
+                anyps1::Ps1BiosEffect::WriteGpu) {
+            throw std::runtime_error("A0 GPU_cw BIOS call mapping failed");
+        }
         const anyps1::Ps1BiosCallPlan a0_unknown_3f =
             anyps1::map_ps1_bios_call(0xA0u, 0x3Fu);
         if (a0_unknown_3f.kind !=
-            anyps1::Ps1BiosCallKind::A0Unknown3F) {
-            throw std::runtime_error("A0 0x3F BIOS call mapping failed");
+            anyps1::Ps1BiosCallKind::A0Printf) {
+            throw std::runtime_error("A0 printf BIOS call mapping failed");
         }
         const anyps1::Ps1BiosCallPlan a0_unknown_generic =
-            anyps1::map_ps1_bios_call(0xA0u, 0x49u);
+            anyps1::map_ps1_bios_call(0xA0u, 0x4Fu);
         if (a0_unknown_generic.kind !=
             anyps1::Ps1BiosCallKind::A0Unknown) {
             throw std::runtime_error("generic A0 unknown call mapping failed");
@@ -221,7 +243,7 @@ int main()
                 throw std::runtime_error("supported BIOS call parity mapping failed");
             }
         }
-        if (anyps1::is_supported_ps1_bios_call(0xA0u, 0x49u) ||
+        if (anyps1::is_supported_ps1_bios_call(0xA0u, 0x4Fu) ||
             anyps1::is_supported_ps1_bios_call(0xB0u, 0xFEu) ||
             anyps1::is_supported_ps1_bios_call(0xC0u, 0xFEu)) {
             throw std::runtime_error("unsupported BIOS call was accepted");
@@ -273,6 +295,16 @@ int main()
             alloc.result_value != 0u) {
             throw std::runtime_error(
                 "unsupported or allocation BIOS execution-plan failed");
+        }
+        anyps1::CdStatusPort cd_remove_port;
+        cd_remove_port.reading = true;
+        cd_remove_port.data_requested = true;
+        cd_remove_port.staged_size = 4u;
+        cd_remove_port.flags = 3u;
+        cd_remove_port.remove();
+        if (cd_remove_port.reading || cd_remove_port.data_requested ||
+            cd_remove_port.staged_size || cd_remove_port.flags) {
+            throw std::runtime_error("A0 CdRemove did not clear CD state");
         }
         anyps1::NativeFileRuntime files;
         std::string host_error;

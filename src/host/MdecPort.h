@@ -53,7 +53,9 @@ struct MdecPort {
         for (unsigned i = 0; i < words * blocks; ++i) {
             const int error = write_word(ram[(dma_address & 0x1ffffcu) >> 2]);
             if (error) return error;
-            dma_address = (dma_address + ((control & 2u) ? -4u : 4u)) & 0xffffffu;
+            dma_address = ((control & 2u)
+                ? dma_address - 4u
+                : dma_address + 4u) & 0xffffffu;
         }
         dma_blocks = words;
         dma_control &= ~0x11000000u;

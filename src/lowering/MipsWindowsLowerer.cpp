@@ -20,11 +20,40 @@
 
 namespace anyps1 {
 
+namespace {
+
+std::uint32_t watched_ram_address()
+{
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, "ANYPS1_TRACE_RAM_ADDRESS") != 0 ||
+        value == nullptr) {
+        return 0u;
+    }
+#else
+    const char* value = std::getenv("ANYPS1_TRACE_RAM_ADDRESS");
+    if (value == nullptr || value[0] == '\0') return 0u;
+#endif
+    char* end = nullptr;
+    const auto parsed = std::strtoull(value, &end, 0);
+    const std::uint32_t address = end != value && *end == '\0'
+        ? static_cast<std::uint32_t>(parsed & 0x1FFFFFFFu)
+        : 0u;
+#ifdef _WIN32
+    std::free(value);
+#endif
+    return address;
+}
+
+}
+
 void MipsWindowsLowerer::lower(
     const RelinkOptions& options,
     const std::vector<unsigned char>& data)
 {
     const MipsExecutablePlan plan = build_mips_executable_plan(options, data);
+    const std::uint32_t trace_ram_address = watched_ram_address();
     if (plan.leader_chunks.size() > 512u) {
         throw std::runtime_error(
             "unsupported native Windows lowering: executable requires "
@@ -86,6 +115,8 @@ void MipsWindowsLowerer::lower(
     source << "extern \"C\" __declspec(dllimport) void* __stdcall CreateFileA(const char*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall SetFilePointer(void*, long, long*, unsigned long);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char*,char*,unsigned long);\n";
+    source << "extern \"C\" __declspec(dllimport) uint32_t __stdcall GetFileSize(void*,uint32_t*);\n";
+    source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetLastError();\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall CloseHandle(void*);\n";
     source << "extern \"C\" __declspec(dllimport) void __stdcall ExitProcess(unsigned int);\n";
     source << "#endif\n";
@@ -119,6 +150,8 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t runtime_vram_checksum_native;\n";
     source << "uint32_t cd_counter_native;\n";
     source << "uint32_t spu_counter_native;\n";
+    source << "const uint32_t trace_ram_address_native=0x"
+           << std::hex << trace_ram_address << std::dec << "u;\n";
     source << "void* native_file_handles[256];\n";
     source << "uint32_t hi_value;\n";
     source << "uint32_t lo_value;\n";
@@ -189,14 +222,42 @@ void MipsWindowsLowerer::lower(
     source << cd_status_source << "\nstatic anyps1::CdStatusPort cd_port;\n";
     source << R"(static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
         static void* image;
+        static unsigned sector_stride;
         if(!image){
             char path[1024];
+            bool raw_track=true;
             unsigned n=GetEnvironmentVariableA("ANYPS1_CD_RAW_TRACK",path,sizeof(path));
-            if(!n || n>=sizeof(path)){write_windows_trace("cd_raw_track_required_lba=",lba);return false;}
+            if(!n){
+                raw_track=false;
+                n=GetEnvironmentVariableA("ANYPS1_DISC_IMAGE",path,sizeof(path));
+            }
+            if(!n){
+                const char* default_path="disc.bin";
+                n=sizeof("disc.bin")-1u;
+                memcpy(path,default_path,n+1u);
+            }
+            if(n>=sizeof(path)){write_windows_trace("cd_track_path_too_long_lba=",lba);return false;}
             image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
             if(image==(void*)-1){write_windows_trace("cd_track_open_failed_lba=",lba);return false;}
+            uint32_t high=0;
+            const uint32_t low=GetFileSize(image,(uint32_t*)&high);
+            if(low==0xffffffffu&&GetLastError()!=0u){
+                CloseHandle(image);image=0;
+                write_windows_trace("cd_track_size_failed_lba=",lba);return false;
+            }
+            if(raw_track)sector_stride=2352u;
+            else if(low%2352u==0u)sector_stride=2352u;
+            else if(low%2048u==0u)sector_stride=2048u;
+            else{
+                CloseHandle(image);image=0;
+                write_windows_trace("cd_track_sector_size_invalid_lba=",lba);return false;
+            }
         }
-        unsigned offset=lba*2352u+(size==2340u?12u:24u);
+        unsigned data_offset=sector_stride==2352u?(size==2340u?12u:24u):0u;
+        if(sector_stride==2048u&&size!=2048u){
+            write_windows_trace("cd_user_track_mode_unsupported_lba=",lba);return false;
+        }
+        unsigned offset=lba*sector_stride+data_offset;
         uint32_t count=0;
         if(SetFilePointer(image,(long)offset,0,0)!=offset || !ReadFile(image,data,size,&count,0) || count!=size){
             write_windows_trace("cd_track_read_failed_lba=",lba);return false;
@@ -334,6 +395,7 @@ void MipsWindowsLowerer::lower(
             else if(register_offset==4u)dma_channel_bcr_native[channel]=value;
             else if(register_offset==8u){
                 dma_channel_chcr_native[channel]=value;
+                if(!(value&0x01000000u))return 0;
                 if(channel==2u){
                     dma_source_native=dma_channel_source_native[channel];
                     dma_bcr_native=dma_channel_bcr_native[channel];
@@ -355,6 +417,9 @@ void MipsWindowsLowerer::lower(
                     return status;
                 }
                 write_windows_trace("unsupported_dma_channel=",channel);
+                write_windows_trace("dma_channel_source=",dma_channel_source_native[channel]);
+                write_windows_trace("dma_channel_bcr=",dma_channel_bcr_native[channel]);
+                write_windows_trace("dma_channel_chcr=",dma_channel_chcr_native[channel]);
                 return 17;
             }
         }
@@ -417,6 +482,11 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     if(vector==0xa0u&&function==0x13u){
         uint32_t* context=jump_buffer(regs[4]);
         for(unsigned i=0;i<sizeof(jump_regs)/sizeof(jump_regs[0]);++i)context[i]=regs[jump_regs[i]];
+    }else if(vector==0xa0u&&function==0x72u){
+        cd_port.remove();
+    }else if(vector==0xa0u&&function==0x49u){
+        regs[2]=(uint32_t)host_mmio_write(0x1F801810u,regs[4]);
+        next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xb0u&&function==0x19u){
         jump_buffer(regs[4]);irq_buffer=regs[4];
     }else if(vector==0xb0u&&function==0x18u){
@@ -560,6 +630,11 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             if(ea&(size_value-1u)){write_windows_trace(load?"unaligned_load_address=":"unaligned_store_address=",ea);ExitProcess(17u);return;}
             if(load)value=*cell>>shift;
             else{
+                if(trace_ram_address_native && ea==trace_ram_address_native){
+                    write_windows_trace("runtime_ram_store_pc=",address);
+                    write_windows_trace("runtime_ram_store_address=",ea);
+                    write_windows_trace("runtime_ram_store_value=",value);
+                }
                 const uint32_t mask=size_value==1?255u:size_value==2?65535u:~0u;
                 *cell=(*cell&~(mask<<shift))|((value&mask)<<shift);
                 return;

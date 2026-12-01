@@ -28,6 +28,14 @@ struct CdStatusPort {
     unsigned cursor = 0;
     bool data_requested = false;
 
+    void remove()
+    {
+        flags = parameters = cursor = sector_size = staged_size = 0;
+        response_pending = completing_command = 0;
+        drive_status = response = 0;
+        reading = data_requested = false;
+    }
+
     template<class ReadSector>
     int advance_read(unsigned& irq, ReadSector read_sector)
     {

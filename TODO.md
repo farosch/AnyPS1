@@ -65,11 +65,12 @@
 
 ## Real gameplay output
 
-- [ ] Resolve live FFVII effective-address store delivery. Synthetic MADR,
-  BCR, and CHCR store fixtures pass, but live FFVII has observed only
-  `0x1F8010F0`/`0x1F8010F4` peripheral writes and no GPU DMA2
-  MADR/BCR/CHCR writes. Trace generic effective-address construction and
-  store delay-slot state; do not title-special-case addresses.
+- [ ] Supply real-disc sectors to live CD-dependent startup and continue
+  FFVII gameplay verification. The live PE now passes A0 `CdRemove`,
+  `printf`, `GPU_cw`, and `FlushCache`, accepts stopped DMA1 setup, and
+  reaches the first CD data read at LBA 16. Windows now accepts
+  `ANYPS1_DISC_IMAGE`, `ANYPS1_CD_RAW_TRACK`, or a neighboring `disc.bin`;
+  verify real raw/user-data tracks and resulting DMA3/GPU progress.
 - [x] Implement generic COP0 `LWC0` lowering. A synthetic fixture now
   verifies Linux ELF and Windows PE lowering; exact Tekken reserved encodings
   remain open.
