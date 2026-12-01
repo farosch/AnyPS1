@@ -86,7 +86,7 @@ int main()
                 0x004236ADu,
                 true) != anyps1::PayloadRegionKind::Instruction) {
             throw std::runtime_error(
-                "Spyro reserved marker was classified as data");
+                "reserved SPECIAL marker was classified as data");
         }
         if (anyps1::classify_payload_region(
                 0x800AF510u,

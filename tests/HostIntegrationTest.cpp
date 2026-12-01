@@ -87,6 +87,11 @@ int main()
         if (b0_read_card.kind != anyps1::Ps1BiosCallKind::B0ReadCardSector) {
             throw std::runtime_error("B0 read-card BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan b0_card_info =
+            anyps1::map_ps1_bios_call(0xB0u, 0x38u);
+        if (b0_card_info.kind != anyps1::Ps1BiosCallKind::B0Unknown38) {
+            throw std::runtime_error("B0 card-info BIOS call mapping failed");
+        }
         const anyps1::Ps1BiosCallPlan b0_get_timer =
             anyps1::map_ps1_bios_call(0xB0u, 0x41u);
         if (b0_get_timer.kind != anyps1::Ps1BiosCallKind::B0GetTimer) {

@@ -29,11 +29,6 @@ MipsInstructionIr build_mips_instruction_ir(
         ir.kind = MipsInstructionKind::Nop;
         return ir;
     }
-    if (instruction == 0x004236ADu) {
-        ir.kind = MipsInstructionKind::Nop;
-        ir.supported = true;
-        return ir;
-    }
     if (ir.opcode == 0u) {
         switch (ir.special) {
         case 0x00u: case 0x02u: case 0x03u:

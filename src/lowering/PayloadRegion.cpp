@@ -86,9 +86,7 @@ PayloadRegionKind classify_payload_region(
         case 0x01u: case 0x17u: case 0x3Fu:
             return PayloadRegionKind::Unknown;
         case 0x2Du:
-            return word == 0x004236ADu
-                ? PayloadRegionKind::Instruction
-                : PayloadRegionKind::Unknown;
+            return PayloadRegionKind::Instruction;
         default:
             return PayloadRegionKind::Unknown;
         }

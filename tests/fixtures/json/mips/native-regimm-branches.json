@@ -1,5 +1,6 @@
 {
   "kind": "psx_exe",
+  "description": "Exercise BLTZ, BGEZ, BLTZAL and BGEZAL with ordinary NOP delay slots.",
   "header": {
     "initial_pc": 2147549184,
     "initial_gp": 0,
@@ -10,12 +11,12 @@
   },
   "instructions": [
     83886084,
-    1,
+    0,
     83951620,
-    1,
+    0,
     84934660,
-    1,
+    0,
     85000196,
-    1
+    0
   ]
 }

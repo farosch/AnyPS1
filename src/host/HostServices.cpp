@@ -128,6 +128,7 @@ Ps1BiosCallPlan map_ps1_bios_call(
         case 0x35u: return {Ps1BiosCallKind::B0StopCard, vector, function};
         case 0x36u: return {Ps1BiosCallKind::B0WriteCardSector, vector, function};
         case 0x37u: return {Ps1BiosCallKind::B0ReadCardSector, vector, function};
+        case 0x38u: return {Ps1BiosCallKind::B0Unknown38, vector, function};
         case 0x40u: return {Ps1BiosCallKind::B0InitTimer, vector, function};
         case 0x41u: return {Ps1BiosCallKind::B0GetTimer, vector, function};
         case 0x42u: return {Ps1BiosCallKind::B0EnableTimer, vector, function};

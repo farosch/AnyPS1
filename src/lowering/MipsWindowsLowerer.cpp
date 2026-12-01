@@ -319,7 +319,7 @@ void MipsWindowsLowerer::lower(
     source << "if(offset<4096u){mmio_state[offset>>2u]=value;return 0;}return 17;}\n";
     source << "static int host_bios_supported(uint32_t vector,uint32_t function){\n";
     source << "if(vector==0xA0u)return 1;\n";
-    source << "if(vector==0xB0u){if(function==0x00u||function==0x01u||function==0x02u||(function>=0x07u&&function<=0x19u)||function==0x20u||function==0x32u||function==0x33u||function==0x34u||function==0x35u||function==0x36u||function==0x37u||function==0x40u||function==0x41u||function==0x42u||function==0x43u||function==0x44u||function==0x45u||function==0x4au||function==0x50u||function==0x51u||function==0x53u||function==0x54u||function==0x55u||function==0x56u||function==0x57u||function==0x70u||function==0x72u||function==0x7fu||function==0x9fu||function==0xa1u||function==0x3fu||function==0x2au||function==0x5bu)return 1;} \n";
+    source << "if(vector==0xB0u){if(function==0x00u||function==0x01u||function==0x02u||(function>=0x07u&&function<=0x19u)||function==0x20u||function==0x32u||function==0x33u||function==0x34u||function==0x35u||function==0x36u||function==0x37u||function==0x38u||function==0x40u||function==0x41u||function==0x42u||function==0x43u||function==0x44u||function==0x45u||function==0x4au||function==0x50u||function==0x51u||function==0x53u||function==0x54u||function==0x55u||function==0x56u||function==0x57u||function==0x70u||function==0x72u||function==0x7fu||function==0x9fu||function==0xa1u||function==0x3fu||function==0x2au||function==0x5bu)return 1;} \n";
     source << "if(vector==0xC0u&&((function<=0x03u)||function==0x08u||function==0x09u||function==0x0au||function==0x0bu||function==0x0du||function==0x10u||function==0x13u||function==0x39u))return 1;\n";
     source << "return 0;}\n";
     source << R"(
@@ -626,7 +626,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     for (std::size_t chunk_index = 0; chunk_index < plan.leader_chunks.size(); ++chunk_index) {
         source << "if(!dispatched && native_chunk_" << chunk_index << "())dispatched=true;\n";
     }
-    source << "if(!dispatched){write_windows_trace(\"undispatched_pc=\",pc);ExitProcess(17u);}\n";
+    source << "if(!dispatched){write_windows_trace(\"undispatched_pc=\",pc);write_windows_trace(\"undispatched_next_pc=\",next_pc);write_windows_trace(\"undispatched_pending_target=\",pending_target);write_windows_trace(\"undispatched_delay_remaining=\",delay_remaining);write_windows_trace(\"undispatched_ra=\",regs[31]);ExitProcess(17u);}\n";
     source << "pc=next_pc;\n";
     source << "}\n";
     source << "write_windows_trace(\"step_limit_pc=\",pc);\n";

@@ -91,9 +91,9 @@ int main()
                 throw std::runtime_error(message);
             }
         }
-        if (!anyps1::is_supported_mips_instruction(0x004236ADu)) {
+        if (anyps1::is_supported_mips_instruction(0x004236ADu)) {
             throw std::runtime_error(
-                "Spyro reserved marker was classified as unsupported");
+                "reserved SPECIAL marker was classified as supported");
         }
         if (!anyps1::is_supported_mips_instruction(0xC8200000u) ||
             !anyps1::is_supported_mips_instruction(0xE8200000u)) {

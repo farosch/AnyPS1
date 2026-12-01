@@ -145,7 +145,7 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows lowering must consume bounded leader chunks",
         )
         self.assertIn(
-            "indirect_leader_dispatch",
+            "indirect_jump",
             linux_text,
             "Linux lowering must retain sparse indirect dispatch",
         )

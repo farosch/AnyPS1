@@ -62,12 +62,27 @@
   with nonzero source and destination Y coordinates.
   VRAM-to-RAM DMA and transfers over the synchronous 1M-word limit are
   unsupported. Cross-game gameplay verification remains outstanding.
+- [x] Correct the Linux REGIMM fixture and BREAK lowering. REGIMM branches
+  and all BLTZ/BGEZ link variants now pass native Linux and Windows tests.
+  BREAK exits explicitly with the native BREAK status; reserved SPECIAL
+  `0x2D` and title-specific `0x004236AD` encodings are no longer silently
+  accepted as supported NOP instructions.
 - [x] Correct host and Windows GP0 odd-size transfers and triangle rasterization;
   audit fixtures cover both, but live FFVII verification remains blocked before
   any payload-bearing DMA chain.
 - [ ] Verify real gameplay audio relinking across the same reference games.
   SDL3 audio and SPU state bridges exist, but XA/CD-DA source writes and
   timing need cross-game verification.
+- [ ] Verify Tomorrow Never Dies first-frame startup. The PAL Europe disc
+  image boots `SLES_013.24` on Windows and advances through 249 host frames
+  with real CD/SPU/DMA state. DMA source `0x1e010`, CHCR
+  `0x01000401`, DMA count, and IRQ/BIOS delivery progress, but GPU and VRAM
+  counters remain zero, the VRAM checksum is unchanged, and no frame changes.
+  The earlier unresolved PC/RA `0x07000000` stop was followed by a
+  later-address trace. At guest PC `0x80019b9c` (`SH`) the effective address
+  was `0x1f0039a2`; preceding `ADDU` operands were `0x1f801da2` and
+  `0x1f801c00`. Preserve this as a native arithmetic/control-flow and
+  host-state gap, not a title-specific bypass or fabricated frame.
 
 ## Real gameplay output
 
