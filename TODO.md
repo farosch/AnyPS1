@@ -21,9 +21,17 @@
   output remained zero in the 20-second smoke.
 - [ ] Restore Castlevania startup past live PC `0x80015BF4` and B0 vector
   `0x15`; the game emitted frame/DMA counters but no GPU counter.
-- [ ] Implement MDEC table loading: FFVII disc 1 on Windows now passes the
-  MDEC busy wait and stops on `0x40000001` (load luminance and color
-  quantization tables). No VRAM writes or changed frames preceded the stop.
+- [x] Load MDEC quantization and scale tables from DMA0. FFVII disc 1 on
+  Windows passes decoder setup, CD Setmode and Setloc.
+- [x] Deliver Windows ReadN data for a single MODE2/2352 track. Set
+  `ANYPS1_CD_RAW_TRACK` to the raw track file (file sector zero corresponds
+  to 00:02:00). The sector viewport fixture waits for INT1 and overwrites
+  a RAM sentinel via DMA3 before drawing. Extracted directories are not
+  sector images. Pregap reads, XA decoding and multi-track addressing are
+  not supported by this path.
+- [ ] Trace why FFVII disc 1 requests ReadN after Setloc 00:00:00. That
+  position precedes the first image sector; do not substitute LBA zero.
+  The Windows smoke still reports zero VRAM writes and changed frames.
   Repeated host presentations are not game-produced frames:
   compare `runtime_changed_frames` and `runtime_viewport_checksum` rather
   than `runtime_steps` or `runtime_frame` alone. Discs 2-3 remain unverified.

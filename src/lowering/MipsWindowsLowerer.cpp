@@ -83,6 +83,7 @@ void MipsWindowsLowerer::lower(
     source << "extern \"C\" __declspec(dllimport) int __stdcall ReadFile(void*, void*, unsigned long, uint32_t*, void*);\n";
     source << "extern \"C\" __declspec(dllimport) void* __stdcall CreateFileA(const char*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall SetFilePointer(void*, long, long*, unsigned long);\n";
+    source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char*,char*,unsigned long);\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall CloseHandle(void*);\n";
     source << "extern \"C\" __declspec(dllimport) void __stdcall ExitProcess(unsigned int);\n";
     source << "#endif\n";
@@ -176,6 +177,23 @@ void MipsWindowsLowerer::lower(
     source << "static void write_windows_trace(const char* prefix,uint32_t value){\n";
     source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
     source << cd_status_source << "\nstatic anyps1::CdStatusPort cd_port;\n";
+    source << R"(static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
+        static void* image;
+        if(!image){
+            char path[1024];
+            unsigned n=GetEnvironmentVariableA("ANYPS1_CD_RAW_TRACK",path,sizeof(path));
+            if(!n || n>=sizeof(path)){write_windows_trace("cd_raw_track_required_lba=",lba);return false;}
+            image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+            if(image==(void*)-1){write_windows_trace("cd_track_open_failed_lba=",lba);return false;}
+        }
+        unsigned offset=lba*2352u+(size==2340u?12u:24u);
+        uint32_t count=0;
+        if(SetFilePointer(image,(long)offset,0,0)!=offset || !ReadFile(image,data,size,&count,0) || count!=size){
+            write_windows_trace("cd_track_read_failed_lba=",lba);return false;
+        }
+        return true;
+    }
+)";
     source << mdec_source << "\nstatic anyps1::MdecPort mdec;\n";
     source << "static uint32_t host_mmio_read(uint32_t address){\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
@@ -240,11 +258,37 @@ void MipsWindowsLowerer::lower(
         return 0;
     }
 )";
-    source << "if(address>=0x1F801800u&&address<=0x1F801803u){++cd_counter_native;int status=cd_port.write(address&3u,value,mmio_state[0x70u>>2]);if(status){write_windows_trace(\"unsupported_cd_register=\",address);write_windows_trace(\"unsupported_cd_value=\",value);}return status;}\n";
+    source << R"(if(address>=0x1F801800u&&address<=0x1F801803u){
+        ++cd_counter_native;
+        int status=cd_port.write(address&3u,value,mmio_state[0x70u>>2]);
+        if(status){
+            write_windows_trace("unsupported_cd_register=",address);
+            write_windows_trace("unsupported_cd_value=",value);
+            if(address==0x1F801801u && cd_port.index==0 && value==6u)
+                write_windows_trace("cd_read_location_frames=",cd_port.location_frames);
+        }
+        return status;
+    }
+)";
     source << "if(address==0x1F801070u){mmio_state[offset>>2]&=value;return 0;}\n";
     source << R"(if(address>=0x1F801080u&&address<0x1F801100u){
         ++dma_counter_native;
         mmio_state[offset>>2]=value;
+        if(address==0x1F8010B8u && (value&0x01000000u)){
+            unsigned& target=mmio_state[0xb0u>>2];
+            unsigned words=mmio_state[0xb4u>>2]&65535u;
+            if(!(value&0x10000000u) || (value&0x703u) || !cd_port.data_requested ||
+               !words || words>(cd_port.sector_size-cd_port.cursor)/4u){
+                write_windows_trace("unsupported_cd_dma=",value);return 17;
+            }
+            for(unsigned i=0;i<words;++i){
+                unsigned packed=0;
+                for(unsigned j=0;j<4;++j)packed|=cd_port.read_data()<<(8*j);
+                ram[(target&0x1ffffcu)>>2]=packed;
+                target=(target+4u)&0xffffffu;
+            }
+            mmio_state[offset>>2]&=~0x11000000u;
+        }
         if(address==0x1F801080u)mdec.dma_address=value&0xfffffcu;
         if(address==0x1F801084u)mdec.dma_blocks=value;
         if(address==0x1F801088u){
@@ -518,6 +562,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_steps=\",(uint32_t)(steps+1));write_windows_trace(\"runtime_dma=\",dma_counter_native);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_bcr=\",dma_bcr_native);write_windows_trace(\"runtime_dma_chcr=\",dma_chcr_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";
     source << "mmio_state[(0x1100u-0x1000u)>>2u]+=1024u;\n";
     source << "cd_port.advance(mmio_state[0x70u>>2]);\n";
+    source << "if(cd_port.advance_read(mmio_state[0x70u>>2],read_cd_sector))ExitProcess(17u);\n";
     source << "write_windows_trace(\"runtime_cd_command=\",cd_port.last_command);write_windows_trace(\"runtime_cd_flags=\",cd_port.flags);write_windows_trace(\"runtime_cd_enable=\",cd_port.enable);write_windows_trace(\"runtime_irq_status=\",mmio_state[0x70u>>2]);write_windows_trace(\"runtime_irq_mask=\",mmio_state[0x74u>>2]);\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
     source << "write_windows_trace(\"runtime_irq_entries=\",irq_count);\n";

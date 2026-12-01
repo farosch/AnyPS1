@@ -3,7 +3,6 @@
 
 namespace anyps1 {
 
-// The startup status handshake is independent of sector and audio delivery.
 struct CdStatusPort {
     // At PS-X EXE handoff the firmware CD driver has enabled INT1 through INT5.
     static constexpr unsigned executable_entry_enable = 0x1fu;
@@ -12,7 +11,7 @@ struct CdStatusPort {
     unsigned flags = 0;
     unsigned parameters = 0;
     unsigned parameter_fifo[16]{};
-    unsigned location_frames = 0;
+    unsigned location_frames = 150;
     unsigned mode = 0;
     unsigned last_command = 0;
     unsigned drive_status = 0;
@@ -20,6 +19,39 @@ struct CdStatusPort {
     bool response_pending = false;
     bool init_completing = false;
     bool muted = false;
+    bool reading = false;
+    unsigned next_lba = 0;
+    unsigned char sector[2340]{};
+    unsigned sector_size = 0;
+    unsigned cursor = 0;
+    bool data_requested = false;
+
+    template<class ReadSector>
+    int advance_read(unsigned& irq, ReadSector read_sector)
+    {
+        if (!reading || flags || response_pending || sector_size) return 0;
+        const unsigned size = (mode & 0x20u) ? 2340u : 2048u;
+        if (!read_sector(next_lba, sector, size)) return 17;
+        ++next_lba;
+        sector_size = size;
+        cursor = 0;
+        response = drive_status;
+        response_pending = true;
+        flags = 1u;
+        if (flags & enable) irq |= 4u;
+        return 0;
+    }
+
+    unsigned read_data()
+    {
+        if (!data_requested || !sector_size) return 0;
+        const unsigned byte = sector[cursor++];
+        if (cursor == sector_size) {
+            sector_size = cursor = 0;
+            data_requested = false;
+        }
+        return byte;
+    }
 
     void advance(unsigned& interrupt_status)
     {
@@ -37,12 +69,14 @@ struct CdStatusPort {
     {
         switch (port) {
         case 0: return index | (parameters == 0 ? 8u : 0u) |
-                       (parameters < 16 ? 16u : 0u) | (response_pending ? 32u : 0u);
+                       (parameters < 16 ? 16u : 0u) | (response_pending ? 32u : 0u) |
+                       (sector_size && data_requested ? 64u : 0u);
         case 1:
             response_pending = false;
             return response;
         case 3: return 0xe0u | ((index & 1u) ? flags : enable);
-        default: return 0; // No sector in the data FIFO.
+        case 2: return read_data();
+        default: return 0;
         }
     }
 
@@ -57,6 +91,9 @@ struct CdStatusPort {
             parameter_fifo[parameters++] = value;
         } else if (index == 1 && port == 2) {
             enable = value & 31u;
+        } else if (index == 0 && port == 3) {
+            if (data_requested && !(value & 128u)) sector_size = cursor = 0;
+            data_requested = (value & 128u) != 0;
         } else if (index == 1 && port == 3) {
             flags &= ~(value & 31u);
             if (value & 64u) parameters = 0;
@@ -74,6 +111,12 @@ struct CdStatusPort {
                 if (msf[1] >= 60 || msf[2] >= 75) return 17;
                 location_frames = (msf[0] * 60u + msf[1]) * 75u + msf[2];
                 parameters = 0;
+            } else if (value == 6u) {
+                if (parameters || location_frames < 150u) return 17;
+                next_lba = location_frames - 150u;
+                reading = true;
+                sector_size = cursor = 0;
+                data_requested = false;
             } else if (value == 0x0eu) {
                 if (parameters != 1u) return 17;
                 mode = parameter_fifo[0];
@@ -83,6 +126,11 @@ struct CdStatusPort {
             init_completing = value == 0x0au;
             if (value == 0x0bu || value == 0x0cu) muted = value == 0x0bu;
             response = drive_status;
+            if (value == 6u) drive_status = 0x22u;
+            if (init_completing) {
+                reading = data_requested = false;
+                sector_size = cursor = 0;
+            }
             response_pending = true;
             flags = 3; // INT3: command acknowledged.
         }
