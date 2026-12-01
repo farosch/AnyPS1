@@ -95,6 +95,10 @@ int main()
             throw std::runtime_error(
                 "reserved SPECIAL marker was classified as supported");
         }
+        if (anyps1::is_supported_mips_instruction(0x42081FBAu)) {
+            throw std::runtime_error(
+                "Tekken COP0 gap was silently classified as supported");
+        }
         if (!anyps1::is_supported_mips_instruction(0xC8200000u) ||
             !anyps1::is_supported_mips_instruction(0xE8200000u)) {
             throw std::runtime_error(

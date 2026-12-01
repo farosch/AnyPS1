@@ -765,6 +765,13 @@ void MipsLinuxLowerer::lower(
                     source << "movl " << rs * 4 << "(%r12), %eax\n";
                     source << "movl $" << address + 8 << ", " << rd * 4 << "(%r12)\n";
                 }
+                source << "movl " << rs * 4 << "(%r12), %eax\n";
+                source << "cmpl $" << load_address << ", %eax\n";
+                source << "jb unsupported_jump_exit\n";
+                source << "movl %eax, %edx\n";
+                source << "subl $" << load_address << ", %edx\n";
+                source << "cmpl $" << file_size << ", %edx\n";
+                source << "jae unsupported_jump_exit\n";
             } else if (special == 0x0C) {
                 source << "xor %edi, %edi\nmov $60, %eax\nsyscall\n";
             } else if (special == 0x0D) {
@@ -1940,6 +1947,8 @@ void MipsLinuxLowerer::lower(
                 source << "je bios_irq_hook\n";
                 source << "jmp unsupported_bios_exit\n";
                 source << "bios_a0_dynamic:\n";
+                source << "cmpl $0x00, %ecx\n";
+                source << "je bios_dynamic_return\n";
                 source << "cmpl $0x13, 36(%r12)\n";
                 source << "je bios_save_regs\n";
                 source << "jmp bios_dynamic_return\n";

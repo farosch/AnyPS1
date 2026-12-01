@@ -12,15 +12,22 @@
   activity in 20-second smokes; live GPU/VRAM output remained zero.
 - [ ] Restore Tony Hawk past JR `0x800AF504`; the native runtime incorrectly
   reaches embedded data at `0x800AF510`. GPU output remains zero.
+  Zero/JALR targets and low return addresses are reported explicitly; preserve
+  this as a runtime pointer/stack-state gap, not a title-specific bypass.
 - [ ] Restore Tekken startup past the live loop and dynamic JALR target zero;
   the remaining first instruction gap is COP0 `0x42081FBA` at
   `0x800B999C`, and 20-second smokes remain at `0x80086280`,
   `0x8008E574`, `0x8007AAF8`, zero DMA source, and zero GPU/VRAM output.
+  Keep `0x42081FBA` unsupported until its exact COP0 semantics are
+  implemented and covered by a synthetic fixture.
 - [x] Restore Spyro startup past runtime PC `0x80062FD4`/`0x8005E4C4`;
   startup advanced to runtime `0x8005E4C4` with DMA activity, but GPU/VRAM
   output remained zero in the 20-second smoke.
 - [ ] Restore Castlevania startup past live PC `0x80015BF4` and B0 vector
   `0x15`; the game emitted frame/DMA counters but no GPU counter.
+  The 20-second smoke now advances to a JALR from `0x80011110` with target zero;
+  RAM pointer `0x800A0000` remains zero. Implement runtime pointer-table
+  initialization, not a title-specific address patch.
 - [x] Load MDEC quantization and scale tables from DMA0. FFVII disc 1 on
   Windows passes decoder setup, CD Setmode and Setloc.
 - [x] Deliver Windows ReadN data for a single MODE2/2352 track. Set

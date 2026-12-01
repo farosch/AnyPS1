@@ -91,6 +91,17 @@ int main()
             !load.supported) {
             throw std::runtime_error("load was not decoded into the instruction IR");
         }
+        const anyps1::MipsInstructionIr jalr =
+            anyps1::build_mips_instruction_ir(
+                0x80011110u,
+                0x0040F809u);
+        if (jalr.kind != anyps1::MipsInstructionKind::Jalr ||
+            jalr.rs != 2u ||
+            jalr.rd != 31u ||
+            !jalr.supported) {
+            throw std::runtime_error(
+                "RAM-loaded JALR was not decoded into the instruction IR");
+        }
         const anyps1::MipsInstructionIr addu =
             anyps1::build_mips_instruction_ir(
                 0x80010000u,
