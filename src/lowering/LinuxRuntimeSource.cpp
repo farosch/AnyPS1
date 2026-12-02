@@ -1654,6 +1654,13 @@ void emit_linux_instruction_body(
         } else if (opcode == 0x22 || opcode == 0x26) {
             // Little-endian PS1 LWL/LWR: merge a word-aligned load
             // according to the effective address alignment.
+            const MipsInstructionIr* next_instruction =
+                find_native_instruction(lowering_ir, address + 4u);
+            const bool paired_unaligned_load =
+                next_instruction != nullptr &&
+                (next_instruction->opcode == 0x22u ||
+                 next_instruction->opcode == 0x26u) &&
+                next_instruction->rt == rt;
             source << "movl " << rs * 4 << "(%r12), %eax\n";
             source << "addl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\n";
             source << "movl %eax, %ecx\n";
@@ -1727,7 +1734,11 @@ void emit_linux_instruction_body(
                 source << "lwr_done_" << std::hex << address << std::dec << ": \n";
             }
             source << "movl %esi, %edx\n";
-            emit_schedule_load(source, rt);
+            if (paired_unaligned_load) {
+                source << "movl %edx, " << rt * 4 << "(%r12)\n";
+            } else {
+                emit_schedule_load(source, rt);
+            }
         } else if (opcode == 0x2A || opcode == 0x2E) {
             // Little-endian PS1 SWL/SWR: merge a register into a
             // word-aligned store according to the effective address.

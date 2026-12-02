@@ -48,6 +48,7 @@ add_test(NAME relinker_native_syscall_critical
         ${FIXTURE_OUTPUT_DIR}/mips/native-syscall-critical.ps-exe)
 add_test(NAME relinker_native_cfg_cop0 COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-cfg-cop0.ps-exe)
 add_test(NAME relinker_native_unaligned COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-unaligned.ps-exe)
+add_test(NAME relinker_native_unaligned_pair COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-unaligned-pair.ps-exe)
 add_test(NAME relinker_native_comprehensive COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/comprehensive.ps-exe)
 add_test(NAME relinker_native_partial COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-unsupported.ps-exe)
 add_test(NAME relinker_invalid_fixture COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/invalid.ps-exe)
@@ -120,6 +121,7 @@ set_tests_properties(
     relinker_platform_parity
     relinker_native_cfg_cop0
     relinker_native_unaligned
+    relinker_native_unaligned_pair
     relinker_native_comprehensive
     relinker_native_partial
     relinker_invalid_fixture
