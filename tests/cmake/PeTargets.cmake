@@ -212,6 +212,9 @@ add_test(NAME relinker_native_a0_file_calls
 add_test(NAME relinker_native_a0_file_kseg
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-a0-file-kseg.ps-exe)
+add_test(NAME relinker_native_nonbios_file_address
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-nonbios-file-address.ps-exe)
 
 add_test(NAME relinker_native_cop2_transfers
     COMMAND anyps1_relinker_test

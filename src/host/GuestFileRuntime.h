@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "host/GuestMemoryRuntime.h"
+
 namespace anyps1 {
 
 struct GuestFileRuntime {
@@ -18,8 +20,8 @@ struct GuestFileRuntime {
         size_t ram_size,
         uint32_t& physical)
     {
-        physical = address & 0x1FFFFFFFu;
-        return physical < ram_size && size <= ram_size - physical;
+        return GuestMemoryRuntime::normalize_span(
+            address, size, ram_size, physical);
     }
 };
 

@@ -2,6 +2,7 @@
 #include "host/HostServices.h"
 #include "host/BiosTableRuntime.h"
 #include "host/GuestFileRuntime.h"
+#include "host/GuestMemoryRuntime.h"
 #include "host/HostTiming.h"
 #include "host/NativeMediaRuntime.h"
 #include "host/NativeHostAbi.h"
@@ -75,6 +76,12 @@ int main()
                 0x00200000u,
                 normalized_guest_buffer) ||
             normalized_guest_buffer != 4u ||
+            !anyps1::GuestMemoryRuntime::normalize_span(
+                0x807FFFF0u,
+                8u,
+                0x00200000u,
+                normalized_guest_buffer) ||
+            normalized_guest_buffer != 0x001FFFF0u ||
             anyps1::GuestFileRuntime::normalize_buffer(
                 0x801FFFFCu,
                 8u,
@@ -117,6 +124,16 @@ int main()
             close_call.linux_syscall != 3 ||
             std::string(close_call.windows_function) != "CloseHandle") {
             throw std::runtime_error("A0 close file call mapping failed");
+        }
+        if (anyps1::map_ps1_file_call(0x800A5834u).kind !=
+            anyps1::Ps1FileCallKind::Unsupported) {
+            throw std::runtime_error(
+                "ordinary guest targets were misclassified as A0 file calls");
+        }
+        if (anyps1::map_ps1_file_call(0x80000034u).kind !=
+            anyps1::Ps1FileCallKind::Read) {
+            throw std::runtime_error(
+                "KSEG0 A0 file target mapping failed");
         }
         const anyps1::Ps1BiosCallPlan init_heap_call =
             anyps1::map_ps1_bios_call(0xA0u, 0x39u);

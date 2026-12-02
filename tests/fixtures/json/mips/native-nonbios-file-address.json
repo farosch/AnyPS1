@@ -1,0 +1,30 @@
+{
+  "kind": "psx_exe",
+  "description": "An ordinary guest JAL whose target ends in 0x34 must not be lowered as an A0 read call.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 64,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    201342989,
+    0,
+    272629763,
+    0,
+    12,
+    0,
+    8,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    604110849,
+    65011720,
+    0
+  ]
+}

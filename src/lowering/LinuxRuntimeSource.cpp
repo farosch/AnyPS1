@@ -522,6 +522,9 @@ void emit_linux_runtime_prelude(
     source << "movl %eax, irq_buffer(%rip)\n";
     source << "movl %eax, %esi\n";
     source << "andl $0x1FFFFFFF, %eax\n";
+    source << "cmpl $0x800000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "andl $0x1FFFFF, %eax\n";
     source << "shrl $2, %eax\n";
     source << "leaq ram(%rip), %rdx\n";
     source << "movl (%rdx,%rax,4), %edx\n";
@@ -532,6 +535,11 @@ void emit_linux_runtime_prelude(
     source << "leaq irq_context(%rip), %rdi\n";
     source << "movl irq_buffer(%rip), %eax\n";
     source << "andl $0x1FFFFFFF, %eax\n";
+    source << "cmpl $0x800000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "andl $0x1FFFFF, %eax\n";
+    source << "cmpl $0x200000-48, %eax\n";
+    source << "ja memory_fault_exit\n";
     source << "leaq ram(%rip), %rsi\n";
     source << "addq %rax, %rsi\n";
     source << "mov $12, %ecx\n";
@@ -545,6 +553,12 @@ void emit_linux_runtime_prelude(
     source << "movl 20(%r12), %edx\n";
     source << "andl $0x1FFFFFFF, %edx\n";
     source << "movl 24(%r12), %ecx\n";
+    source << "cmpl $0x800000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "cmpl $0x800000, %edx\n";
+    source << "jae memory_fault_exit\n";
+    source << "andl $0x1FFFFF, %eax\n";
+    source << "andl $0x1FFFFF, %edx\n";
     source << "cmpl $0x200000, %eax\n";
     source << "jae memory_fault_exit\n";
     source << "cmpl $0x200000, %edx\n";
@@ -591,6 +605,9 @@ void emit_linux_runtime_prelude(
     source << "movl %eax, 8(%r12)\n";
     source << "andl $0x1FFFFFFF, %eax\n";
     source << "movl 20(%r12), %ecx\n";
+    source << "cmpl $0x800000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "andl $0x1FFFFF, %eax\n";
     source << "cmpl $0x200000, %eax\n";
     source << "jae memory_fault_exit\n";
     source << "movl $0x200000, %edx\n";
@@ -607,6 +624,9 @@ void emit_linux_runtime_prelude(
     source << "movl %eax, 8(%r12)\n";
     source << "andl $0x1FFFFFFF, %eax\n";
     source << "movl 24(%r12), %ecx\n";
+    source << "cmpl $0x800000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "andl $0x1FFFFF, %eax\n";
     source << "cmpl $0x200000, %eax\n";
     source << "jae memory_fault_exit\n";
     source << "movl $0x200000, %edx\n";
@@ -635,6 +655,9 @@ void emit_linux_runtime_prelude(
     source << "bios_strlen:\n";
     source << "movl 16(%r12), %eax\n";
     source << "andl $0x1FFFFFFF, %eax\n";
+    source << "cmpl $0x800000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "andl $0x1FFFFF, %eax\n";
     source << "cmpl $0x200000, %eax\n";
     source << "jae memory_fault_exit\n";
     source << "leaq ram(%rip), %rdi\n";
@@ -655,6 +678,9 @@ void emit_linux_runtime_prelude(
     source << "bios_copy_string:\n";
     source << "movl 20(%r12), %edx\n";
     source << "andl $0x1FFFFFFF, %edx\n";
+    source << "cmpl $0x800000, %edx\n";
+    source << "jae memory_fault_exit\n";
+    source << "andl $0x1FFFFF, %edx\n";
     source << "cmpl $0x200000, %edx\n";
     source << "jae memory_fault_exit\n";
     source << "leaq ram(%rip), %r9\n";
@@ -686,6 +712,12 @@ void emit_linux_runtime_prelude(
     source << "andl $0x1FFFFFFF, %r8d\n";
     source << "movl 20(%r12), %r9d\n";
     source << "andl $0x1FFFFFFF, %r9d\n";
+    source << "cmpl $0x800000, %r8d\n";
+    source << "jae memory_fault_exit\n";
+    source << "cmpl $0x800000, %r9d\n";
+    source << "jae memory_fault_exit\n";
+    source << "andl $0x1FFFFF, %r8d\n";
+    source << "andl $0x1FFFFF, %r9d\n";
     source << "movl $0, 8(%r12)\n";
     source << "testl %ecx, %ecx\n";
     source << "jz bios_compare_strings_done\n";
@@ -719,6 +751,9 @@ void emit_linux_runtime_prelude(
     source << "movl 16(%r12), %eax\n";
     source << "movl %eax, %ebx\n";
     source << "andl $0x1FFFFFFF, %ebx\n";
+    source << "cmpl $0x800000, %ebx\n";
+    source << "jae unsupported_jump_exit\n";
+    source << "andl $0x1FFFFF, %ebx\n";
     source << "testl $3, %ebx\n";
     source << "jne unsupported_jump_exit\n";
     source << "cmpl $2097152-48, %ebx\n";

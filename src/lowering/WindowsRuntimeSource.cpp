@@ -199,6 +199,7 @@ void emit_windows_runtime_source(
            << "static anyps1::BiosTableRuntime bios_tables;\n";
     source << "#include \"host/HostTiming.h\"\n";
     source << "#include \"host/GuestFileRuntime.h\"\n";
+    source << "#include \"host/GuestMemoryRuntime.h\"\n";
     source << R"(static bool module_disc_path(char* path,unsigned capacity,const char* package_prefix,const char* relative_file){
         unsigned n=GetModuleFileNameA(0,path,capacity);
         if(!n||n>=capacity)return false;
@@ -596,8 +597,10 @@ static uint32_t canonical_program_target(uint32_t target){
     return target;
 }
 static uint32_t* jump_buffer(uint32_t address){
-    uint32_t physical=address&0x1fffffffu;
-    if(!address||(address&3u)||physical>sizeof(ram)-sizeof(jump_regs)||
+    uint32_t physical=0;
+    if(!address||(address&3u)||
+       !anyps1::GuestMemoryRuntime::normalize_span(
+           address,sizeof(jump_regs),sizeof(ram),physical)||
        (address>=0x20000000u&&(address<0x80000000u||address>=0xc0000000u))){
         write_windows_trace("invalid_jump_buffer=",address);ExitProcess(17u);
     }
@@ -635,9 +638,10 @@ static void dispatch_pending_irq(){
     ++irq_active;++irq_count;
 }
 static bool copy_guest_memory(uint32_t destination,uint32_t source,uint32_t size){
-    destination&=0x1fffffffu;source&=0x1fffffffu;
-    if(destination>=sizeof(ram)||source>=sizeof(ram)||size>sizeof(ram)||
-       destination>sizeof(ram)-size||source>sizeof(ram)-size)return false;
+    if(!anyps1::GuestMemoryRuntime::normalize_span(
+           destination,size,sizeof(ram),destination)||
+       !anyps1::GuestMemoryRuntime::normalize_span(
+           source,size,sizeof(ram),source))return false;
     uint8_t* out=(uint8_t*)ram+destination;
     const uint8_t* in=(const uint8_t*)ram+source;
     if(out>in&&out<in+size){
@@ -648,8 +652,10 @@ static bool copy_guest_memory(uint32_t destination,uint32_t source,uint32_t size
     return true;
 }
 static bool copy_guest_string(uint32_t destination,uint32_t source,uint32_t& result){
-    source&=0x1fffffffu;destination&=0x1fffffffu;
-    if(source>=sizeof(ram)||destination>=sizeof(ram))return false;
+    if(!anyps1::GuestMemoryRuntime::normalize_address(
+           source,sizeof(ram),source))return false;
+    if(!anyps1::GuestMemoryRuntime::normalize_address(
+           destination,sizeof(ram),destination))return false;
     const uint8_t* bytes=(const uint8_t*)ram;
     uint32_t size=0;
     while(source+size<sizeof(ram)&&bytes[source+size]!=0)++size;
@@ -657,8 +663,8 @@ static bool copy_guest_string(uint32_t destination,uint32_t source,uint32_t& res
     result=regs[4];return true;
 }
 static bool guest_file_path(uint32_t address,char* path,unsigned capacity){
-    address&=0x1fffffffu;
-    if(address>=sizeof(ram)||capacity<2u)return false;
+    if(!anyps1::GuestMemoryRuntime::normalize_address(
+           address,sizeof(ram),address)||capacity<2u)return false;
     const uint8_t* bytes=(const uint8_t*)ram;
     unsigned length=0;
     while(address+length<sizeof(ram)&&length+1u<capacity&&
@@ -745,8 +751,10 @@ static bool open_guest_file(uint32_t address,uint32_t& result){
 }
 static bool read_guest_file(uint32_t handle,uint32_t address,uint32_t size,uint32_t& result){
     if(handle>=256u||!native_file_handles[handle])return false;
-    address&=0x1fffffffu;
-    if(address>=sizeof(ram)||size>sizeof(ram)-address){result=0xffffffffu;return true;}
+    if(!anyps1::GuestMemoryRuntime::normalize_span(
+           address,size,sizeof(ram),address)){
+        result=0xffffffffu;return true;
+    }
     uint32_t bytes=0;
     result=ReadFile(native_file_handles[handle],(uint8_t*)ram+address,size,&bytes,0)?bytes:0xffffffffu;
     return true;
@@ -807,7 +815,10 @@ static bool load_guest_executable(
 }
 static bool compare_guest_strings(
     uint32_t first,uint32_t second,uint32_t length,uint32_t& result){
-    first&=0x1fffffffu;second&=0x1fffffffu;
+    if(!anyps1::GuestMemoryRuntime::normalize_address(
+           first,sizeof(ram),first)||
+       !anyps1::GuestMemoryRuntime::normalize_address(
+           second,sizeof(ram),second))return false;
     const uint8_t* bytes=(const uint8_t*)ram;
     for(uint32_t index=0;index<length;++index){
         if(first+index>=sizeof(ram)||second+index>=sizeof(ram))return false;
@@ -894,8 +905,9 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         }
         next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xa0u&&function==0x1bu){
-        uint32_t address=regs[4]&0x1fffffffu;
-        if(address>=sizeof(ram)){
+        uint32_t address=0;
+        if(!anyps1::GuestMemoryRuntime::normalize_address(
+               regs[4],sizeof(ram),address)){
             write_windows_trace("invalid_bios_strlen_address=",regs[4]);
             ExitProcess(17u);
         }
@@ -916,8 +928,9 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         }
         regs[2]=regs[4];
     }else if(vector==0xa0u&&function==0x2bu){
-        uint32_t address=regs[4]&0x1fffffffu,value=regs[5]&0xffu,size=regs[6];
-        if(address>=sizeof(ram)||size>sizeof(ram)-address){
+        uint32_t address=0,value=regs[5]&0xffu,size=regs[6];
+        if(!anyps1::GuestMemoryRuntime::normalize_span(
+               regs[4],size,sizeof(ram),address)){
             write_windows_trace("invalid_bios_memset_destination=",regs[4]);
             write_windows_trace("invalid_bios_memset_size=",size);
             ExitProcess(17u);

@@ -502,7 +502,12 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_mmio_store(
     const bool trace_interrupt_registers =
         std::getenv("ANYPS1_TRACE_IRQ") != nullptr &&
         (address == 0x1F801070u || address == 0x1F801074u);
+    const bool trace_cd_registers =
+        std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+        address >= 0x1F801800u &&
+        address <= 0x1F801803u;
     if (trace_interrupt_registers ||
+        trace_cd_registers ||
         (address >= 0x1F801080u && address < 0x1F801100u)) {
         std::fprintf(
             stderr,

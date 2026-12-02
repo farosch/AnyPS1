@@ -19,7 +19,13 @@ std::string host_exit_log(HostExitCode code)
 
 Ps1FileCallPlan map_ps1_file_call(std::uint32_t vector)
 {
-    switch (vector & 0x000000FFu) {
+    const std::uint32_t vector_base = vector & 0xFFFFFF00u;
+    if (vector > 0xFFu &&
+        vector_base != 0x80000000u &&
+        vector_base != 0xA0000000u) {
+        return {Ps1FileCallKind::Unsupported, vector, -1, nullptr};
+    }
+    switch (vector & 0xFFu) {
     case 0x32:
         return {Ps1FileCallKind::Open, vector, 2, "CreateFileA"};
     case 0x33:
