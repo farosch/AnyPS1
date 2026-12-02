@@ -12,6 +12,9 @@ struct BiosTableRuntime {
     static constexpr uint32_t a0_table_address = bios_table_base;
     static constexpr uint32_t b0_table_address = bios_table_base + 0x400u;
     static constexpr uint32_t c0_table_address = bios_table_base + 0x800u;
+    static constexpr uint32_t bios_stub_address = 0x10000000u;
+    static constexpr uint32_t bios_stub_size = 0x10000u;
+    static constexpr uint32_t bios_stub_vector_offset = 0x1000u;
 
     bool initialized[3]{};
 
@@ -31,6 +34,31 @@ struct BiosTableRuntime {
             : c0_table_address;
     }
 
+    static uint32_t table_entry(
+        uint32_t vector,
+        uint32_t function)
+    {
+        return (vector << 24u) |
+            bios_stub_vector_offset |
+            (function * 4u);
+    }
+
+    static bool stub_offset(
+        uint32_t address,
+        size_t access_size,
+        uint32_t& offset)
+    {
+        const uint32_t normalized = address & 0x1FFFFFFFu;
+        if (normalized < bios_stub_address ||
+            access_size == 0u ||
+            access_size > bios_stub_size ||
+            normalized > bios_stub_address + bios_stub_size - access_size) {
+            return false;
+        }
+        offset = normalized - bios_stub_address;
+        return true;
+    }
+
     uint32_t initialize(
         uint32_t vector,
         uint32_t* ram,
@@ -46,11 +74,11 @@ struct BiosTableRuntime {
             return 0u;
         }
         if (!initialized[index]) {
-            const uint32_t vector_high = vector << 24u;
             for (uint32_t function = 0u;
                  function < table_word_count;
                  ++function) {
-                ram[base_word + function] = vector_high | function;
+                ram[base_word + function] =
+                    table_entry(vector, function);
             }
             initialized[index] = true;
         }

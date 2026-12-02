@@ -1,5 +1,6 @@
 #include "lowering/LinuxRuntimeSource.h"
 #include "diagnostics/DiagnosticReport.h"
+#include "host/BiosTableRuntime.h"
 #include "host/NativeHostRuntime.h"
 #include "lowering/MipsLowerer.h"
 #include "lowering/NativeLoweringIr.h"
@@ -159,6 +160,7 @@ void emit_linux_runtime_prelude(
     source << "host_frame_counter:\n.skip 4\n";
     source << "native_call_depth:\n.skip 4\n";
     source << "native_call_expected_ra:\n.skip 8192\n";
+    source << "bios_stub_memory:\n.skip 65536\n";
     source << "current_guest_pc:\n.skip 4\n";
     source << "trace_source_pc:\n.skip 4\n";
     source << "trace_target_register:\n.skip 4\n";
@@ -1306,6 +1308,23 @@ void emit_linux_instruction_body(
             source << "andl $0x1FFFFFFF, %ecx\n";
             source << "movl $" << address << ", trace_source_pc(%rip)\n";
             source << "movl %ecx, trace_target_value(%rip)\n";
+            source << "cmpl $" << BiosTableRuntime::bios_stub_address
+                   << ", %ecx\n";
+            source << "jb normal_load_" << std::hex << address << std::dec
+                   << "\n";
+            source << "cmpl $" << (BiosTableRuntime::bios_stub_address +
+                                     BiosTableRuntime::bios_stub_size -
+                                     access_size)
+                   << ", %ecx\n";
+            source << "ja normal_load_" << std::hex << address << std::dec
+                   << "\n";
+            source << "subl $" << BiosTableRuntime::bios_stub_address
+                   << ", %ecx\n";
+            source << "leaq bios_stub_memory(%rip), %rbx\n";
+            source << "jmp scratch_load_" << std::hex << address << std::dec
+                   << "\n";
+            source << "normal_load_" << std::hex << address << std::dec
+                   << ":\n";
             source << "cmpl $0x1F800000, %ecx\n";
             source << "jb ram_load_" << std::hex << address << std::dec << "\n";
             source << "cmpl $0x1F800400, %ecx\n";
@@ -1410,6 +1429,23 @@ void emit_linux_instruction_body(
             source << "andl $0x1FFFFFFF, %ecx\n";
             source << "movl $" << address << ", trace_source_pc(%rip)\n";
             source << "movl %ecx, trace_target_value(%rip)\n";
+            source << "cmpl $" << BiosTableRuntime::bios_stub_address
+                   << ", %ecx\n";
+            source << "jb normal_store_" << std::hex << address << std::dec
+                   << "\n";
+            source << "cmpl $" << (BiosTableRuntime::bios_stub_address +
+                                     BiosTableRuntime::bios_stub_size -
+                                     access_size)
+                   << ", %ecx\n";
+            source << "ja normal_store_" << std::hex << address << std::dec
+                   << "\n";
+            source << "subl $" << BiosTableRuntime::bios_stub_address
+                   << ", %ecx\n";
+            source << "leaq bios_stub_memory(%rip), %rbx\n";
+            source << "jmp scratch_store_" << std::hex << address << std::dec
+                   << "\n";
+            source << "normal_store_" << std::hex << address << std::dec
+                   << ":\n";
             source << "cmpl $0x1F800000, %ecx\n";
             source << "jb ram_store_" << std::hex << address << std::dec << "\n";
             source << "cmpl $0x1F800400, %ecx\n";

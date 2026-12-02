@@ -89,13 +89,22 @@ int main()
         if (c0_table != anyps1::BiosTableRuntime::c0_table_address ||
             b0_table != anyps1::BiosTableRuntime::b0_table_address ||
             bios_table_ram[
-                (c0_table & 0x1FFFFFFFu) >> 2u] != 0xC0000000u ||
+                (c0_table & 0x1FFFFFFFu) >> 2u] != 0xC0001000u ||
             bios_table_ram[
                 ((c0_table & 0x1FFFFFFFu) >> 2u) + 6u] !=
-                0xC0000006u ||
+                0xC0001018u ||
             bios_table_ram[
-                (b0_table & 0x1FFFFFFFu) >> 2u] != 0xB0000000u) {
+                (b0_table & 0x1FFFFFFFu) >> 2u] != 0xB0001000u) {
             throw std::runtime_error("BIOS vector tables were not materialized");
+        }
+        std::uint32_t bios_stub_offset = 0u;
+        if (!anyps1::BiosTableRuntime::stub_offset(
+                0xB0001B34u,
+                4u,
+                bios_stub_offset) ||
+            bios_stub_offset != 0x1B34u) {
+            throw std::runtime_error(
+                "B0 synthetic function storage was not addressable");
         }
         const anyps1::Ps1BiosCallPlan b0_bu_init =
             anyps1::map_ps1_bios_call(0xB0u, 0x70u);

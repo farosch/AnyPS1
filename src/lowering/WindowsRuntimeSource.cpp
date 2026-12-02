@@ -92,6 +92,7 @@ void emit_windows_runtime_source(
     source << "uint32_t cop0[32];\n";
     source << "uint32_t cop3_data[32];\n";
     source << "uint32_t ram[524288];\n";
+    source << "uint8_t bios_stub_memory[0x10000];\n";
     source << "uint32_t scratchpad[256];\n";
     source << "uint32_t mmio_state[1024];\n";
     source << "uint32_t controller_state_native=0xFFFFFFFFu;\n";
@@ -574,14 +575,17 @@ static const unsigned jump_regs[]={31,29,30,16,17,18,19,20,21,22,23,28};
 static bool is_bios_target(uint32_t target){
     if(target==0xa0u||target==0xb0u||target==0xc0u)return true;
     const uint32_t low=target&0x00ffffffu;
-    return low<=0xffu&&((target&0xff000000u)==0xa0000000u||
+    return (low<=0xffu||(low>=0x1000u&&low<0x1400u&&(low&3u)==0u))&&
+        ((target&0xff000000u)==0xa0000000u||
         (target&0xff000000u)==0xb0000000u||(target&0xff000000u)==0xc0000000u);
 }
 static uint32_t bios_vector(uint32_t target){
     return target<0x100u?target:target>>24;
 }
 static uint32_t bios_function(uint32_t target){
-    return target<0x100u?regs[9]:target&0xffu;
+    if(target<0x100u)return regs[9];
+    const uint32_t low=target&0x00ffffffu;
+    return low>=0x1000u?(low-0x1000u)>>2u:low;
 }
 static uint32_t canonical_program_target(uint32_t target){
     const uint32_t physical=target&0x1fffffffu;
@@ -1147,7 +1151,10 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             }
         }else{
             uint32_t* cell;
-            if(ea<0x00900000u)cell=&ram[(ea&0x1fffffu)>>2];
+            if(ea>=0x10000000u && ea<0x10010000u &&
+               size_value<=0x10010000u-ea)
+                cell=(uint32_t*)(bios_stub_memory+(ea-0x10000000u));
+            else if(ea<0x00900000u)cell=&ram[(ea&0x1fffffu)>>2];
             else if(ea>=0x1f800000u && ea<0x1f800400u)cell=&scratchpad[(ea&1023u)>>2];
             else{write_windows_trace(load?"invalid_load_address=":"invalid_store_address=",ea);ExitProcess(17u);return;}
             const uint32_t shift=(ea&3u)*8u;

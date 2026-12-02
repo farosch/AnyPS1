@@ -36,6 +36,7 @@ bool is_shared_runtime_symbol(const std::string& line)
         "previous_load_register:", "previous_load_value:",
         "host_frame_counter:", "native_call_depth:",
         "native_call_expected_ra:",
+        "bios_stub_memory:",
         "current_guest_pc:",
         "trace_source_pc:", "trace_target_register:",
         "trace_target_value:", "trace_stack_depth:",

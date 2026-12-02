@@ -80,6 +80,9 @@ add_test(NAME relinker_overlay_provenance
 add_test(NAME relinker_native_bios_rfe_noirq
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-rfe-noirq.ps-exe)
+add_test(NAME relinker_native_bios_stub_memory
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-bios-stub-memory.ps-exe)
 set_tests_properties(
     relinker_artifact
     relinker_native_subset
@@ -99,6 +102,7 @@ set_tests_properties(
     relinker_native_bios_return_leader
     relinker_native_bios_overlay
     relinker_native_bios_rfe_noirq
+    relinker_native_bios_stub_memory
     relinker_native_load_delay
     relinker_native_wrap_arithmetic
     relinker_zero_register

@@ -1,0 +1,31 @@
+{
+  "kind": "psx_exe",
+  "description": "B0 table entries are aligned synthetic function stubs with readable and writable backing memory.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 68,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    604569687,
+    604635312,
+    21035017,
+    0,
+    2353529196,
+    0,
+    1006834228,
+    878925432,
+    2902657480,
+    2365852104,
+    0,
+    344129539,
+    0,
+    604241920,
+    12,
+    604242019,
+    12
+  ]
+}

@@ -484,6 +484,11 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux must consume the shared BIOS table runtime",
         )
         self.assertIn(
+            "bios_stub_memory",
+            linux_text,
+            "Linux must back synthetic BIOS function stubs with addressable memory",
+        )
+        self.assertIn(
             "host/BiosTableRuntime.h",
             windows_text,
             "Windows must compile the shared BIOS table runtime directly",

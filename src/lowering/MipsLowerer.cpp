@@ -8,6 +8,7 @@
 #include "lowering/PayloadRegion.h"
 #include "lowering/UnsupportedInstructions.h"
 #include "host/HostServices.h"
+#include "host/BiosTableRuntime.h"
 
 #include <algorithm>
 #include <memory>
@@ -40,9 +41,13 @@ bool is_bios_table_target(std::uint32_t target)
         return true;
     }
     const std::uint32_t high = target & 0xFF000000u;
+    const std::uint32_t low = target & 0x00FFFFFFu;
     return (high == 0xA0000000u || high == 0xB0000000u ||
             high == 0xC0000000u) &&
-           (target & 0x00FFFFFFu) <= 0xFFu;
+           (low <= 0xFFu ||
+            (low >= BiosTableRuntime::bios_stub_vector_offset &&
+             low < BiosTableRuntime::bios_stub_vector_offset + 0x400u &&
+             (low & 3u) == 0u));
 }
 
 std::uint32_t canonical_mips_code_address(std::uint32_t target)
