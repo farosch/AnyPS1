@@ -541,6 +541,7 @@ static uint32_t mix_native_spu_audio(){
 )";
     source << mdec_source << "\nstatic anyps1::MdecPort mdec;\n";
     source << gpu_renderer_source << "\nstatic anyps1::Ps1GpuRenderer gpu_renderer;\n";
+    source << "static uint32_t irq_last_status;\n";
     source << "static uint32_t host_mmio_read(uint32_t address){\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(address>=0x1F801040u&&address<=0x1F80104Cu)return controller_state_native;\n";
@@ -584,7 +585,7 @@ static uint32_t mix_native_spu_audio(){
         return status;
     }
 )";
-    source << "if(address==0x1F801070u){mmio_state[offset>>2]&=value;return 0;}\n";
+    source << "if(address==0x1F801070u){mmio_state[offset>>2]&=value;irq_last_status&=value;return 0;}\n";
     source << R"(if(address>=0x1F801080u&&address<0x1F801100u){
         ++dma_counter_native;
         mmio_state[offset>>2]=value;
@@ -769,8 +770,9 @@ static uint32_t mix_native_spu_audio(){
     }
     source << "return 0;}\n";
     source << R"(
-static uint32_t irq_buffer, irq_active, irq_count, irq_saved_pc;
-static uint32_t irq_saved_regs[32], irq_saved_hi, irq_saved_lo, irq_saved_status;
+static uint32_t irq_buffer, irq_active, irq_count;
+static uint32_t irq_saved_pc[8];
+static uint32_t irq_saved_regs[8][32], irq_saved_hi[8], irq_saved_lo[8], irq_saved_status[8];
 static const unsigned jump_regs[]={31,29,30,16,17,18,19,20,21,22,23,28};
 static uint32_t* jump_buffer(uint32_t address){
     uint32_t physical=address&0x1fffffffu;
@@ -781,20 +783,29 @@ static uint32_t* jump_buffer(uint32_t address){
     return ram+(physical>>2);
 }
 static void dispatch_pending_irq(){
+    const uint32_t pending_status=mmio_state[0x70u>>2];
     const auto action=anyps1::plan_ps1_interrupt_dispatch(
-        irq_active,mmio_state[0x70u>>2],mmio_state[0x74u>>2],
+        irq_active,
+        irq_active ? pending_status&~irq_last_status : pending_status,
+        mmio_state[0x74u>>2],
         cop0[12],irq_buffer,delay_remaining);
+    if(irq_active)irq_last_status=pending_status;
     if(action==anyps1::Ps1InterruptDispatchAction::None)return;
     if(action==anyps1::Ps1InterruptDispatchAction::InvalidBuffer){
         write_windows_trace("invalid_irq_buffer=",irq_buffer);ExitProcess(17u);
     }
+    if(action==anyps1::Ps1InterruptDispatchAction::InvalidDepth){
+        write_windows_trace("invalid_irq_depth=",irq_active);ExitProcess(17u);
+    }
     uint32_t* context=jump_buffer(irq_buffer);
-    irq_saved_pc=pc;
-    memcpy(irq_saved_regs,regs,sizeof(regs));
-    irq_saved_hi=hi_value;irq_saved_lo=lo_value;irq_saved_status=cop0[12];
+    const unsigned depth=irq_active;
+    irq_saved_pc[depth]=pc;
+    irq_last_status=pending_status;
+    memcpy(irq_saved_regs[depth],regs,sizeof(regs));
+    irq_saved_hi[depth]=hi_value;irq_saved_lo[depth]=lo_value;irq_saved_status[depth]=cop0[12];
     for(unsigned i=0;i<sizeof(jump_regs)/sizeof(jump_regs[0]);++i)regs[jump_regs[i]]=context[i];
     regs[2]=1;pc=regs[31];next_pc=pc+4;cop0[12]&=~1u;
-    irq_active=1;++irq_count;
+    ++irq_active;++irq_count;
 }
 static bool copy_guest_memory(uint32_t destination,uint32_t source,uint32_t size){
     destination&=0x1fffffffu;source&=0x1fffffffu;
@@ -1082,9 +1093,11 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         irq_buffer=0;
     }else if(vector==0xb0u&&function==0x17u){
         if(!irq_active){next_pc=regs[31];pending_target=regs[31];delay_remaining=0u;return;}
-        memcpy(regs,irq_saved_regs,sizeof(regs));
-        hi_value=irq_saved_hi;lo_value=irq_saved_lo;cop0[12]=irq_saved_status;
-        irq_active=0;next_pc=irq_saved_pc;delay_remaining=0;return;
+        const unsigned depth=--irq_active;
+        memcpy(regs,irq_saved_regs[depth],sizeof(regs));
+        hi_value=irq_saved_hi[depth];lo_value=irq_saved_lo[depth];cop0[12]=irq_saved_status[depth];
+        if(!irq_active)irq_last_status=0;
+        next_pc=irq_saved_pc[depth];delay_remaining=0;return;
     }else if(vector==0xb0u&&(function==0x32u||function==0x33u||function==0x34u||function==0x35u||function==0x36u||function==0x37u||function==0x45u)){
         regs[2]=0;
     }else if(vector==0xb0u&&(function==0x12u||function==0x13u||function==0x14u||function==0x15u||function==0x16u)){

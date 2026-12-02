@@ -9,6 +9,7 @@ enum class Ps1InterruptDispatchAction : uint8_t {
     None,
     Dispatch,
     InvalidBuffer,
+    InvalidDepth,
 };
 
 inline Ps1InterruptDispatchAction plan_ps1_interrupt_dispatch(
@@ -19,9 +20,9 @@ inline Ps1InterruptDispatchAction plan_ps1_interrupt_dispatch(
     uint32_t irq_buffer,
     uint32_t delay_remaining)
 {
-    if (active != 0u ||
-        delay_remaining != 0u ||
-        (cop0_status & 0x401u) != 0x401u ||
+    if (active >= 8u) return Ps1InterruptDispatchAction::InvalidDepth;
+    if (delay_remaining != 0u ||
+        (active == 0u && (cop0_status & 0x401u) != 0x401u) ||
         (interrupt_status & interrupt_mask) == 0u) {
         return Ps1InterruptDispatchAction::None;
     }

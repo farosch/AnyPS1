@@ -414,14 +414,17 @@ int main()
                 0u, 5u, 4u, 0x401u, 0x80010000u, 0u) !=
                 anyps1::Ps1InterruptDispatchAction::Dispatch ||
             anyps1::plan_ps1_interrupt_dispatch(
-                1u, 5u, 4u, 0x401u, 0x80010000u, 0u) !=
-                anyps1::Ps1InterruptDispatchAction::None ||
+                1u, 5u, 4u, 0x400u, 0x80010000u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::Dispatch ||
             anyps1::plan_ps1_interrupt_dispatch(
                 0u, 5u, 0u, 0x401u, 0x80010000u, 0u) !=
                 anyps1::Ps1InterruptDispatchAction::None ||
             anyps1::plan_ps1_interrupt_dispatch(
                 0u, 5u, 4u, 0x400u, 0x80010000u, 0u) !=
                 anyps1::Ps1InterruptDispatchAction::None ||
+            anyps1::plan_ps1_interrupt_dispatch(
+                8u, 5u, 4u, 0x401u, 0x80010000u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::InvalidDepth ||
             anyps1::plan_ps1_interrupt_dispatch(
                 0u, 5u, 4u, 0x401u, 0x80010002u, 0u) !=
                 anyps1::Ps1InterruptDispatchAction::InvalidBuffer ||

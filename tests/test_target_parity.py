@@ -349,14 +349,28 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux IRQ state must preserve MIPS load-delay scheduling",
         )
         self.assertIn(
-            'movl $0, irq_active(%rip)\\n";\n'
-            '    source << "movq irq_saved_rsp(%rip), %rsp\\n";\n'
-            '    source << "movl irq_saved_pc(%rip), %eax\\n";',
+            "irq_saved_regs:\\n.skip 1088",
+            linux_text,
+            "Linux IRQ state must support bounded nested callbacks",
+        )
+        self.assertIn(
+            "irq_last_status",
+            windows_text,
+            "Nested IRQ dispatch must ignore unchanged pending bits",
+        )
+        self.assertIn(
+            "irq_saved_regs[8][32]",
+            windows_text,
+            "Windows IRQ state must support bounded nested callbacks",
+        )
+        self.assertIn(
+            'movl %r10d, irq_active(%rip)\\n";\n'
+            '    source << "testl %r10d, %r10d\\n";',
             linux_text,
             "Linux RFE must not clobber the restored v0 register",
         )
         self.assertIn(
-            "movq irq_saved_rsp(%rip), %rsp",
+            "movq irq_saved_rsp(,%r10,8), %rsp",
             linux_text,
             "Linux RFE must restore the interrupted native call stack",
         )

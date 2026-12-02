@@ -277,6 +277,7 @@ void write_pe_ir(
         }
         def_output << "LIBRARY SDL3.dll\nEXPORTS\n";
         def_output << "SDL_Init\nSDL_SetHint\nSDL_CreateWindowAndRenderer\n";
+        def_output << "SDL_CreateWindow\nSDL_CreateRenderer\n";
         def_output << "SDL_GetRendererName\n";
         def_output << "SDL_CreateTexture\nSDL_UpdateTexture\n";
         def_output << "SDL_RenderClear\nSDL_RenderTexture\n";
