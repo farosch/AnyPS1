@@ -972,7 +972,7 @@ int main()
                 devices.gpu_display_y != 64u) {
                 throw std::runtime_error("native GP1 display area failed");
             }
-            devices.gpu_write(0x1F801814u, 0x08000001u);
+            devices.gpu_write(0x1F801814u, 0x08000041u);
             if (devices.gpu_display_width != 368u ||
                 devices.gpu_display_height != 240u) {
                 throw std::runtime_error("native GP1 display mode failed");
@@ -987,7 +987,7 @@ int main()
                 throw std::runtime_error(
                     "GP1 vertical display range changed pixel height");
             }
-            devices.gpu_write(0x1F801814u, 0x08000080u);
+            devices.gpu_write(0x1F801814u, 0x08000002u);
             if (devices.gpu_display_width != 512u ||
                 devices.gpu_display_height != 240u) {
                 throw std::runtime_error(

@@ -207,9 +207,12 @@ int main()
         native_vram[0] = 0x0201u;
         native_vram[1] = 0x0403u;
         native_vram[2] = 0x0605u;
-        if (renderer.write_gp1(0x08000010u) != 0 ||
-            !renderer.display_24bit) {
-            throw std::runtime_error("GPU 24-bit display mode was not latched");
+        if (renderer.write_gp1(0x0800001Au) != 0 ||
+            !renderer.display_24bit ||
+            renderer.display_width != 512u ||
+            renderer.display_height != 480u) {
+            throw std::runtime_error(
+                "GPU 512x480 24-bit display mode was not latched");
         }
         renderer.display_width = 2u;
         std::array<std::uint32_t, 2u> scanout{};

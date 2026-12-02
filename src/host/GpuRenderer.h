@@ -683,16 +683,16 @@ struct Ps1GpuRenderer {
         } else if (command == 0x06u) {
         } else if (command == 0x07u) {
         } else if (command == 0x08u) {
-            display_24bit = (parameter & 0x10u) != 0u;
-            if ((parameter & 1u) != 0u) {
+            display_24bit = (parameter & 0x08u) != 0u;
+            if ((parameter & 0x40u) != 0u) {
                 display_width = 368u;
             } else {
                 static constexpr unsigned widths[] = {
                     256u, 320u, 512u, 640u
                 };
-                display_width = widths[(parameter >> 6u) & 3u];
+                display_width = widths[parameter & 3u];
             }
-            display_height = (parameter & 0x40u) ? 480u : 240u;
+            display_height = (parameter & 0x10u) ? 480u : 240u;
         } else if (command == 0x10u) {
             if (parameter == 0x02u) {
                 gp0_read_value =
