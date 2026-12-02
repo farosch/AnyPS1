@@ -8,6 +8,7 @@
 #include "format/PsExe.h"
 #include "platform/Environment.h"
 #include "host/NativeMediaRuntime.h"
+#include "host/GuestFileRuntime.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -689,19 +690,34 @@ int NativeHostLoopRuntime::write_guest_file(
     std::uint32_t address,
     std::size_t size)
 {
+    std::uint32_t physical = 0u;
+    if (ram == nullptr ||
+        !GuestFileRuntime::normalize_buffer(
+            address, size, 0x00200000u, physical)) {
+        return -1;
+    }
+    if (GuestFileRuntime::is_standard_output(
+            static_cast<std::uint32_t>(handle))) {
+        FILE* output = handle == 1 ? stdout : stderr;
+        const std::size_t written =
+            std::fwrite(
+                reinterpret_cast<const std::uint8_t*>(ram) + physical,
+                1u,
+                size,
+                output);
+        if (std::fflush(output) != 0) {
+            return -1;
+        }
+        return static_cast<int>(written);
+    }
     if (impl_->guest_file_handles.find(handle) ==
         impl_->guest_file_handles.end()) {
         return -2;
     }
-    address &= 0x1FFFFFFFu;
-    if (ram == nullptr || address >= 0x00200000u ||
-        size > 0x00200000u - address) {
-        return -1;
-    }
     std::string error;
     return impl_->files.write(
         handle,
-        reinterpret_cast<const std::uint8_t*>(ram) + address,
+        reinterpret_cast<const std::uint8_t*>(ram) + physical,
         size,
         error);
 }

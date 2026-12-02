@@ -822,8 +822,18 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_write(
     std::uint32_t size)
 {
     if (native_host_loop == nullptr) return -1;
-    return native_host_loop->write_guest_file(
+    const int result = native_host_loop->write_guest_file(
         handle, ram, address, size);
+    if (std::getenv("ANYPS1_TRACE_FILE") != nullptr) {
+        std::fprintf(
+            stderr,
+            "runtime_file_write handle=%d address=0x%08x size=%u result=%d\n",
+            handle,
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(size),
+            result);
+    }
+    return result;
 }
 
 long anyps1_host_loop_guest_file_seek(

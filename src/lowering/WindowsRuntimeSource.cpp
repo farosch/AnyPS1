@@ -197,6 +197,7 @@ void emit_windows_runtime_source(
     source << "#include \"host/InterruptRuntime.h\"\n";
     source << "#include \"host/BiosTableRuntime.h\"\n"
            << "static anyps1::BiosTableRuntime bios_tables;\n";
+    source << "#include \"host/GuestFileRuntime.h\"\n";
     source << R"(static bool module_disc_path(char* path,unsigned capacity,const char* package_prefix,const char* relative_file){
         unsigned n=GetModuleFileNameA(0,path,capacity);
         if(!n||n>=capacity)return false;
@@ -732,7 +733,7 @@ static bool open_guest_file(uint32_t address,uint32_t& result){
         }
     }
     if(handle==(void*)-1){result=0xffffffffu;return true;}
-    for(unsigned slot=1u;slot<256u;++slot){
+    for(unsigned slot=3u;slot<256u;++slot){
         if(!native_file_handles[slot]){
             native_file_handles[slot]=handle;
             result=slot;
@@ -750,11 +751,19 @@ static bool read_guest_file(uint32_t handle,uint32_t address,uint32_t size,uint3
     return true;
 }
 static bool write_guest_file(uint32_t handle,uint32_t address,uint32_t size,uint32_t& result){
+    uint32_t physical=0u;
+    if(!anyps1::GuestFileRuntime::normalize_buffer(address,size,sizeof(ram),physical)){
+        result=0xffffffffu;return true;
+    }
+    if(anyps1::GuestFileRuntime::is_standard_output(handle)){
+        uint32_t bytes=0;
+        void* output=GetStdHandle(handle==1u?0xfffffff5u:0xfffffff4u);
+        result=WriteFile(output,(const uint8_t*)ram+physical,size,&bytes,0)?bytes:0xffffffffu;
+        return true;
+    }
     if(handle>=256u||!native_file_handles[handle])return false;
-    address&=0x1fffffffu;
-    if(address>=sizeof(ram)||size>sizeof(ram)-address){result=0xffffffffu;return true;}
     uint32_t bytes=0;
-    result=WriteFile(native_file_handles[handle],(const uint8_t*)ram+address,size,&bytes,0)?bytes:0xffffffffu;
+    result=WriteFile(native_file_handles[handle],(const uint8_t*)ram+physical,size,&bytes,0)?bytes:0xffffffffu;
     return true;
 }
 static bool seek_guest_file(uint32_t handle,uint32_t offset,uint32_t method,uint32_t& result){

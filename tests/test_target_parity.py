@@ -473,6 +473,16 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux IRQ state must preserve MIPS load-delay scheduling",
         )
         self.assertIn(
+            "auto emit_native_call",
+            linux_text,
+            "Linux native calls must preserve the guest stack pointer",
+        )
+        self.assertIn(
+            'source << "#include \\"host/GuestFileRuntime.h\\"\\n";',
+            windows_text,
+            "Windows must use the shared guest file runtime",
+        )
+        self.assertIn(
             'source << "movb $0, pending_load_valid(%rip)\\n";',
             (ROOT / "src" / "lowering" / "LinuxRuntimeSource.cpp").read_text(
                 encoding="utf-8"),

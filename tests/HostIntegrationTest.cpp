@@ -1,8 +1,10 @@
 #include "gpu/Graphics.h"
 #include "host/HostServices.h"
 #include "host/BiosTableRuntime.h"
+#include "host/GuestFileRuntime.h"
 #include "host/NativeMediaRuntime.h"
 #include "host/NativeHostAbi.h"
+#include "host/NativeHostRuntime.h"
 #include "host/InterruptRuntime.h"
 #include "input/Input.h"
 #include "audio/XaAdpcm.h"
@@ -21,6 +23,39 @@
 int main()
 {
     try {
+        std::uint32_t normalized_guest_buffer = 0u;
+        if (!anyps1::GuestFileRuntime::is_standard_output(1u) ||
+            !anyps1::GuestFileRuntime::is_standard_output(2u) ||
+            anyps1::GuestFileRuntime::is_standard_output(3u) ||
+            !anyps1::GuestFileRuntime::normalize_buffer(
+                0x80000004u,
+                8u,
+                0x00200000u,
+                normalized_guest_buffer) ||
+            normalized_guest_buffer != 4u ||
+            anyps1::GuestFileRuntime::normalize_buffer(
+                0x801FFFFCu,
+                8u,
+                0x00200000u,
+                normalized_guest_buffer)) {
+            throw std::runtime_error(
+                "guest standard file handle semantics failed");
+        }
+        {
+            anyps1::NativeHostLoopRuntime file_runtime;
+            std::array<std::uint32_t, 1> file_buffer = {0x0076756Fu};
+            if (file_runtime.write_guest_file(
+                    1, file_buffer.data(), 0x80000000u, 4u) != 4 ||
+                file_runtime.write_guest_file(
+                    2, file_buffer.data(), 0x80000000u, 4u) != 4 ||
+                file_runtime.write_guest_file(
+                    3, file_buffer.data(), 0x80000000u, 4u) != -2 ||
+                file_runtime.write_guest_file(
+                    1, file_buffer.data(), 0x801FFFFFu, 2u) != -1) {
+                throw std::runtime_error(
+                    "host guest file writes did not follow handle semantics");
+            }
+        }
         {
             std::ofstream marker("host-stage.txt", std::ios::trunc);
             marker << "main-entered\n";

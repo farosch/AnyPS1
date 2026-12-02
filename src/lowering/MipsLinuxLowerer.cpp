@@ -100,6 +100,15 @@ void MipsLinuxLowerer::lower(
         };
     std::set<std::uint32_t> emitted_delay_slots;
     bool emitted_dynamic_bios_labels = false;
+    auto emit_native_call = [&](std::uint32_t target) {
+        source << "subq $16, %rsp\n";
+        source << "movl 116(%r12), %eax\n";
+        source << "movl %eax, 0(%rsp)\n";
+        source << "call p" << std::hex << target << std::dec << "\n";
+        source << "movl 0(%rsp), %eax\n";
+        source << "movl %eax, 116(%r12)\n";
+        source << "addq $16, %rsp\n";
+    };
     auto emit_label_jump = [&](std::uint32_t target) {
         if (emittable_leaders.find(target) != emittable_leaders.end()) {
             source << "jmp p" << std::hex << target << std::dec << "\n";
@@ -361,7 +370,7 @@ void MipsLinuxLowerer::lower(
                     source << "movl $" << address + 8
                            << ", native_call_expected_ra(,%rax,4)\n";
                     source << "incl native_call_depth(%rip)\n";
-                    source << "call p" << std::hex << jump_target << std::dec << "\n";
+                    emit_native_call(jump_target);
                 } else if (leaders.find(jump_target) != leaders.end()) {
                     source << "movl irq_active(%rip), %eax\n";
                     source << "shll $8, %eax\n";
@@ -369,7 +378,7 @@ void MipsLinuxLowerer::lower(
                     source << "movl $" << address + 8
                            << ", native_call_expected_ra(,%rax,4)\n";
                     source << "incl native_call_depth(%rip)\n";
-                    source << "call p" << std::hex << jump_target << std::dec << "\n";
+                    emit_native_call(jump_target);
                 } else {
                     std::uint32_t target_instruction = 0u;
                     if (read_mips_planned_word(
@@ -382,7 +391,7 @@ void MipsLinuxLowerer::lower(
                         source << "movl $" << address + 8
                                << ", native_call_expected_ra(,%rax,4)\n";
                         source << "incl native_call_depth(%rip)\n";
-                        source << "call p" << std::hex << jump_target << std::dec << "\n";
+                        emit_native_call(jump_target);
                     } else {
                         source << "movl $" << address
                                << ", trace_source_pc(%rip)\n";
@@ -1170,7 +1179,7 @@ void MipsLinuxLowerer::lower(
                 source << "movl $" << address + 8
                        << ", native_call_expected_ra(,%rax,4)\n";
                 source << "incl native_call_depth(%rip)\n";
-                source << "call p" << std::hex << resolved_target << std::dec << "\n";
+                emit_native_call(resolved_target);
                 emit_label_jump(address + 8);
             } else {
                 source << "movl irq_active(%rip), %ecx\n";
@@ -1179,7 +1188,10 @@ void MipsLinuxLowerer::lower(
                 source << "movl $" << address + 8
                        << ", native_call_expected_ra(,%rcx,4)\n";
                 source << "incl native_call_depth(%rip)\n";
-                source << "pushq %rax\n";
+                source << "subq $16, %rsp\n";
+                source << "movl 116(%r12), %ecx\n";
+                source << "movl %ecx, 0(%rsp)\n";
+                source << "movl %eax, 4(%rsp)\n";
                 source << "movl $" << address << ", %edi\n";
                 source << "movl $" << rs << ", %esi\n";
                 source << "movl %eax, %edx\n";
@@ -1187,8 +1199,11 @@ void MipsLinuxLowerer::lower(
                 source << "leaq ram(%rip), %r8\n";
                 source << "movl native_call_depth(%rip), %r9d\n";
                 source << "call anyps1_host_loop_trace_indirect_call\n";
-                source << "popq %rax\n";
+                source << "movl 4(%rsp), %eax\n";
                 source << "call indirect_jump\n";
+                source << "movl 0(%rsp), %eax\n";
+                source << "movl %eax, 116(%r12)\n";
+                source << "addq $16, %rsp\n";
                 emit_label_jump(address + 8);
             }
         } else {

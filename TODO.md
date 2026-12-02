@@ -17,10 +17,14 @@
     `0x8003D138` with an indirect target of zero. Resolve the common startup
     function/table initialization path before adding title-specific work.
   - **Spyro:** now advances through VBlank callbacks after correct branch
-    closure/load-delay lowering and materialized BIOS vector tables. A 30-second
-    run produces three changed frames, 0x43839 GPU commands, and 0x15F1
-    nonzero VRAM texels. Verify the resulting scanout content and continue to
-    the next runtime blocker.
+    closure/load-delay lowering, materialized BIOS vector tables, wrapped
+    packed-arithmetic operations, and preserved native-call guest stacks. The
+    full 512x480 24-bit display is visible. Current runs reach 12 GPU
+    transfers, four linked-list nodes, eight changed frames, and 0x144E
+    nonzero VRAM texels. BIOS file writes to handles 1 and 2 now use
+    host stdout/stderr so unsupported-handle retries do not mask later guest
+    event and menu/input progress; continue tracing the remaining static frame
+    state.
   - **Tomorrow Never Dies:** remains in a timer-poll loop around
     `0x80016DD8` with GP1 setup only, no CD or input activity, and no GPU/SPU
     payload writes.
