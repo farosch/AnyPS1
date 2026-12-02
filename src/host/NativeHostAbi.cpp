@@ -365,6 +365,48 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_runtime_gap(
         static_cast<unsigned>(stack_depth));
 }
 
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_indirect_call(
+    std::uint32_t guest_pc,
+    std::uint32_t target_register,
+    std::uint32_t target_value,
+    const std::uint32_t* registers,
+    const std::uint32_t* ram,
+    std::uint32_t stack_depth)
+{
+    if (std::getenv("ANYPS1_TRACE_JUMPS") == nullptr) return;
+    std::fprintf(
+        stderr,
+        "runtime_indirect_call pc=0x%08x register=%u target=0x%08x "
+        "stack_depth=%u\n",
+        static_cast<unsigned>(guest_pc),
+        static_cast<unsigned>(target_register),
+        static_cast<unsigned>(target_value),
+        static_cast<unsigned>(stack_depth));
+    if (registers != nullptr) {
+        for (std::uint32_t index = 0u; index < 32u; ++index) {
+            if (registers[index] != 0u) {
+                std::fprintf(
+                    stderr,
+                    "runtime_register index=%u value=0x%08x\n",
+                    static_cast<unsigned>(index),
+                    static_cast<unsigned>(registers[index]));
+            }
+        }
+    }
+    if (ram == nullptr) return;
+    unsigned matches = 0u;
+    for (std::uint32_t index = 0u; index < 0x200000u / 4u; ++index) {
+        if (ram[index] != target_value) continue;
+        std::fprintf(
+            stderr,
+            "runtime_indirect_slot word=0x%08x address=0x%08x index=%u\n",
+            static_cast<unsigned>(target_value),
+            static_cast<unsigned>(0x80000000u + index * 4u),
+            matches);
+        if (++matches == 32u) break;
+    }
+}
+
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_hook(
     std::uint32_t phase,
     std::uint32_t buffer,

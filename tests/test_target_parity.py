@@ -395,6 +395,29 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows presentation must require SDL's Vulkan renderer",
         )
         self.assertIn(
+            "host_texture_width_native!=width",
+            windows_text,
+            "Windows framebuffer texture must track the submitted width",
+        )
+        self.assertIn(
+            "host_texture_height_native!=height",
+            windows_text,
+            "Windows framebuffer texture must track the submitted height",
+        )
+        sdl_host_text = (
+            ROOT / "src" / "host" / "SdlHostRuntime.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "impl_->framebuffer_width = 640u",
+            sdl_host_text,
+            "Linux desktop framebuffer must match the desktop output width",
+        )
+        self.assertIn(
+            "impl_->framebuffer_height = 480u",
+            sdl_host_text,
+            "Linux desktop framebuffer must match the desktop output height",
+        )
+        self.assertIn(
             "is_supported_ps1_bios_call",
             host_text,
             "Shared BIOS support must be defined in HostServices",

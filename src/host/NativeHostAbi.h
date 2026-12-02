@@ -53,6 +53,13 @@ void anyps1_host_loop_trace_runtime_gap(
     std::uint32_t target_register,
     std::uint32_t target_value,
     std::uint32_t stack_depth);
+void anyps1_host_loop_trace_indirect_call(
+    std::uint32_t guest_pc,
+    std::uint32_t target_register,
+    std::uint32_t target_value,
+    const std::uint32_t* registers,
+    const std::uint32_t* ram,
+    std::uint32_t stack_depth);
 void anyps1_host_loop_trace_irq_hook(
     std::uint32_t phase,
     std::uint32_t buffer,

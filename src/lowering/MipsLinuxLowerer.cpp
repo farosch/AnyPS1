@@ -1138,6 +1138,15 @@ void MipsLinuxLowerer::lower(
                 emit_label_jump(address + 8);
             } else {
                 source << "incl native_call_depth(%rip)\n";
+                source << "pushq %rax\n";
+                source << "movl $" << address << ", %edi\n";
+                source << "movl $" << rs << ", %esi\n";
+                source << "movl %eax, %edx\n";
+                source << "leaq regs(%rip), %rcx\n";
+                source << "leaq ram(%rip), %r8\n";
+                source << "movl native_call_depth(%rip), %r9d\n";
+                source << "call anyps1_host_loop_trace_indirect_call\n";
+                source << "popq %rax\n";
                 source << "call indirect_jump\n";
                 emit_label_jump(address + 8);
             }

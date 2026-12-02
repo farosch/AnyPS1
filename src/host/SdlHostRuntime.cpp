@@ -76,10 +76,10 @@ bool SdlHostRuntime::initialize(
         renderer,
         SDL_PIXELFORMAT_ABGR8888,
         SDL_TEXTUREACCESS_STREAMING,
-        1024,
-        512);
-    impl_->framebuffer_width = 1024u;
-    impl_->framebuffer_height = 512u;
+        640,
+        480);
+    impl_->framebuffer_width = 640u;
+    impl_->framebuffer_height = 480u;
     if (impl_->framebuffer == nullptr) {
         error = "cannot create framebuffer texture: " +
             std::string(SDL_GetError());
