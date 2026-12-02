@@ -48,7 +48,7 @@ if(WIN32)
         -DCHECKSUM=ba1176bb -DEND_PC=800101b8
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
     set_tests_properties(relinked_memory_copy_viewport PROPERTIES ENVIRONMENT
-        "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+        "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
     add_test(NAME relinked_cd_sector_viewport COMMAND "${CMAKE_COMMAND}"
         "-DRELINKER=$<TARGET_FILE:anyps1>"
         "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/read-sector-frame.ps-exe"
@@ -58,7 +58,7 @@ if(WIN32)
         -DCHECKSUM=f47b2657 -DEND_PC=80010100 -DEXPECT_CHANGED=1
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
     set_tests_properties(relinked_cd_sector_viewport PROPERTIES ENVIRONMENT
-        "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;ANYPS1_CD_RAW_TRACK=${CMAKE_SOURCE_DIR}/tests/fixtures/cue/discs/Disc1.bin")
+        "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;ANYPS1_CD_RAW_TRACK=${CMAKE_SOURCE_DIR}/tests/fixtures/cue/discs/Disc1.bin")
 endif()
 
 add_test(NAME layout COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tests/check_layout.py)

@@ -396,7 +396,8 @@ int main(int argc, char** argv)
             source_text.find("anyps1_host_loop_poll") == std::string::npos ||
             source_text.find("anyps1_host_loop_tick") == std::string::npos ||
             source_text.find("anyps1_host_loop_present") == std::string::npos ||
-            source_text.find("SDL_CreateWindowAndRenderer") == std::string::npos ||
+            source_text.find("SDL_CreateWindow") == std::string::npos ||
+            source_text.find("SDL_CreateRenderer") == std::string::npos ||
             source_text.find("SDL_OpenAudioDeviceStream") == std::string::npos ||
             source_text.find("SDL_Delay") == std::string::npos ||
             source_text.find("SDL_Init(0x20u|0x10u|0x4000u)==0") == std::string::npos ||

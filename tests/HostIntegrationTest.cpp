@@ -873,6 +873,14 @@ int main()
                 devices.gpu_display_height != 240u) {
                 throw std::runtime_error("native GP1 display mode failed");
             }
+            if (devices.gpu_write(0x1F801814u, 0x10000007u) != 0 ||
+                devices.read(0x1F801810u) != 2u) {
+                throw std::runtime_error("native GP1 GPU type query failed");
+            }
+            if (devices.gpu_write(0x1F801810u, 0xE1000005u) != 0 ||
+                (devices.read(0x1F801814u) & 0x7FFu) != 5u) {
+                throw std::runtime_error("native GPU draw-mode status failed");
+            }
             if (devices.write(0x1F801020u, 0x1325u) != 0 ||
                 devices.read(0x1F801020u) != 0x1325u ||
                 devices.write(0x1F801060u, 0x00000B88u) != 0 ||

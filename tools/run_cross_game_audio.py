@@ -141,6 +141,7 @@ def main() -> int:
             environment.update({
                 "ANYPS1_CD_RAW_TRACK": str(image),
                 "ANYPS1_TEST_HEADLESS": "1",
+                "ANYPS1_FAST_HEADLESS": "1",
                 "ANYPS1_TRACE_VIEWPORT": "1",
                 "SDL_VIDEO_DRIVER": "dummy",
                 "SDL_AUDIO_DRIVER": "dummy",

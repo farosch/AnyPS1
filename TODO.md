@@ -10,8 +10,9 @@
     gameplay output; trace CD/pointer state and dynamic JALR targets.
   - **Castlevania:** `DRA.BIN` overlays now lower and execute; the guest reaches
     a stable poll loop waiting for CD callback completion.
-  - **FFVII:** reaches LBA 16 and CD-to-RAM DMA3, then disc-loaded code
-    `0x800A0030`; map the generic guest overlay and continue frame verification.
+  - **FFVII:** accepts GPU type queries and the CD Init/Setmode sequence, then
+    remains in its generic CD/event polling loop with no GP0 data, DMA3, or
+    VRAM writes. Trace the pending INT3/event queue transition.
   - **MGS/TND:** startup progresses but remains before verified gameplay GPU or
     SPU state.
 - [ ] Use an original-layout raw disc for FFVII overlay/startup verification.

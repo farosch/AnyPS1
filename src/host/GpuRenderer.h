@@ -43,6 +43,9 @@ struct Ps1GpuRenderer {
     unsigned texture_window_offset_y = 0;
     bool draw_mask = false;
     bool draw_mask_check = false;
+    unsigned draw_status = 0;
+    bool gp0_read_pending = false;
+    unsigned gp0_read_value = 0;
     unsigned write_count = 0;
 
     static int sign_11(unsigned value)
@@ -533,6 +536,7 @@ struct Ps1GpuRenderer {
         if (packet_words < packet_size) return 0;
         const unsigned command = packet[0] >> 24;
         if (command == 0xe1u) {
+            draw_status = word & 0x7ffu;
             texture_page_x = (word & 15u) * 64u;
             texture_page_y = ((word >> 4) & 1u) * 256u;
             blend_mode = (word >> 5) & 3u;
@@ -595,6 +599,9 @@ struct Ps1GpuRenderer {
         } else if (command == 0x08u) {
             display_width = (parameter & 1u) ? 640u : 320u;
             display_height = (parameter & 0x40u) ? 480u : 240u;
+        } else if (command == 0x10u && parameter == 0x07u) {
+            gp0_read_value = 2u;
+            gp0_read_pending = true;
         } else {
             return 17;
         }
@@ -603,6 +610,10 @@ struct Ps1GpuRenderer {
 
     unsigned read_gp0()
     {
+        if (gp0_read_pending) {
+            gp0_read_pending = false;
+            return gp0_read_value;
+        }
         if (!vram || read_cursor >= read_width * read_height) return 0;
         const unsigned first = read_cursor++;
         const unsigned first_x = (read_x + first % read_width) & 1023u;
@@ -623,6 +634,9 @@ struct Ps1GpuRenderer {
     void reset()
     {
         packet_words = packet_size = upload_remaining = 0;
+        draw_status = 0;
+        gp0_read_pending = false;
+        gp0_read_value = 0;
         display_x = display_y = 0;
         display_width = 320;
         display_height = 240;
