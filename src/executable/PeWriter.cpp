@@ -4,12 +4,14 @@
 #include "relinker/Relinker.h"
 
 #include <cstdlib>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <chrono>
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 namespace anyps1 {
 
@@ -44,6 +46,61 @@ void remove_temporary_file(const std::filesystem::path& path)
     std::filesystem::remove(path, remove_error);
 }
 
+bool is_native_runtime_include_directory(
+    const std::filesystem::path& candidate)
+{
+    return std::filesystem::is_regular_file(
+               candidate / "host" / "SpuRuntime.h") &&
+           std::filesystem::is_regular_file(
+               candidate / "host" / "GpuRenderer.h") &&
+           std::filesystem::is_regular_file(
+               candidate / "input" / "PadRuntime.h");
+}
+
+std::filesystem::path native_runtime_include_directory()
+{
+    std::vector<std::filesystem::path> candidates;
+    if (const char* configured =
+            std::getenv("ANYPS1_NATIVE_RUNTIME_INCLUDE_DIR")) {
+        candidates.emplace_back(configured);
+    }
+
+    std::filesystem::path executable;
+    std::array<char, 4096> executable_name{};
+    const ssize_t length = ::readlink(
+        "/proc/self/exe",
+        executable_name.data(),
+        executable_name.size() - 1u);
+    if (length > 0) {
+        executable = std::string(
+            executable_name.data(),
+            static_cast<std::size_t>(length));
+    }
+    if (!executable.empty()) {
+        const std::filesystem::path executable_directory =
+            executable.parent_path();
+        candidates.push_back(
+            executable_directory / "native-runtime");
+        candidates.push_back(
+            executable_directory.parent_path() / "share" / "anyps1" /
+            "native-runtime");
+    }
+#ifdef ANYPS1_SOURCE_DIR
+    candidates.emplace_back(ANYPS1_SOURCE_DIR);
+#endif
+    for (const std::filesystem::path& candidate : candidates) {
+        std::error_code error;
+        const std::filesystem::path canonical =
+            std::filesystem::weakly_canonical(candidate, error);
+        if (!error && is_native_runtime_include_directory(canonical)) {
+            return canonical;
+        }
+    }
+    throw std::runtime_error(
+        "native runtime headers are unavailable; reinstall AnyPS1 or set "
+        "ANYPS1_NATIVE_RUNTIME_INCLUDE_DIR");
+}
+
 }
 
 void write_pe_ir(
@@ -59,6 +116,8 @@ void write_pe_ir(
         throw std::runtime_error(
             "native Windows lowering IR has no chunk sources");
     }
+    const std::filesystem::path runtime_include =
+        native_runtime_include_directory();
 
     std::vector<std::filesystem::path> sources;
     std::vector<std::filesystem::path> objects;
@@ -169,6 +228,9 @@ void write_pe_ir(
                 "clang++",
                 {
                     "--target=x86_64-pc-windows-msvc",
+                    "-std=c++17",
+                    "-I",
+                    runtime_include.string(),
                     "-c",
                     "-O2",
                     "-o",

@@ -323,14 +323,13 @@ struct SdlInputRuntime::Impl {
 };
 
 SdlInputRuntime::SdlInputRuntime()
-    : impl_(new Impl{})
+    : impl_(std::make_unique<Impl>())
 {
 }
 
 SdlInputRuntime::~SdlInputRuntime()
 {
     shutdown();
-    delete impl_;
 }
 
 bool SdlInputRuntime::initialize(const InputConfig& config, std::string& error)

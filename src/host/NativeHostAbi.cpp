@@ -1,4 +1,4 @@
-#include "host/HostServices.h"
+#include "host/NativeHostRuntime.h"
 #include "host/NativeHostAbi.h"
 #include "host/BiosTableRuntime.h"
 #include "host/InterruptRuntime.h"
@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 
 #if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
@@ -16,12 +17,20 @@
 #endif
 
 namespace {
-anyps1::NativeHostLoopRuntime* native_host_loop = nullptr;
+std::unique_ptr<anyps1::NativeHostLoopRuntime> native_host_loop;
 anyps1::BiosTableRuntime native_bios_tables;
 
 int host_runtime_error()
 {
     return static_cast<int>(anyps1::HostExitCode::HostRuntimeError);
+}
+
+void report_unavailable_host_runtime(const char* operation)
+{
+    std::fprintf(
+        stderr,
+        "host_runtime_error=operation %s rejected: runtime is not initialized\n",
+        operation);
 }
 
 }
@@ -31,7 +40,7 @@ extern "C" {
 ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
 {
     if (native_host_loop == nullptr) {
-        native_host_loop = new anyps1::NativeHostLoopRuntime();
+        native_host_loop = std::make_unique<anyps1::NativeHostLoopRuntime>();
     }
     std::string error;
     const bool initialized = native_host_loop->initialize(
@@ -49,7 +58,7 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
 ANYPS1_NATIVE_ABI void anyps1_host_loop_set_external_framebuffer(int enabled)
 {
     if (native_host_loop == nullptr) {
-        native_host_loop = new anyps1::NativeHostLoopRuntime();
+        native_host_loop = std::make_unique<anyps1::NativeHostLoopRuntime>();
     }
     native_host_loop->set_external_framebuffer(enabled != 0);
 }
@@ -157,9 +166,11 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_spu_write(
 
 ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_spu_read(std::uint32_t address)
 {
-    return native_host_loop == nullptr
-        ? 0u
-        : native_host_loop->spu_read(address);
+    if (native_host_loop == nullptr) {
+        report_unavailable_host_runtime("SPU read");
+        return 0u;
+    }
+    return native_host_loop->spu_read(address);
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_audio_queue(
@@ -185,7 +196,10 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_gpu_write(
 
 ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address)
 {
-    if (native_host_loop == nullptr) return 0u;
+    if (native_host_loop == nullptr) {
+        report_unavailable_host_runtime("MMIO read");
+        return 0u;
+    }
     const std::uint32_t value = native_host_loop->mmio_read(address);
     if (std::getenv("ANYPS1_TRACE_TIMER") != nullptr &&
         address >= 0x1F801100u &&
@@ -625,7 +639,7 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_vulkan_init(
     std::uint32_t height)
 {
     if (native_host_loop == nullptr) {
-        native_host_loop = new anyps1::NativeHostLoopRuntime();
+        native_host_loop = std::make_unique<anyps1::NativeHostLoopRuntime>();
     }
     std::string error;
     return native_host_loop->vulkan_init(
@@ -803,13 +817,28 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_disc_read(
     std::uint32_t offset)
 {
     static std::uint8_t sector[2048]{};
-    if (native_host_loop == nullptr || offset > 2044u) return 0u;
+    if (native_host_loop == nullptr) {
+        report_unavailable_host_runtime("disc read");
+        return 0u;
+    }
+    if (offset > 2044u) {
+        std::fprintf(
+            stderr,
+            "host_runtime_error=disc read offset %u is out of range\n",
+            static_cast<unsigned>(offset));
+        return 0u;
+    }
     std::string error;
     if (!native_host_loop->read_disc(
             lba,
             sector,
             2048u,
             error)) {
+        std::fprintf(
+            stderr,
+            "host_runtime_error=disc read at LBA %u failed: %s\n",
+            static_cast<unsigned>(lba),
+            error.c_str());
         return 0u;
     }
     return static_cast<std::uint32_t>(sector[offset])
@@ -827,8 +856,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_shutdown()
 {
     if (native_host_loop != nullptr) {
         native_host_loop->shutdown();
-        delete native_host_loop;
-        native_host_loop = nullptr;
+        native_host_loop.reset();
     }
 }
 

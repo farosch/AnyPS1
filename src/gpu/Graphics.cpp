@@ -669,14 +669,13 @@ struct VulkanSwapchainRuntime::Impl {
 };
 
 VulkanSwapchainRuntime::VulkanSwapchainRuntime()
-    : impl_(new Impl{})
+    : impl_(std::make_unique<Impl>())
 {
 }
 
 VulkanSwapchainRuntime::~VulkanSwapchainRuntime()
 {
     shutdown();
-    delete impl_;
 }
 
 bool VulkanSwapchainRuntime::initialize(

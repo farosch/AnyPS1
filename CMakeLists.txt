@@ -111,6 +111,26 @@ endif()
 install(TARGETS anyps1
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+install(FILES
+    src/audio/XaAdpcm.h
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/anyps1/native-runtime/audio)
+install(FILES
+    src/host/BiosTableRuntime.h
+    src/host/CdStatusPort.h
+    src/host/DmaRuntime.h
+    src/host/GpuDma.h
+    src/host/GpuRenderer.h
+    src/host/GpuUpload.h
+    src/host/InterruptRuntime.h
+    src/host/JoyPort.h
+    src/host/MdecPort.h
+    src/host/SpuRuntime.h
+    src/host/TimerRuntime.h
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/anyps1/native-runtime/host)
+install(FILES
+    src/input/PadRuntime.h
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/anyps1/native-runtime/input)
+
 if(TARGET SDL3::SDL3)
     install(TARGETS SDL3-shared
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
