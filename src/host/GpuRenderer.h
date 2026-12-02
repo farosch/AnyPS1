@@ -648,15 +648,16 @@ struct Ps1GpuRenderer {
             display_x = parameter & 0x3ffu;
             display_y = (parameter >> 10) & 0x1ffu;
         } else if (command == 0x06u) {
-            const unsigned x1 = parameter & 0xfffu;
-            const unsigned x2 = (parameter >> 12) & 0xfffu;
-            display_width = x2 >= x1 ? x2 - x1 + 1u : 320u;
         } else if (command == 0x07u) {
-            const unsigned y1 = parameter & 0x3ffu;
-            const unsigned y2 = (parameter >> 10) & 0x3ffu;
-            display_height = y2 >= y1 ? y2 - y1 + 1u : 240u;
         } else if (command == 0x08u) {
-            display_width = (parameter & 1u) ? 640u : 320u;
+            if ((parameter & 1u) != 0u) {
+                display_width = 368u;
+            } else {
+                static constexpr unsigned widths[] = {
+                    256u, 320u, 512u, 640u
+                };
+                display_width = widths[(parameter >> 6u) & 3u];
+            }
             display_height = (parameter & 0x40u) ? 480u : 240u;
         } else if (command == 0x10u) {
             if (parameter == 0x02u) {

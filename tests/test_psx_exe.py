@@ -17,7 +17,13 @@ from analyze_psx_exe import (
     disassemble_range,
     identify_calls,
 )
-from extract_psx_game import parse_cue, prepare_extraction_output, safe_output_path
+from extract_psx_game import (
+    build_game_manifest,
+    materialize_raw_disc,
+    parse_cue,
+    prepare_extraction_output,
+    safe_output_path,
+)
 
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -176,6 +182,45 @@ class GameExtractionTest(unittest.TestCase):
 
         self.assertEqual(tracks_1[0].bin_file, "Disc1.bin")
         self.assertEqual(tracks_2[0].bin_file, "Disc2.bin")
+
+    def test_extracts_self_contained_multidisc_package(self):
+        import tempfile
+        root = FIXTURES / "cue" / "discs"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "game"
+            manifests = []
+            for index in (1, 2):
+                disc = output / f"disc{index}"
+                disc.mkdir(parents=True)
+                raw_disc = materialize_raw_disc(
+                    root / f"Disc{index}.cue", disc / "disc.bin")
+                manifest = {
+                    "format": "AnyPS1 extracted disc",
+                    "version": 1,
+                    "volume_id": f"DISC{index}",
+                    "raw_disc": raw_disc,
+                    "boot_entry": "SCUS_000.00",
+                    "files": [{"path": "SCUS_000.00", "lba": 23, "size": 8}],
+                }
+                (disc / "manifest.json").write_text(
+                    json.dumps(manifest), encoding="utf-8")
+                manifests.append(manifest)
+            package = build_game_manifest(manifests)
+            (output / "manifest.json").write_text(
+                json.dumps(package), encoding="utf-8")
+
+            first_manifest = json.loads(
+                (output / "disc1" / "manifest.json").read_text(
+                    encoding="utf-8"))
+            self.assertEqual(first_manifest["version"], 1)
+            self.assertEqual(
+                first_manifest["raw_disc"]["sector_size"], 2352)
+            self.assertEqual(
+                (output / "disc1" / "disc.bin").read_bytes(),
+                (root / "Disc1.bin").read_bytes())
+            self.assertEqual(package["disc_count"], 2)
+            self.assertEqual(package["boot_disc"], 1)
+            self.assertTrue(first_manifest["files"])
 
 
 if __name__ == "__main__":

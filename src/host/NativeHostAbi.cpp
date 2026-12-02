@@ -44,6 +44,14 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
     return initialized ? 0 : host_runtime_error();
 }
 
+ANYPS1_NATIVE_ABI void anyps1_host_loop_set_external_framebuffer(int enabled)
+{
+    if (native_host_loop == nullptr) {
+        native_host_loop = new anyps1::NativeHostLoopRuntime();
+    }
+    native_host_loop->set_external_framebuffer(enabled != 0);
+}
+
 ANYPS1_NATIVE_ABI int anyps1_host_loop_poll()
 {
     if (native_host_loop == nullptr) return host_runtime_error();

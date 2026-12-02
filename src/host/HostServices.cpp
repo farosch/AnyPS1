@@ -24,6 +24,8 @@
 #include <vector>
 
 #ifdef _WIN32
+extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(
+    void*, char*, unsigned long);
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
@@ -874,13 +876,25 @@ bool SdlHostRuntime::present_framebuffer(
             std::string(SDL_GetError());
         return false;
     }
-    SDL_RenderClear(impl_->renderer);
-    SDL_RenderTexture(
-        impl_->renderer,
-        impl_->framebuffer,
-        nullptr,
-        nullptr);
-    SDL_RenderPresent(impl_->renderer);
+    if (!SDL_RenderClear(impl_->renderer)) {
+        error = "cannot clear SDL framebuffer: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    if (!SDL_RenderTexture(
+            impl_->renderer,
+            impl_->framebuffer,
+            nullptr,
+            nullptr)) {
+        error = "cannot render SDL framebuffer: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    if (!SDL_RenderPresent(impl_->renderer)) {
+        error = "cannot present SDL framebuffer: " +
+            std::string(SDL_GetError());
+        return false;
+    }
     (void)height;
     error.clear();
     return true;
@@ -987,6 +1001,7 @@ struct NativeHostLoopRuntime::Impl {
     bool cd_read_active = false;
     bool initialized = false;
     bool headless = false;
+    bool external_framebuffer = false;
     bool trace_viewport = false;
     bool headless_closed = false;
     std::uint32_t headless_frames = 0;
@@ -1052,8 +1067,63 @@ static bool open_configured_disc(
     if (!disc_image.empty()) {
         return disc.open_disc(disc_image, false, error);
     }
-    if (std::filesystem::exists("disc.bin")) {
-        return disc.open_disc("disc.bin", false, error);
+    unsigned disc_number = 1u;
+    const std::string selected =
+        environment_value("ANYPS1_DISC_NUMBER");
+    if (!selected.empty()) {
+        try {
+            disc_number = std::stoul(selected);
+        } catch (const std::exception&) {
+            error = "invalid ANYPS1_DISC_NUMBER";
+            return false;
+        }
+    }
+    const std::string directory = "disc" + std::to_string(disc_number);
+    std::vector<std::filesystem::path> roots{
+        std::filesystem::current_path(),
+    };
+#if defined(_WIN32)
+    std::array<char, 4096u> executable_path{};
+    const unsigned long executable_length = ::GetModuleFileNameA(
+        nullptr,
+        executable_path.data(),
+        static_cast<unsigned long>(executable_path.size()));
+    if (executable_length > 0u &&
+        executable_length < executable_path.size()) {
+        roots.push_back(
+            std::filesystem::path(
+                std::string(
+                    executable_path.data(),
+                    static_cast<std::size_t>(executable_length)))
+                .parent_path());
+    }
+#else
+    std::array<char, 4096u> executable_path{};
+    const ssize_t executable_length =
+        ::readlink(
+            "/proc/self/exe",
+            executable_path.data(),
+            executable_path.size() - 1u);
+    if (executable_length > 0) {
+        roots.push_back(
+            std::filesystem::path(
+                std::string(
+                    executable_path.data(),
+                    static_cast<std::size_t>(executable_length)))
+                .parent_path());
+    }
+#endif
+    std::vector<std::pair<std::filesystem::path, bool>> candidates;
+    for (const auto& root : roots) {
+        candidates.emplace_back(
+            root / "game.anyps1" / directory / "disc.bin", true);
+        candidates.emplace_back(root / directory / "disc.bin", true);
+        candidates.emplace_back(root / "disc.bin", false);
+    }
+    for (const auto& candidate : candidates) {
+        if (std::filesystem::exists(candidate.first)) {
+            return disc.open_disc(candidate.first.string(), candidate.second, error);
+        }
     }
     error.clear();
     return true;
@@ -1186,6 +1256,10 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
     }
     if (!impl_->input.poll(input, error)) return false;
     impl_->input_state = input;
+    if (impl_->external_framebuffer) {
+        error.clear();
+        return true;
+    }
     impl_->gpu_vram.assign(1024u * 512u, 0u);
     impl_->devices.render_framebuffer(
         impl_->gpu_vram.data(), 1024u, 512u);
@@ -1249,6 +1323,11 @@ bool NativeHostLoopRuntime::present_framebuffer(
     ++impl_->presented_frames;
     ++impl_->frame_count;
     return impl_->record_presented_frame(error);
+}
+
+void NativeHostLoopRuntime::set_external_framebuffer(bool enabled)
+{
+    impl_->external_framebuffer = enabled;
 }
 
 bool NativeHostLoopRuntime::queue_audio(
@@ -1373,12 +1452,54 @@ static std::string resolve_case_insensitive_file(const std::string& path)
         return candidate.string();
     }
     const std::string filename = candidate.filename().string();
+    unsigned disc_number = 1u;
+    const std::string selected =
+        environment_value("ANYPS1_DISC_NUMBER");
+    try {
+        if (!selected.empty()) disc_number = std::stoul(selected);
+    } catch (const std::exception&) {
+        disc_number = 1u;
+    }
+    const std::string disc_directory =
+        "disc" + std::to_string(disc_number);
     std::vector<std::filesystem::path> roots = {
         std::filesystem::current_path(),
+        std::filesystem::current_path() / "game.anyps1" /
+            disc_directory,
+        std::filesystem::current_path() / "game.anyps1" /
+            disc_directory / candidate.parent_path(),
+        std::filesystem::current_path() / disc_directory,
+        std::filesystem::current_path() / disc_directory /
+            candidate.parent_path(),
         std::filesystem::current_path() / candidate.parent_path(),
         std::filesystem::current_path() / "bin",
     };
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    std::array<char, 4096u> executable_path{};
+    const unsigned long executable_length = ::GetModuleFileNameA(
+        nullptr,
+        executable_path.data(),
+        static_cast<unsigned long>(executable_path.size()));
+    if (executable_length > 0u &&
+        executable_length < executable_path.size()) {
+        const std::filesystem::path executable_directory =
+            std::filesystem::path(
+                std::string(
+                    executable_path.data(),
+                    static_cast<std::size_t>(executable_length)))
+                .parent_path();
+        roots.push_back(
+            executable_directory / "game.anyps1" / disc_directory);
+        roots.push_back(
+            executable_directory / "game.anyps1" / disc_directory /
+            candidate.parent_path());
+        roots.push_back(executable_directory / disc_directory);
+        roots.push_back(
+            executable_directory / disc_directory /
+            candidate.parent_path());
+        roots.push_back(executable_directory);
+    }
+#else
     std::array<char, 4096u> executable_path{};
     const ssize_t executable_length =
         ::readlink(
@@ -1386,12 +1507,22 @@ static std::string resolve_case_insensitive_file(const std::string& path)
             executable_path.data(),
             executable_path.size() - 1u);
     if (executable_length > 0) {
-        roots.push_back(
+        const std::filesystem::path executable_directory =
             std::filesystem::path(
                 std::string(
                     executable_path.data(),
                     static_cast<std::size_t>(executable_length)))
-                .parent_path());
+                .parent_path();
+        roots.push_back(
+            executable_directory / "game.anyps1" / disc_directory);
+        roots.push_back(
+            executable_directory / "game.anyps1" / disc_directory /
+            candidate.parent_path());
+        roots.push_back(executable_directory / disc_directory);
+        roots.push_back(
+            executable_directory / disc_directory /
+            candidate.parent_path());
+        roots.push_back(executable_directory);
     }
 #endif
     for (const std::filesystem::path& root : roots) {
@@ -1800,6 +1931,19 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                 audio_error)) {
             return 18;
         }
+    }
+    if (impl_->external_framebuffer) {
+        if (!impl_->headless) {
+            std::string host_error;
+            if (!impl_->host.poll_events(host_error)) return 18;
+            Ps1InputState input;
+            if (!impl_->input.poll(input, host_error)) return 18;
+            impl_->input_state = input;
+            impl_->devices.set_controller_state(
+                static_cast<std::uint32_t>(impl_->input_state.buttons));
+        }
+        impl_->vblank_count += cycles / 1024u;
+        return should_close() ? 1 : 0;
     }
     impl_->gpu_vram.assign(1024u * 512u, 0u);
     impl_->devices.render_framebuffer(

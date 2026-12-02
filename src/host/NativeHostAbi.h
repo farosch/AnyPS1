@@ -5,6 +5,7 @@
 namespace anyps1 {
 extern "C" {
 int anyps1_host_loop_init(const char* title);
+void anyps1_host_loop_set_external_framebuffer(int enabled);
 int anyps1_host_loop_poll();
 int anyps1_host_loop_present(
     const std::uint32_t* pixels,

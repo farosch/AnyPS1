@@ -12,29 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from extract_psx_game import extract_game, parse_cue
+from extract_psx_game import extract_game
 from inventory_native_runtime import parse_runtime_trace
-
-
-SECTOR_SIZE = 2352
-
-
-def materialize_cue_image(cue: Path, output: Path) -> None:
-    tracks = parse_cue(cue)
-    size = 0
-    for track in tracks:
-        source = cue.parent / track.bin_file
-        end = track.file_start_lba * SECTOR_SIZE + source.stat().st_size
-        size = max(size, end)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("wb") as image:
-        image.truncate(size)
-        for track in tracks:
-            source = cue.parent / track.bin_file
-            image.seek(track.file_start_lba * SECTOR_SIZE)
-            with source.open("rb") as stream:
-                while chunk := stream.read(1024 * 1024):
-                    image.write(chunk)
 
 
 def run_process(
@@ -120,9 +99,7 @@ def main() -> int:
                 f"[{index + 1}/{len(cues)}] extracting {cue.name}",
                 flush=True)
             work = root / f"disc-{index}"
-            image = root / f"disc-{index}.bin"
             manifest = extract_game(cue, work)
-            materialize_cue_image(cue, image)
             print(f"[{index + 1}/{len(cues)}] relinking", flush=True)
             relink, relink_trace, _ = run_process(
                 [str(args.relinker), "--target", target, str(work)],
@@ -143,7 +120,7 @@ def main() -> int:
                 flush=True)
             environment = os.environ.copy()
             environment.update({
-                "ANYPS1_CD_RAW_TRACK": str(image),
+                "ANYPS1_CD_RAW_TRACK": str(work / "disc.bin"),
                 "ANYPS1_TEST_HEADLESS": "1",
                 "ANYPS1_FAST_HEADLESS": "1",
                 "ANYPS1_TRACE_VIEWPORT": "1",

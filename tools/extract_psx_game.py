@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -103,6 +104,39 @@ def convert_data_track(track: CueTrack, bin_path: Path, disc_iso: Path) -> None:
                 raise ValueError(f"invalid payload sector in {bin_path}")
             output.write(payload)
 
+def materialize_raw_disc(cue_path: Path, output: Path) -> dict:
+    tracks = parse_cue(cue_path)
+    sector_size = 2352
+    sector_count = 0
+    for track in tracks:
+        source = cue_path.parent / track.bin_file
+        size = source.stat().st_size
+        if size == 0 or size % sector_size != 0:
+            raise ValueError(f"track is not 2352-byte sector aligned: {source}")
+        sector_count = max(
+            sector_count,
+            track.file_start_lba + size // sector_size,
+        )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("wb") as image:
+        image.truncate(sector_count * sector_size)
+        for track in tracks:
+            source = cue_path.parent / track.bin_file
+            image.seek(track.file_start_lba * sector_size)
+            with source.open("rb") as stream:
+                while chunk := stream.read(1024 * 1024):
+                    image.write(chunk)
+    digest = hashlib.sha256()
+    with output.open("rb") as image:
+        while chunk := image.read(1024 * 1024):
+            digest.update(chunk)
+    return {
+        "file": output.name,
+        "sector_size": sector_size,
+        "sector_count": sector_count,
+        "sha256": digest.hexdigest(),
+    }
+
 
 def safe_output_path(root: Path, entry_path: str) -> Path:
     normalized = entry_path.replace("\\", "/").strip("/")
@@ -189,6 +223,7 @@ def extract_game(cue_path: Path, output: Path) -> dict:
     volume_id, entries = inspect_psx_disc.inspect_disc(disc_iso)
     disc_sector_count = disc_iso.stat().st_size // PAYLOAD_SIZE
     extracted_files = 0
+    file_manifest = []
     for entry in entries:
         if entry.is_directory:
             continue
@@ -205,27 +240,56 @@ def extract_game(cue_path: Path, output: Path) -> dict:
             )
         destination.write_bytes(data)
         extracted_files += 1
+        file_manifest.append({
+            "path": entry.path,
+            "lba": entry.lba,
+            "size": entry.size,
+        })
 
     boot_entry, boot_exe = inspect_psx_disc.find_boot_entry(disc_iso)
 
     header = inspect_psx_disc.parse_psx_exe_header(boot_exe)
+    raw_disc = materialize_raw_disc(cue_path, output / "disc.bin")
     manifest = {
-        "format": "AnyPS1 game extraction",
+        "format": "AnyPS1 extracted disc",
+        "version": 1,
         "volume_id": volume_id,
-        "cue": str(cue_path),
         "data_track": {
             "number": track.number,
             "mode": track.mode,
-            "bin": str(bin_path.resolve()),
+            "bin": Path(track.bin_file).name,
         },
-        "filesystem": str(output),
         "track_count": len(cue_tracks),
-        "track_manifest": track_manifest,
+        "tracks": track_manifest,
+        "raw_disc": raw_disc,
         "boot_entry": boot_entry.path,
         "boot_header": header,
         "extracted_files": extracted_files,
+        "files": sorted(file_manifest, key=lambda item: item["path"]),
     }
+    (output / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
     return manifest
+
+def build_game_manifest(manifests: list[dict]) -> dict:
+    return {
+        "format": "AnyPS1 extracted game",
+        "version": 1,
+        "boot_disc": 1,
+        "disc_count": len(manifests),
+        "discs": [
+            {
+                "number": index,
+                "manifest": f"disc{index}/manifest.json",
+                "raw_disc": f"disc{index}/disc.bin",
+                "volume_id": manifest["volume_id"],
+                "boot_entry": manifest["boot_entry"],
+            }
+            for index, manifest in enumerate(manifests, start=1)
+        ],
+    }
 
 
 def main() -> int:
@@ -243,13 +307,15 @@ def main() -> int:
     try:
         cue_paths = [cue.resolve() for cue in args.cue]
         output = args.output if args.output else cue_paths[0].parent / "extracted"
-        aggregate_manifest = output / "game.json"
-        if aggregate_manifest.is_file():
-            aggregate_manifest.unlink()
+        prepare_extraction_output(output)
         manifests = []
         for index, cue_path in enumerate(cue_paths, start=1):
             disc_output = output / f"disc{index}"
             manifests.append(extract_game(cue_path, disc_output))
+        (output / "manifest.json").write_text(
+            json.dumps(build_game_manifest(manifests), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
         for manifest in manifests:
             print(f"Volume: {manifest['volume_id']}")
             print(f"Boot executable: {manifest['boot_entry']}")

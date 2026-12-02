@@ -207,9 +207,6 @@ GraphicsIr lower_gp0_gp1(
         case 0x07:
             lowered.type = GraphicsCommandType::SetDisplayMode;
             lowered.first = parameter;
-            result.display_width = (parameter & 1u) ? 640u : 320u;
-            result.display_height = (parameter & 0x18u) ? 480u : 240u;
-            result.state.display_mode = parameter;
             lowered.state = result.state;
             break;
         case 0x08:
@@ -218,7 +215,18 @@ GraphicsIr lower_gp0_gp1(
             lowered.second = word & 0x00FFFFFFu;
             lowered.state = result.state;
             lowered.state.display_mode = parameter;
-            lowered.state.display_enabled = (parameter & 1u) == 0u;
+            if ((parameter & 1u) != 0u) {
+                result.display_width = 368u;
+            } else {
+                static constexpr std::uint32_t widths[] = {
+                    256u, 320u, 512u, 640u
+                };
+                result.display_width =
+                    widths[(parameter >> 6u) & 3u];
+            }
+            result.display_height =
+                (parameter & 0x40u) != 0u ? 480u : 240u;
+            lowered.state = result.state;
             result.state = lowered.state;
             break;
         default:

@@ -91,6 +91,83 @@ void create_output_parent(const std::string& output)
     const std::filesystem::path parent = output_path.parent_path();
     if (!parent.empty()) std::filesystem::create_directories(parent);
 }
+
+std::filesystem::path find_extraction_package(
+    const std::filesystem::path& input)
+{
+    std::filesystem::path current =
+        std::filesystem::is_directory(input) ? input : input.parent_path();
+    for (;;) {
+        if (std::filesystem::is_regular_file(current / "manifest.json") &&
+            std::filesystem::is_directory(current / "disc1")) {
+            return current;
+        }
+        if (current.empty() || !current.has_parent_path() ||
+            current == current.parent_path()) {
+            return {};
+        }
+        current = current.parent_path();
+    }
+}
+
+void link_or_copy_file(
+    const std::filesystem::path& source,
+    const std::filesystem::path& destination)
+{
+    std::error_code error;
+    std::filesystem::create_directories(destination.parent_path(), error);
+    if (error) {
+        throw std::runtime_error(
+            "cannot create packaged game directory: " + error.message());
+    }
+    std::filesystem::create_hard_link(source, destination, error);
+    if (!error) return;
+    error.clear();
+    std::filesystem::copy_file(
+        source,
+        destination,
+        std::filesystem::copy_options::overwrite_existing,
+        error);
+    if (error) {
+        throw std::runtime_error(
+            "cannot stage packaged game file: " + error.message());
+    }
+}
+
+void stage_extraction_package(
+    const std::filesystem::path& original_input,
+    const std::filesystem::path& resolved_output)
+{
+    const std::filesystem::path package =
+        find_extraction_package(original_input);
+    if (package.empty()) return;
+    const std::filesystem::path output_root = resolved_output.parent_path();
+    std::error_code error;
+    if (std::filesystem::equivalent(package, output_root, error) && !error) {
+        return;
+    }
+    const std::filesystem::path destination = output_root / "game.anyps1";
+    std::vector<std::filesystem::path> package_files;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(package)) {
+        if (!entry.is_regular_file()) continue;
+        if (!output_root.lexically_relative(package).empty() &&
+            entry.path().lexically_relative(output_root).empty() == false) {
+            continue;
+        }
+        package_files.push_back(entry.path());
+    }
+    std::filesystem::remove_all(destination, error);
+    if (error) {
+        throw std::runtime_error(
+            "cannot replace packaged game directory: " + error.message());
+    }
+    for (const auto& path : package_files) {
+        const std::filesystem::path relative =
+            std::filesystem::relative(path, package);
+        link_or_copy_file(path, destination / relative);
+    }
+}
 }
 
 std::filesystem::path resolve_relink_input(const std::string& input)
@@ -140,6 +217,7 @@ bool relink(RelinkOptions& options)
     if (initial_pc != 0 && (initial_pc < load_address || initial_pc >= load_address + file_size)) throw std::runtime_error("PS-X EXE entry point is outside the executable image");
 
     create_mips_lowerer(*resolved.target)->lower(resolved, data);
+    stage_extraction_package(input_path, resolved.output);
     return true;
 }
 

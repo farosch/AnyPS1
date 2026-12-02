@@ -623,6 +623,15 @@ int main()
                 throw std::runtime_error(
                     "native frame/DMA/VBlank live-loop state did not progress");
             }
+            runtime.set_external_framebuffer(true);
+            const std::uint32_t frames_before_external_tick =
+                runtime.frame_count();
+            if (runtime.tick(0u) != 0 ||
+                runtime.frame_count() != frames_before_external_tick) {
+                throw std::runtime_error(
+                    "external-framebuffer host tick presented its internal GPU state");
+            }
+            runtime.set_external_framebuffer(false);
             std::vector<std::uint32_t> first_frame(1024u * 512u, 0u);
             first_frame[0] = 0xFF0000FFu;
             if (!runtime.present_framebuffer(
@@ -892,9 +901,25 @@ int main()
                 throw std::runtime_error("native GP1 display area failed");
             }
             devices.gpu_write(0x1F801814u, 0x08000001u);
-            if (devices.gpu_display_width != 640u ||
+            if (devices.gpu_display_width != 368u ||
                 devices.gpu_display_height != 240u) {
                 throw std::runtime_error("native GP1 display mode failed");
+            }
+            devices.gpu_write(0x1F801814u, 0x06FF0C00u);
+            if (devices.gpu_display_width != 368u) {
+                throw std::runtime_error(
+                    "GP1 horizontal display range changed pixel width");
+            }
+            devices.gpu_write(0x1F801814u, 0x07000A00u);
+            if (devices.gpu_display_height != 240u) {
+                throw std::runtime_error(
+                    "GP1 vertical display range changed pixel height");
+            }
+            devices.gpu_write(0x1F801814u, 0x08000080u);
+            if (devices.gpu_display_width != 512u ||
+                devices.gpu_display_height != 240u) {
+                throw std::runtime_error(
+                    "native GP1 512-pixel display mode failed");
             }
             if (devices.gpu_write(0x1F801814u, 0x10000007u) != 0 ||
                 devices.read(0x1F801810u) != 2u) {

@@ -291,6 +291,36 @@ void MipsWindowsLowerer::lower(
     source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
     source << cd_status_source << "\nstatic anyps1::CdStatusPort cd_port;\n";
     source << interrupt_runtime_source << "\n";
+    source << R"(static bool module_disc_path(char* path,unsigned capacity,const char* package_prefix,const char* relative_file){
+        unsigned n=GetModuleFileNameA(0,path,capacity);
+        if(!n||n>=capacity)return false;
+        while(n&&path[n-1]!='\\'&&path[n-1]!='/')--n;
+        unsigned prefix_length=0;
+        while(package_prefix[prefix_length])++prefix_length;
+        unsigned relative_length=0;
+        while(relative_file[relative_length])++relative_length;
+        if(n+prefix_length+relative_length+32u>=capacity)return false;
+        memcpy(path+n,package_prefix,prefix_length);n+=prefix_length;
+        unsigned disc=1;
+        char selected[16];
+        unsigned selected_length=GetEnvironmentVariableA("ANYPS1_DISC_NUMBER",selected,sizeof(selected));
+        if(selected_length&&selected_length<sizeof(selected)){
+            unsigned parsed=0,index=0;
+            for(;index<selected_length&&selected[index]>='0'&&selected[index]<='9';++index)parsed=parsed*10u+(selected[index]-'0');
+            if(index==selected_length&&parsed)disc=parsed;
+        }
+        const char* disc_prefix="disc";
+        for(unsigned index=0;disc_prefix[index];++index)path[n++]=disc_prefix[index];
+        char digits[16];unsigned count=0;
+        do{digits[count++]=(char)('0'+disc%10u);disc/=10u;}while(disc);
+        while(count)path[n++]=digits[--count];
+        path[n++]='\\';
+        const char* leaf=relative_file;
+        while(*leaf)path[n++]=*leaf++;
+        path[n]=0;
+        return true;
+    }
+)";
     source << R"(static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
         static void* image;
         static uint64_t image_size;
@@ -304,22 +334,37 @@ void MipsWindowsLowerer::lower(
                 n=GetEnvironmentVariableA("ANYPS1_DISC_IMAGE",path,sizeof(path));
             }
             if(!n){
-                n=GetModuleFileNameA(0,path,sizeof(path));
-                if(n&&n<sizeof(path)){
-                    unsigned name=n;
-                    while(name&&path[name-1u]!='\\'&&path[name-1u]!='/')--name;
-                    const char* default_name="disc.bin";
-                    const unsigned default_length=sizeof("disc.bin")-1u;
-                    if(name+default_length<sizeof(path)){
-                        memcpy(path+name,default_name,default_length+1u);
+                if(module_disc_path(path,sizeof(path),"game.anyps1\\","disc.bin"))image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+                if(!image||image==(void*)-1){
+                    image=0;
+                    if(module_disc_path(path,sizeof(path),"","disc.bin"))image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+                }
+                if(!image||image==(void*)-1){
+                    image=0;
+                    unsigned module_length=GetModuleFileNameA(0,path,sizeof(path));
+                    if(module_length&&module_length<sizeof(path)){
+                        while(module_length&&path[module_length-1]!='\\'&&path[module_length-1]!='/')--module_length;
+                        const char* legacy="disc.bin";
+                        unsigned index=0;
+                        while(legacy[index]&&module_length+index<sizeof(path)-1u)path[module_length+index]=legacy[index],++index;
+                        path[module_length+index]=0;
                         image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
                     }
                 }
                 if(!image||image==(void*)-1){
                     image=0;
-                    const char* default_path="disc.bin";
+                    const char* default_path="disc1\\disc.bin";
                     n=sizeof("disc.bin")-1u;
-                    memcpy(path,default_path,n+1u);
+                    const char* legacy_package= "game.anyps1\\disc1\\disc.bin";
+                    image=CreateFileA(legacy_package,0x80000000u,1,0,3,0x80,0);
+                    if(image==(void*)-1)image=0;
+                    if(!image)image=CreateFileA(default_path,0x80000000u,1,0,3,0x80,0);
+                    if(image==(void*)-1)image=0;
+                    if(!image){
+                        const char* legacy="disc.bin";
+                        n=sizeof("disc.bin")-1u;
+                        memcpy(path,legacy,n+1u);
+                    }else n=0;
                 }
             }
             if(n>=sizeof(path)){write_windows_trace("cd_track_path_too_long_lba=",lba);return false;}
@@ -957,6 +1002,15 @@ static bool open_guest_file(uint32_t address,uint32_t& result){
         executable_path[directory_length+candidate_length]=0;
         handle=CreateFileA(executable_path,0x80000000u,1,0,3,0x80,0);
         if(handle!=(void*)-1)break;
+        if(module_disc_path(executable_path,sizeof(executable_path),"",candidate)){
+            handle=CreateFileA(executable_path,0x80000000u,1,0,3,0x80,0);
+            if(handle!=(void*)-1)break;
+        }
+        if(module_disc_path(executable_path,sizeof(executable_path),
+                            "game.anyps1\\",candidate)){
+            handle=CreateFileA(executable_path,0x80000000u,1,0,3,0x80,0);
+            if(handle!=(void*)-1)break;
+        }
     }
     if(handle==(void*)-1){result=0xffffffffu;return true;}
     for(unsigned slot=1u;slot<256u;++slot){
@@ -1483,6 +1537,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "#ifdef _WIN32\n";
 #ifdef _WIN32
     source << "extern \"C\" int anyps1_host_loop_init(const char*);\n";
+    source << "extern \"C\" void anyps1_host_loop_set_external_framebuffer(int);\n";
     source << "extern \"C\" int anyps1_host_loop_poll(void);\n";
     source << "extern \"C\" int anyps1_host_loop_present(const uint32_t*,uint32_t,uint32_t);\n";
     source << "extern \"C\" int anyps1_host_loop_tick(uint32_t);\n";
@@ -1562,6 +1617,9 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         source << "ram[" << (initializer.first / 4u) << "]=0x"
                << std::hex << initializer.second << std::dec << "u;\n";
     }
+#ifdef _WIN32
+    source << "anyps1_host_loop_set_external_framebuffer(1);\n";
+#endif
     source << "if(anyps1_host_loop_init(\"AnyPS1\")!=0)ExitProcess(18u);\n";
     source << "char force_audio_env[2];force_cd_audio_native=GetEnvironmentVariableA(\"ANYPS1_FORCE_CD_AUDIO\",force_audio_env,sizeof(force_audio_env))!=0;\n";
     source << "char trace_jumps_env[2];trace_jumps_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_JUMPS\",trace_jumps_env,sizeof(trace_jumps_env))!=0;\n";
@@ -1585,11 +1643,11 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "gpu_display_height_native=240u;\n";
     source << "for(uint64_t steps=0;steps<1000000000u;++steps){\n";
     source << "#ifdef _WIN32\n";
-    source << "if(((steps+1u)&(host_fast_headless_native?0x7ffffu:1023u))==0u){\n";
+    source << "if(((steps+1u)&((host_fast_headless_native||!headless_native)?0x7ffffu:1023u))==0u){\n";
     source << "if(trace_ram_address_native)write_windows_trace(\"runtime_ram_sample_value=\",ram[(trace_ram_address_native&0x1ffffcu)>>2]);\n";
     source << "runtime_vram_nonzero_native=0u;runtime_vram_checksum_native=2166136261u;for(uint32_t vram_index=0u;vram_index<524288u;++vram_index){uint16_t texel=gpu_vram_native[vram_index];if(texel!=0u){++runtime_vram_nonzero_native;runtime_vram_checksum_native^=(uint32_t)texel;runtime_vram_checksum_native*=16777619u;}}\n";
     source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_steps=\",(uint32_t)(steps+1));write_windows_trace(\"runtime_dma=\",dma_counter_native);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_bcr=\",dma_bcr_native);write_windows_trace(\"runtime_dma_chcr=\",dma_chcr_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";
-    source << "mmio_state[(0x1100u-0x1000u)>>2u]+=(host_fast_headless_native?525312u:1024u);\n";
+    source << "mmio_state[(0x1100u-0x1000u)>>2u]+=((host_fast_headless_native||!headless_native)?525312u:1024u);\n";
     source << "cd_port.advance(mmio_state[0x70u>>2]);\n";
     source << "if(cd_port.advance_read(mmio_state[0x70u>>2],read_cd_sector))ExitProcess(17u);\n";
     source << "if(cd_last_audio_track_native&&cd_port.staged_size)cd_port.staged_size=2340u;\n";

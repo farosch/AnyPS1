@@ -41,7 +41,7 @@ set_tests_properties(native_playable_milestone PROPERTIES ENVIRONMENT
 add_test(NAME relinked_real_guest_gpu_frame COMMAND "${CMAKE_COMMAND}"
     "-DRELINKER=$<TARGET_FILE:anyps1>"
     "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/real-guest-frame.ps-exe"
-    -DVIEWPORT_CHECKSUM=bf29c49b
+    -DVIEWPORT_CHECKSUM=89f18073
     -DVRAM_CHECKSUM=541044ad
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_real_guest_gpu_frame.cmake")
 set_tests_properties(relinked_real_guest_gpu_frame PROPERTIES ENVIRONMENT

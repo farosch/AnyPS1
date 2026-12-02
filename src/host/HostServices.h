@@ -396,6 +396,7 @@ public:
         std::uint32_t width,
         std::uint32_t height,
         std::string& error);
+    void set_external_framebuffer(bool enabled);
     bool queue_audio(
         const std::int16_t* samples,
         std::size_t sample_count,

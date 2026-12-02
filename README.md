@@ -96,22 +96,44 @@ extracted/
     ...other extracted files
 ```
 
-Rearrange the extracted files before relinking. Do not pass a raw CUE or BIN file
-directly to the relinker. The [extraction helper](tools/extract_psx_game.py) can
-prepare one or more CUE/BIN discs:
+Do not pass a raw CUE or BIN file directly to the relinker. The
+[extraction helper](tools/extract_psx_game.py) prepares one or more CUE/BIN
+discs as a self-contained package:
 
 ```sh
-python3 tools/extract_psx_game.py "/path/to/Game.cue"
+python3 tools/extract_psx_game.py \
+    "/path/to/Game - Disc 1.cue" \
+    "/path/to/Game - Disc 2.cue" \
+    --output "/path/to/game-package"
+```
+
+The package contains a versioned aggregate manifest, extracted files, a raw
+2352-byte sector image, a per-disc LBA/file manifest, and SHA-256 integrity data:
+
+```text
+game-package/
+  manifest.json
+  disc1/
+    manifest.json
+    disc.bin
+    SYSTEM.CNF
+    ...
+  disc2/
+    manifest.json
+    disc.bin
+    SYSTEM.CNF
+    ...
 ```
 
 Relink a Linux executable:
 
 ```sh
-./build/linux-x64/release/anyps1 --target linux "/path/to/extracted/disc1"
+./build/linux-x64/release/anyps1 --target linux "/path/to/game-package"
 ```
 
-The relinker reads `SYSTEM.CNF`, locates the boot PS-X executable, and writes
-`game.elf` in the supplied directory.
+The relinker reads the boot disc from the package, locates the PS-X executable,
+and writes `game.elf` in the supplied directory. If output is written elsewhere,
+the package is staged as `game.anyps1` beside the native executable.
 Linux output is an ELF64, non-PIE x86-64 executable with native `_start` and
 ELF program/section headers. Generated executables include the AnyPS1 runtime
 and keep native runtime dependencies such as SDL3; SDL3 is staged beside the
@@ -121,7 +143,7 @@ Windows conversion emits a PE32+ console artifact with native Windows host
 diagnostics:
 
 ```sh
-./build/linux-x64/release/anyps1 --target windows "/path/to/extracted/disc1"
+./build/linux-x64/release/anyps1 --target windows "/path/to/game-package"
 ```
 
 Windows output is PE32+ and uses the same native lowering IR, host-device
@@ -129,15 +151,15 @@ catalog, and explicit unsupported-state reporting as Linux. It has fixture
 coverage for native instructions, BIOS dispatch, GPU/VRAM, CD-ROM, DMA/MMIO,
 and interrupt hooks.
 
-When a native output starts reading CD sectors, set `ANYPS1_DISC_IMAGE` to a
-2352-byte raw track or a 2048-byte user-data track. When the variable is
-unset, Windows looks for `disc.bin` beside the executable and then in the
-current working directory. The legacy `ANYPS1_CD_RAW_TRACK` variable
-explicitly selects a 2352-byte raw track.
+Native outputs select disc 1 from the neighboring package by default. Set
+`ANYPS1_DISC_NUMBER` to select another packaged disc. Without a package, the
+legacy runtime still accepts `ANYPS1_CD_RAW_TRACK`, `ANYPS1_DISC_IMAGE`, a
+neighboring `disc.bin`, or a neighboring `discN/disc.bin`.
 Guest `sim:` and `cdrom:` file paths are resolved case-insensitively in the
-executable's working or neighboring directory, including common `c:\bin\...`
-prefixes. Referenced payloads whose entry word matches an indirect RAM call
-slot are lowered as additional native code regions.
+selected package disc, the executable's working directory, and neighboring
+directories, including common `c:\bin\...` prefixes. Referenced payloads whose
+entry word matches an indirect RAM call slot are lowered as additional native
+code regions.
 
 ## Current status
 

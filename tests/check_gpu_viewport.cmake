@@ -85,4 +85,13 @@ if(WIN32 AND DEFINED RAW_TRACK AND DEFINED USER_TRACK)
     file(MAKE_DIRECTORY "${work}/different-cwd")
     check_cd_delivery("neighboring disc.bin" "${work}/different-cwd"
         "ANYPS1_CD_RAW_TRACK=" "ANYPS1_DISC_IMAGE=")
+
+    file(MAKE_DIRECTORY "${work}/game.anyps1/disc1")
+    file(COPY "${RAW_TRACK}" DESTINATION "${work}/game.anyps1/disc1")
+    file(REMOVE "${work}/game.anyps1/disc1/disc.bin")
+    file(RENAME "${work}/game.anyps1/disc1/raw-data-track.bin"
+        "${work}/game.anyps1/disc1/disc.bin")
+    check_cd_delivery("neighboring extracted package" "${work}/different-cwd"
+        "ANYPS1_CD_RAW_TRACK=" "ANYPS1_DISC_IMAGE="
+        "ANYPS1_DISC_NUMBER=1")
 endif()
