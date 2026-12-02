@@ -7,6 +7,12 @@
 #include <cstdio>
 #include <string>
 
+#if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
+#define ANYPS1_NATIVE_ABI __attribute__((force_align_arg_pointer))
+#else
+#define ANYPS1_NATIVE_ABI
+#endif
+
 namespace {
 
 anyps1::NativeHostLoopRuntime* native_host_loop = nullptr;
@@ -20,7 +26,7 @@ int host_runtime_error()
 
 extern "C" {
 
-int anyps1_host_loop_init(const char* title)
+ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
 {
     if (native_host_loop == nullptr) {
         native_host_loop = new anyps1::NativeHostLoopRuntime();
@@ -34,7 +40,7 @@ int anyps1_host_loop_init(const char* title)
         error) ? 0 : host_runtime_error();
 }
 
-int anyps1_host_loop_poll()
+ANYPS1_NATIVE_ABI int anyps1_host_loop_poll()
 {
     if (native_host_loop == nullptr) return host_runtime_error();
     anyps1::Ps1InputState input;
@@ -43,7 +49,7 @@ int anyps1_host_loop_poll()
     return native_host_loop->should_close() ? 1 : 0;
 }
 
-int anyps1_host_loop_present(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_present(
     const std::uint32_t* pixels,
     std::uint32_t width,
     std::uint32_t height)
@@ -57,14 +63,14 @@ int anyps1_host_loop_present(
         error) ? 0 : host_runtime_error();
 }
 
-std::uint32_t anyps1_host_loop_controller_state()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_controller_state()
 {
     return native_host_loop == nullptr
         ? 0xFFFFu
         : native_host_loop->controller_state();
 }
 
-int anyps1_host_loop_spu_write(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_spu_write(
     std::uint32_t address,
     std::uint32_t value)
 {
@@ -73,14 +79,14 @@ int anyps1_host_loop_spu_write(
         : native_host_loop->spu_write(address, value);
 }
 
-std::uint32_t anyps1_host_loop_spu_read(std::uint32_t address)
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_spu_read(std::uint32_t address)
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->spu_read(address);
 }
 
-int anyps1_host_loop_audio_queue(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_audio_queue(
     const std::int16_t* samples,
     std::size_t sample_count)
 {
@@ -92,7 +98,7 @@ int anyps1_host_loop_audio_queue(
         error) ? 0 : host_runtime_error();
 }
 
-int anyps1_host_loop_gpu_write(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_gpu_write(
     std::uint32_t address,
     std::uint32_t value)
 {
@@ -101,13 +107,13 @@ int anyps1_host_loop_gpu_write(
         : native_host_loop->gpu_write(address, value);
 }
 
-std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address)
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address)
 {
     if (native_host_loop == nullptr) return 0u;
     return native_host_loop->mmio_read(address);
 }
 
-int anyps1_host_loop_mmio_write(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write(
     std::uint32_t address,
     std::uint32_t value,
     const std::uint32_t* ram)
@@ -141,13 +147,13 @@ int anyps1_host_loop_mmio_write(
     return status;
 }
 
-int anyps1_host_loop_tick(std::uint32_t cycles)
+ANYPS1_NATIVE_ABI int anyps1_host_loop_tick(std::uint32_t cycles)
 {
     if (native_host_loop == nullptr) return host_runtime_error();
     return native_host_loop->tick(cycles);
 }
 
-int anyps1_host_loop_plan_interrupt_dispatch(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_plan_interrupt_dispatch(
     std::uint32_t active,
     std::uint32_t interrupt_status,
     std::uint32_t interrupt_mask,
@@ -165,12 +171,12 @@ int anyps1_host_loop_plan_interrupt_dispatch(
             delay_remaining));
 }
 
-void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
 {
     std::fprintf(stderr, "runtime_irq_entries=0x%08x\n", count);
 }
 
-void anyps1_host_loop_trace_runtime_gap(
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_runtime_gap(
     std::uint32_t status,
     std::uint32_t source_pc,
     std::uint32_t target_register,
@@ -188,7 +194,7 @@ void anyps1_host_loop_trace_runtime_gap(
         static_cast<unsigned>(stack_depth));
 }
 
-void anyps1_host_loop_trace_bios_gap(
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_bios_gap(
     std::uint32_t status,
     std::uint32_t source_pc,
     std::uint32_t vector,
@@ -204,7 +210,7 @@ void anyps1_host_loop_trace_bios_gap(
         static_cast<unsigned>(function));
 }
 
-void anyps1_host_loop_trace_mmio_store(
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_mmio_store(
     std::uint32_t guest_pc,
     std::uint32_t address,
     std::uint32_t value)
@@ -219,7 +225,7 @@ void anyps1_host_loop_trace_mmio_store(
     }
 }
 
-void anyps1_host_loop_trace_ram_store(
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_ram_store(
     std::uint32_t guest_pc,
     std::uint32_t address,
     std::uint32_t value)
@@ -234,91 +240,91 @@ void anyps1_host_loop_trace_ram_store(
 
 
 
-std::uint32_t anyps1_host_loop_frame_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_frame_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->frame_count();
 }
 
-std::uint32_t anyps1_host_loop_presented_frame_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_presented_frame_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->presented_frame_count();
 }
 
-std::uint32_t anyps1_host_loop_changed_frame_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_changed_frame_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->changed_frame_count();
 }
 
-std::uint64_t anyps1_host_loop_presented_frame_checksum()
+ANYPS1_NATIVE_ABI std::uint64_t anyps1_host_loop_presented_frame_checksum()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->presented_frame_checksum();
 }
 
-std::uint32_t anyps1_host_loop_vblank_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_vblank_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->vblank_count();
 }
 
-std::uint64_t anyps1_host_loop_queued_audio_samples()
+ANYPS1_NATIVE_ABI std::uint64_t anyps1_host_loop_queued_audio_samples()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->queued_audio_samples();
 }
 
-std::uint64_t anyps1_host_loop_audio_output_frames()
+ANYPS1_NATIVE_ABI std::uint64_t anyps1_host_loop_audio_output_frames()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->audio_output_frame_count();
 }
 
-std::uint64_t anyps1_host_loop_audio_output_checksum()
+ANYPS1_NATIVE_ABI std::uint64_t anyps1_host_loop_audio_output_checksum()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->audio_output_checksum();
 }
 
-std::uint32_t anyps1_host_loop_audio_output_peak()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_audio_output_peak()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->audio_output_peak();
 }
 
-std::uint32_t anyps1_host_loop_gpu_command_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_gpu_command_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->gpu_command_count();
 }
 
-std::uint32_t anyps1_host_loop_dma_write_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_dma_write_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->dma_write_count();
 }
 
-std::uint32_t anyps1_host_loop_gpu_vram_write_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_gpu_vram_write_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->gpu_vram_write_count();
 }
 
-void anyps1_host_loop_trace_dma_state()
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_dma_state()
 {
     if (native_host_loop == nullptr) return;
     std::fprintf(
@@ -331,7 +337,7 @@ void anyps1_host_loop_trace_dma_state()
         static_cast<unsigned>(native_host_loop->gpu_vram_write_count()));
 }
 
-void anyps1_host_loop_trace_audio_state()
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_audio_state()
 {
     if (native_host_loop == nullptr) return;
     std::fprintf(
@@ -344,13 +350,13 @@ void anyps1_host_loop_trace_audio_state()
             native_host_loop->audio_output_checksum()));
 }
 
-void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)
 {
     std::fprintf(stderr, "runtime_guest_pc=0x%08x\n",
                  static_cast<unsigned>(guest_pc));
 }
 
-void anyps1_host_loop_trace_termination(
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_termination(
     std::uint32_t kind,
     std::uint32_t guest_pc)
 {
@@ -360,26 +366,26 @@ void anyps1_host_loop_trace_termination(
         static_cast<unsigned>(guest_pc));
 }
 
-std::uint32_t anyps1_host_loop_spu_write_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_spu_write_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->spu_write_count();
 }
 
-std::uint32_t anyps1_host_loop_cd_write_count()
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_cd_write_count()
 {
     return native_host_loop == nullptr
         ? 0u
         : native_host_loop->cd_write_count();
 }
 
-void anyps1_host_loop_remove_cd()
+ANYPS1_NATIVE_ABI void anyps1_host_loop_remove_cd()
 {
     if (native_host_loop != nullptr) native_host_loop->remove_cd();
 }
 
-int anyps1_host_loop_vulkan_init(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_vulkan_init(
     const char* title,
     std::uint32_t width,
     std::uint32_t height)
@@ -395,14 +401,14 @@ int anyps1_host_loop_vulkan_init(
         error);
 }
 
-int anyps1_host_loop_vulkan_present()
+ANYPS1_NATIVE_ABI int anyps1_host_loop_vulkan_present()
 {
     if (native_host_loop == nullptr) return host_runtime_error();
     std::string error;
     return native_host_loop->vulkan_present(error);
 }
 
-int anyps1_host_loop_memory_card_open(int slot, const char* path)
+ANYPS1_NATIVE_ABI int anyps1_host_loop_memory_card_open(int slot, const char* path)
 {
     if (native_host_loop == nullptr) return host_runtime_error();
     std::string error;
@@ -412,7 +418,7 @@ int anyps1_host_loop_memory_card_open(int slot, const char* path)
         error) ? 0 : host_runtime_error();
 }
 
-int anyps1_host_loop_memory_card_read(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_memory_card_read(
     int slot,
     std::uint32_t block,
     std::uint32_t offset)
@@ -441,7 +447,7 @@ int anyps1_host_loop_memory_card_read(
     return static_cast<int>(value);
 }
 
-int anyps1_host_loop_memory_card_write(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_memory_card_write(
     int slot,
     std::uint32_t block,
     std::uint32_t offset,
@@ -475,14 +481,14 @@ int anyps1_host_loop_memory_card_write(
         error) ? 0 : host_runtime_error();
 }
 
-void anyps1_host_loop_memory_card_close(int slot)
+ANYPS1_NATIVE_ABI void anyps1_host_loop_memory_card_close(int slot)
 {
     if (native_host_loop != nullptr) {
         native_host_loop->close_memory_card(slot);
     }
 }
 
-int anyps1_host_loop_guest_file_open(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_open(
     const std::uint32_t* ram,
     std::uint32_t address,
     int write)
@@ -492,7 +498,7 @@ int anyps1_host_loop_guest_file_open(
         ram, address, write != 0);
 }
 
-int anyps1_host_loop_guest_file_read(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_read(
     int handle,
     std::uint32_t* ram,
     std::uint32_t address,
@@ -503,7 +509,7 @@ int anyps1_host_loop_guest_file_read(
         handle, ram, address, size);
 }
 
-int anyps1_host_loop_guest_file_write(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_write(
     int handle,
     const std::uint32_t* ram,
     std::uint32_t address,
@@ -524,13 +530,13 @@ long anyps1_host_loop_guest_file_seek(
         handle, offset, origin);
 }
 
-int anyps1_host_loop_guest_file_close(int handle)
+ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_close(int handle)
 {
     if (native_host_loop == nullptr) return -1;
     return native_host_loop->close_guest_file(handle);
 }
 
-int anyps1_host_loop_load_guest_executable(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_load_guest_executable(
     std::uint32_t* ram,
     std::uint32_t address,
     std::uint32_t stack_base,
@@ -548,7 +554,7 @@ int anyps1_host_loop_load_guest_executable(
         state + 2u);
 }
 
-int anyps1_host_loop_disc_open(const char* path, int mode2)
+ANYPS1_NATIVE_ABI int anyps1_host_loop_disc_open(const char* path, int mode2)
 {
     if (native_host_loop == nullptr) return host_runtime_error();
     std::string error;
@@ -558,7 +564,7 @@ int anyps1_host_loop_disc_open(const char* path, int mode2)
         error) ? 0 : host_runtime_error();
 }
 
-std::uint32_t anyps1_host_loop_disc_read(
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_disc_read(
     std::uint32_t lba,
     std::uint32_t offset)
 {
@@ -578,12 +584,12 @@ std::uint32_t anyps1_host_loop_disc_read(
         | (static_cast<std::uint32_t>(sector[offset + 3u]) << 24);
 }
 
-void anyps1_host_loop_disc_close()
+ANYPS1_NATIVE_ABI void anyps1_host_loop_disc_close()
 {
     if (native_host_loop != nullptr) native_host_loop->close_disc();
 }
 
-void anyps1_host_loop_shutdown()
+ANYPS1_NATIVE_ABI void anyps1_host_loop_shutdown()
 {
     if (native_host_loop != nullptr) {
         native_host_loop->shutdown();

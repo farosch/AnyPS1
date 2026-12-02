@@ -260,6 +260,9 @@ class LoweringInventoryTest(unittest.TestCase):
         host_text = (
             ROOT / "src" / "host" / "HostServices.cpp"
         ).read_text(encoding="utf-8")
+        abi_text = (
+            ROOT / "src" / "host" / "NativeHostAbi.cpp"
+        ).read_text(encoding="utf-8")
         host_header = (
             ROOT / "src" / "host" / "HostServices.h"
         ).read_text(encoding="utf-8")
@@ -279,6 +282,16 @@ class LoweringInventoryTest(unittest.TestCase):
             "SDL_HINT_RENDER_DRIVER",
             host_text,
             "Linux presentation must require SDL's Vulkan renderer",
+        )
+        self.assertIn(
+            "force_align_arg_pointer",
+            abi_text,
+            "Linux assembly-to-C host calls must realign the native stack",
+        )
+        self.assertNotRegex(
+            abi_text,
+            r"(?m)^(?:int|void|std::uint32_t|std::uint64_t) anyps1_host_loop_",
+            "Every native host ABI definition must use aligned calling convention",
         )
         self.assertIn(
             'SDL_SetHint(\\"SDL_RENDER_DRIVER\\",\\"vulkan\\")',
