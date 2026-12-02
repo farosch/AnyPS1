@@ -6,7 +6,7 @@ namespace anyps1 {
 struct CdStatusPort {
     // At PS-X EXE handoff the firmware CD driver has enabled INT1 through INT5.
     static constexpr unsigned executable_entry_enable = 0x1fu;
-    static constexpr unsigned double_speed_sector_tick_cycles = 262144u;
+    static constexpr unsigned double_speed_sector_tick_cycles = 131072u;
     unsigned index = 0;
     unsigned enable = 0;
     unsigned flags = 0;
