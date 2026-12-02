@@ -318,6 +318,15 @@ add_test(NAME pe_bios_rfe_noirq
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-rfe-noirq.ps-exe)
+if(WIN32)
+    add_test(NAME relinked_bios_event_result
+        COMMAND "${CMAKE_COMMAND}"
+        "-DRELINKER=$<TARGET_FILE:anyps1>"
+        "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/mips/native-bios-event-result.ps-exe"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_native_exit.cmake")
+    set_tests_properties(relinked_bios_event_result PROPERTIES ENVIRONMENT
+        "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+endif()
 add_test(NAME relinker_native_bios_execution_parity
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-execution-parity.ps-exe)

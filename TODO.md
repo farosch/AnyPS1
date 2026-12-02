@@ -8,11 +8,15 @@
     trace `$ra`/heap initialization generically.
   - **Tekken:** startup repeatedly polls after IRQ delivery with zero GPU/SPU
     gameplay output; trace CD/pointer state and dynamic JALR targets.
-  - **Castlevania:** `DRA.BIN` overlays now lower and execute; the guest reaches
-    a stable poll loop waiting for CD callback completion.
+  - **Castlevania:** `DRA.BIN` overlays now lower and execute, standard GP1
+    state commands pass, and the guest fills roughly 400K nonzero VRAM texels;
+    it remains in the CD/event polling loop before gameplay draw commands.
   - **FFVII:** accepts GPU type queries and the CD Init/Setmode sequence, then
     remains in its generic CD/event polling loop with no GP0 data, DMA3, or
     VRAM writes. Trace the pending INT3/event queue transition.
+  - **Tomorrow Never Dies:** standard GP1 state commands now pass and the guest
+    reaches framebuffer clears and SPU DMA4 uploads; it waits on the next CD
+    Setloc/INT3 transition before gameplay draw commands.
   - **MGS/TND:** startup progresses but remains before verified gameplay GPU or
     SPU state.
 - [ ] Use an original-layout raw disc for FFVII overlay/startup verification.

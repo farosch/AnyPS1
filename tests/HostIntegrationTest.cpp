@@ -884,6 +884,15 @@ int main()
                 (devices.read(0x1F801814u) & 0x7FFu) != 5u) {
                 throw std::runtime_error("native GPU draw-mode status failed");
             }
+            if (devices.gpu_write(0x1F801814u, 0x04000002u) != 0 ||
+                ((devices.read(0x1F801814u) >> 29u) & 3u) != 2u) {
+                throw std::runtime_error("native GP1 DMA direction failed");
+            }
+            if (devices.gpu_write(0x1F801814u, 0x10000003u) != 0 ||
+                devices.read(0x1F801810u) != 0u ||
+                devices.gpu_write(0x1F801814u, 0x02000000u) != 0) {
+                throw std::runtime_error("native GP1 query or IRQ ack failed");
+            }
             if (devices.write(0x1F801020u, 0x1325u) != 0 ||
                 devices.read(0x1F801020u) != 0x1325u ||
                 devices.write(0x1F801060u, 0x00000B88u) != 0 ||

@@ -44,6 +44,8 @@ struct Ps1GpuRenderer {
     bool draw_mask = false;
     bool draw_mask_check = false;
     unsigned draw_status = 0;
+    unsigned dma_direction = 0;
+    bool irq_pending = false;
     bool gp0_read_pending = false;
     unsigned gp0_read_value = 0;
     unsigned write_count = 0;
@@ -583,8 +585,12 @@ struct Ps1GpuRenderer {
             reset();
         } else if (command == 0x01u) {
             packet_words = packet_size = upload_remaining = 0;
+        } else if (command == 0x02u) {
+            irq_pending = false;
         } else if (command == 0x03u) {
             display_enabled = (parameter & 1u) == 0u;
+        } else if (command == 0x04u) {
+            dma_direction = parameter & 3u;
         } else if (command == 0x05u) {
             display_x = parameter & 0x3ffu;
             display_y = (parameter >> 10) & 0x1ffu;
@@ -599,8 +605,26 @@ struct Ps1GpuRenderer {
         } else if (command == 0x08u) {
             display_width = (parameter & 1u) ? 640u : 320u;
             display_height = (parameter & 0x40u) ? 480u : 240u;
-        } else if (command == 0x10u && parameter == 0x07u) {
-            gp0_read_value = 2u;
+        } else if (command == 0x10u) {
+            if (parameter == 0x02u) {
+                gp0_read_value =
+                    texture_window_mask_x |
+                    (texture_window_mask_y << 5u) |
+                    (texture_window_offset_x << 10u) |
+                    (texture_window_offset_y << 15u);
+            } else if (parameter == 0x03u) {
+                gp0_read_value = draw_x1 | (draw_y1 << 10u);
+            } else if (parameter == 0x04u) {
+                gp0_read_value = draw_x2 | (draw_y2 << 10u);
+            } else if (parameter == 0x05u) {
+                gp0_read_value =
+                    static_cast<unsigned>(draw_offset_x & 0x7ffu) |
+                    (static_cast<unsigned>(draw_offset_y & 0x7ffu) << 11u);
+            } else if (parameter == 0x07u) {
+                gp0_read_value = 2u;
+            } else {
+                gp0_read_value = 0u;
+            }
             gp0_read_pending = true;
         } else {
             return 17;
@@ -635,6 +659,8 @@ struct Ps1GpuRenderer {
     {
         packet_words = packet_size = upload_remaining = 0;
         draw_status = 0;
+        dma_direction = 0;
+        irq_pending = false;
         gp0_read_pending = false;
         gp0_read_value = 0;
         display_x = display_y = 0;

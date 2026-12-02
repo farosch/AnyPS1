@@ -1,0 +1,28 @@
+{
+  "kind": "psx_exe",
+  "description": "OpenEvent must preserve its nonzero event handle instead of allowing the common BIOS epilogue to clear v0.",
+  "header": {
+    "initial_pc": 2147549184,
+    "load_address": 2147549184,
+    "file_size": 68
+  },
+  "instructions": [
+    1006956544,
+    881065993,
+    872742944,
+    872816640,
+    604438528,
+    604504065,
+    201342988,
+    0,
+    352845830,
+    0,
+    604241920,
+    12,
+    604635312,
+    20971528,
+    604569608,
+    604242073,
+    12
+  ]
+}

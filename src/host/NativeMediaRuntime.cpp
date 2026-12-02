@@ -36,7 +36,11 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
         gpu_renderer.vram = gpu_vram.data();
         return gpu_renderer.read_gp0();
     }
-    if (address == 0x1F801814u) return 0x1C000000u | gpu_renderer.draw_status;
+    if (address == 0x1F801814u) {
+        return 0x1C000000u | gpu_renderer.draw_status |
+            (gpu_renderer.dma_direction << 29u) |
+            (gpu_renderer.irq_pending ? 0x01000000u : 0u);
+    }
     if (address == 0x1F801824u) return mdec.status;
     if (address == 0x1F801080u) return mdec.dma_address;
     if (address == 0x1F801084u) return mdec.dma_blocks;
