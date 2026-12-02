@@ -1,5 +1,8 @@
 #include "gpu/Graphics.h"
 #include "host/HostServices.h"
+#include "host/NativeMediaRuntime.h"
+#include "host/NativeHostAbi.h"
+#include "host/InterruptRuntime.h"
 #include "input/Input.h"
 #include "audio/XaAdpcm.h"
 
@@ -890,23 +893,18 @@ int main()
                     std::to_string(dma_bcr_status) + "/" +
                     std::to_string(dma_chcr_status));
             }
-            if (devices.dma_source != 0x100000u ||
-                devices.dma_bcr != 0x401u ||
-                devices.dma_chcr != 0x401u) {
+            if (devices.dma_channel_source[2u] != 0x100000u ||
+                devices.dma_channel_bcr[2u] != 0x401u ||
+                devices.dma_channel_chcr[2u] != 0x401u) {
                 throw std::runtime_error(
                     "native DMA2 setup state failed: source=" +
-                    std::to_string(devices.dma_source) +
-                    ", bcr=" + std::to_string(devices.dma_bcr) +
-                    ", chcr=" + std::to_string(devices.dma_chcr));
+                    std::to_string(devices.dma_channel_source[2u]) +
+                    ", bcr=" + std::to_string(devices.dma_channel_bcr[2u]) +
+                    ", chcr=" + std::to_string(devices.dma_channel_chcr[2u]));
             }
-            if ((devices.dma_chcr & (1u << 24u)) != 0u) {
+            if ((devices.dma_channel_chcr[2u] & (1u << 24u)) != 0u) {
                 throw std::runtime_error(
                     "DMA2 setup CHCR unexpectedly has start bit set");
-            }
-            if (devices.dma_source_value() != devices.dma_source ||
-                devices.dma_block_count_value() != devices.dma_bcr ||
-                devices.dma_control_value() != devices.dma_chcr) {
-                throw std::runtime_error("native DMA audit accessor mismatch");
             }
             devices.write(0x1F8010F0u, 0u);
             devices.write(0x1F8010F4u, (1u << 23u) | (1u << 18u));
@@ -1065,12 +1063,12 @@ int main()
             dma_ram[(0x110u >> 2u)] = 0x1234ABCDu;
             devices.write(0x1F8010A0u, 0x00000100u);
             devices.write(0x1F8010A8u, 0x00000401u);
-            if (devices.execute_dma_from_ram(dma_ram.data()) != 0 ||
-                devices.dma_count != 0u || devices.gpu_vram_write_count_value() != 0u) {
+            if (devices.execute_dma_channel(2u, dma_ram.data()) != 17 ||
+                devices.gpu_vram_write_count_value() != 0u) {
                 throw std::runtime_error("DMA started with CHCR start bit clear");
             }
             devices.write(0x1F8010A8u, 0x01000401u);
-            if (devices.execute_dma_from_ram(dma_ram.data()) != 0 ||
+            if (devices.execute_dma_channel(2u, dma_ram.data()) != 0 ||
                 devices.gpu_vram_write_count_value() < 1u ||
                 devices.gpu_vram_data()[32u * 1024u + 32u] != 0xABCDu) {
                 throw std::runtime_error("native linked-list DMA did not write VRAM");
@@ -1085,7 +1083,7 @@ int main()
             devices.write(0x1F8010A0u, 0x00000200u);
             devices.write(0x1F8010A4u, 0x00010004u);
             devices.write(0x1F8010A8u, 0x01000001u);
-            if (devices.execute_dma_from_ram(block_ram.data()) != 0) {
+            if (devices.execute_dma_channel(2u, block_ram.data()) != 0) {
                 throw std::runtime_error("native block DMA execution failed");
             }
             if (devices.gpu_vram_data()[64u * 1024u + 64u] != 0xABCDu) {

@@ -1,4 +1,6 @@
 #include "host/HostServices.h"
+#include "host/NativeHostAbi.h"
+#include "host/InterruptRuntime.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -102,9 +104,6 @@ int anyps1_host_loop_gpu_write(
 std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address)
 {
     if (native_host_loop == nullptr) return 0u;
-    if (address >= 0x1F801C00u && address < 0x1F801E00u) {
-        return native_host_loop->spu_read(address);
-    }
     return native_host_loop->mmio_read(address);
 }
 
@@ -130,10 +129,7 @@ int anyps1_host_loop_mmio_write(
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    const int status =
-        address >= 0x1F801C00u && address < 0x1F801E00u
-            ? native_host_loop->spu_write(address, value)
-            : native_host_loop->mmio_write(address, value, ram);
+    const int status = native_host_loop->mmio_write(address, value, ram);
     if (status) {
         std::fprintf(stderr,
             "runtime_mmio_write_error address=0x%08x value=0x%08x status=%d\n",
@@ -142,40 +138,6 @@ int anyps1_host_loop_mmio_write(
             status);
         return status;
     }
-    if (address != 0x1F801088u &&
-        address != 0x1F801098u &&
-        address != 0x1F8010A8u &&
-        address != 0x1F8010B8u) {
-        return status;
-    }
-    const int dma_status = native_host_loop->dma_execute(ram);
-    if (dma_status) {
-        std::fprintf(stderr,
-            "runtime_dma_error address=0x%08x value=0x%08x status=%d\n",
-            static_cast<unsigned>(address),
-            static_cast<unsigned>(value),
-            dma_status);
-    }
-    return dma_status;
-}
-
-int anyps1_host_loop_dma_execute(
-    const std::uint32_t* ram)
-{
-    if (native_host_loop == nullptr) return host_runtime_error();
-    std::fprintf(
-        stderr,
-        "runtime_dma_execute source=0x%08x bcr=0x%08x chcr=0x%08x\n",
-        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A0u)),
-        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A4u)),
-        static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A8u)));
-    const int status = native_host_loop->dma_execute(ram);
-    std::fprintf(
-        stderr,
-        "runtime_dma_result status=%d gpu_dma=%u gpu_vram_write=%u\n",
-        status,
-        static_cast<unsigned>(native_host_loop->gpu_dma_count()),
-        static_cast<unsigned>(native_host_loop->gpu_vram_write_count()));
     return status;
 }
 
@@ -342,11 +304,11 @@ std::uint32_t anyps1_host_loop_gpu_command_count()
         : native_host_loop->gpu_command_count();
 }
 
-std::uint32_t anyps1_host_loop_gpu_dma_count()
+std::uint32_t anyps1_host_loop_dma_write_count()
 {
     return native_host_loop == nullptr
         ? 0u
-        : native_host_loop->gpu_dma_count();
+        : native_host_loop->dma_write_count();
 }
 
 std::uint32_t anyps1_host_loop_gpu_vram_write_count()
@@ -365,7 +327,7 @@ void anyps1_host_loop_trace_dma_state()
         static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A0u)),
         static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A4u)),
         static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A8u)),
-        static_cast<unsigned>(native_host_loop->gpu_dma_count()),
+        static_cast<unsigned>(native_host_loop->dma_write_count()),
         static_cast<unsigned>(native_host_loop->gpu_vram_write_count()));
 }
 

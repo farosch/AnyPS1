@@ -9,6 +9,8 @@
 #include "relinker/Relinker.h"
 #include "diagnostics/DiagnosticReport.h"
 #include "host/HostServices.h"
+#include "host/NativeHostAbi.h"
+#include "host/InterruptRuntime.h"
 
 #include <cstdint>
 #include <cstdlib>

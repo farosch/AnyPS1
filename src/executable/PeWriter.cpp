@@ -2,6 +2,7 @@
 #include "NativeProcess.h"
 #include "lowering/NativeLoweringIr.h"
 #include "relinker/Relinker.h"
+#include "platform/Environment.h"
 
 #include <cstdlib>
 #include <algorithm>
@@ -27,18 +28,6 @@ namespace anyps1 {
 namespace {
 
 #ifdef _WIN32
-std::string environment_value(const char* name)
-{
-    char* value = nullptr;
-    size_t length = 0;
-    if (_dupenv_s(&value, &length, name) != 0 || value == nullptr) {
-        return {};
-    }
-    std::string result(value);
-    std::free(value);
-    return result;
-}
-
 bool run_windows_tool(
     const std::filesystem::path& tool,
     const std::vector<std::wstring>& arguments,

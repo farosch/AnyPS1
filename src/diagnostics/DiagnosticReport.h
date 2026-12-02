@@ -20,7 +20,7 @@ struct RuntimeCounters {
     std::uint64_t audio_output_checksum = 0;
     std::uint32_t audio_output_peak = 0;
     std::uint64_t gpu_command_count = 0;
-    std::uint64_t gpu_dma_count = 0;
+    std::uint64_t dma_write_count = 0;
     std::uint64_t gpu_vram_write_count = 0;
     std::uint64_t spu_write_count = 0;
     std::uint64_t cd_write_count = 0;

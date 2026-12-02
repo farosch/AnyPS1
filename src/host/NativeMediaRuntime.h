@@ -26,7 +26,7 @@ struct NativeMediaRuntime {
     std::array<std::uint32_t, 3u> timer_target{};
     std::array<std::uint32_t, 3u> timer_clock_remainder{};
     std::uint32_t gpu_command_count = 0;
-    std::uint32_t gpu_dma_count = 0;
+    std::uint32_t dma_write_count = 0;
     std::uint32_t gpu_vram_write_count = 0;
     std::uint32_t spu_write_count = 0;
     std::uint32_t cd_write_count = 0;
@@ -92,10 +92,6 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_read_height = 0u;
     std::uint32_t gpu_read_cursor = 0u;
     GpuUpload gpu_upload;
-    std::uint32_t dma_source = 0u;
-    std::uint32_t dma_count = 0u;
-    std::uint32_t dma_bcr = 0u;
-    std::uint32_t dma_chcr = 0u;
     std::array<std::uint32_t, 7u> dma_channel_source{};
     std::array<std::uint32_t, 7u> dma_channel_bcr{};
     std::array<std::uint32_t, 7u> dma_channel_chcr{};
@@ -134,19 +130,15 @@ struct NativeMediaRuntime {
     int spu_write(std::uint32_t address, std::uint32_t value);
     std::uint32_t spu_read(std::uint32_t address) const;
     int gpu_write(std::uint32_t address, std::uint32_t value);
-    int execute_dma_from_ram(const std::uint32_t* ram);
     int execute_dma_channel(std::uint32_t channel,
                             const std::uint32_t* ram);
     int tick(std::uint32_t cycles);
     const std::uint16_t* gpu_vram_data() const;
     std::uint32_t gpu_vram_write_count_value() const;
     std::uint32_t gpu_command_count_value() const;
-    std::uint32_t gpu_dma_count_value() const;
+    std::uint32_t dma_write_count_value() const;
     std::uint32_t spu_write_count_value() const;
     std::uint32_t cd_write_count_value() const;
-    std::uint32_t dma_source_value() const;
-    std::uint32_t dma_block_count_value() const;
-    std::uint32_t dma_control_value() const;
     std::uint32_t dma_channel_source_value(std::uint32_t channel) const;
     std::uint32_t dma_channel_block_value(std::uint32_t channel) const;
     std::uint32_t dma_channel_control_value(std::uint32_t channel) const;

@@ -2,7 +2,8 @@
 #include "gpu/Graphics.h"
 #include "audio/XaAdpcm.h"
 #include "format/PsExe.h"
-#include "format/PsExe.h"
+#include "platform/Environment.h"
+#include "host/NativeMediaRuntime.h"
 
 #include <SDL3/SDL.h>
 
@@ -33,22 +34,6 @@
 
 namespace anyps1 {
 
-std::string environment_value(const char* name)
-{
-#ifdef _WIN32
-    char* value = nullptr;
-    size_t length = 0;
-    if (_dupenv_s(&value, &length, name) != 0 || value == nullptr) {
-        return {};
-    }
-    std::string result(value);
-    std::free(value);
-    return result;
-#else
-    const char* value = std::getenv(name);
-    return value == nullptr ? std::string{} : std::string(value);
-#endif
-}
 std::string host_exit_log(HostExitCode code)
 {
     switch (code) {
@@ -1602,12 +1587,17 @@ void NativeHostLoopRuntime::set_controller_state(std::uint32_t buttons)
 
 std::uint32_t NativeHostLoopRuntime::read(std::uint32_t address)
 {
-    return impl_->devices.read(address);
+    return address >= 0x1F801C00u && address < 0x1F801E00u
+        ? spu_read(address)
+        : mmio_read(address);
 }
 
 int NativeHostLoopRuntime::write(std::uint32_t address, std::uint32_t value)
 {
-    return impl_->devices.write(address, value);
+    if (address >= 0x1F801C00u && address < 0x1F801E00u) {
+        return spu_write(address, value);
+    }
+    return mmio_write(address, value, nullptr);
 }
 
 int NativeHostLoopRuntime::spu_write(
@@ -1634,7 +1624,9 @@ int NativeHostLoopRuntime::gpu_write(
 
 std::uint32_t NativeHostLoopRuntime::mmio_read(std::uint32_t address)
 {
-    return impl_->devices.read(address);
+    return address >= 0x1F801C00u && address < 0x1F801E00u
+        ? spu_read(address)
+        : impl_->devices.read(address);
 }
 
 int NativeHostLoopRuntime::mmio_write(
@@ -1642,6 +1634,9 @@ int NativeHostLoopRuntime::mmio_write(
     std::uint32_t value,
     const std::uint32_t* ram)
 {
+    if (address >= 0x1F801C00u && address < 0x1F801E00u) {
+        return spu_write(address, value);
+    }
     if (address == 0x1F801801u && impl_->devices.cd_port.index == 0u) {
         const std::uint32_t command = value & 0xFFu;
         const int status = impl_->devices.write(address, value);
@@ -1656,12 +1651,6 @@ int NativeHostLoopRuntime::mmio_write(
         return status;
     }
     return impl_->devices.write(address, value, ram);
-}
-
-int NativeHostLoopRuntime::dma_execute(
-    const std::uint32_t* ram)
-{
-    return impl_->devices.execute_dma_from_ram(ram);
 }
 
 int NativeHostLoopRuntime::tick(std::uint32_t cycles)
@@ -1881,9 +1870,9 @@ std::uint32_t NativeHostLoopRuntime::gpu_command_count() const
     return impl_->devices.gpu_command_count_value();
 }
 
-std::uint32_t NativeHostLoopRuntime::gpu_dma_count() const
+std::uint32_t NativeHostLoopRuntime::dma_write_count() const
 {
-    return impl_->devices.gpu_dma_count_value();
+    return impl_->devices.dma_write_count_value();
 }
 
 std::uint32_t NativeHostLoopRuntime::gpu_vram_write_count() const

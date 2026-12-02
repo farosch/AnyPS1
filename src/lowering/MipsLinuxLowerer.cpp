@@ -7,6 +7,7 @@
 #include "PayloadRegion.h"
 #include "memory/MemoryMap.h"
 #include "host/HostServices.h"
+#include "host/NativeHostAbi.h"
 #include "MipsLoweringSupport.h"
 #include "diagnostics/DiagnosticReport.h"
 

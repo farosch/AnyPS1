@@ -146,7 +146,7 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
         return gpu_write(address, value);
     }
     if (address >= 0x1F801080u && address < 0x1F801100u) {
-        ++gpu_dma_count;
+        ++dma_write_count;
         if (address == 0x1F801080u) mdec.dma_address = value & 0xfffffcu;
         if (address == 0x1F801084u) mdec.dma_blocks = value;
         if (address == 0x1F801088u) return mdec.start_dma(value, ram);
@@ -180,17 +180,10 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
                 (address - channel_base) & 0x0Cu;
             if (register_offset == 0u) {
                 dma_channel_source[channel] = value & 0x00FFFFFFu;
-                if (channel == 2u) dma_source = dma_channel_source[channel];
             } else if (register_offset == 4u) {
                 dma_channel_bcr[channel] = value;
-                if (channel == 2u) dma_bcr = dma_channel_bcr[channel];
             } else if (register_offset == 8u) {
                 dma_channel_chcr[channel] = value;
-                if (channel == 2u) {
-                    dma_source = dma_channel_source[channel];
-                    dma_bcr = dma_channel_bcr[channel];
-                    dma_chcr = dma_channel_chcr[channel];
-                }
                 if (ram != nullptr && (value & (1u << 24u))) {
                     return execute_dma_channel(channel, ram);
                 }
@@ -320,16 +313,6 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
     return 0u;
 }
 
-int NativeMediaRuntime::execute_dma_from_ram(
-    const std::uint32_t* ram)
-{
-    if (!(dma_chcr & (1u << 24u))) {
-        dma_count = 0u;
-        return 0;
-    }
-    return execute_dma_channel(2u, ram);
-}
-
 int NativeMediaRuntime::execute_dma_channel(
     std::uint32_t channel,
     const std::uint32_t* ram)
@@ -430,15 +413,17 @@ int NativeMediaRuntime::execute_dma_channel(
             }
         }
     } else if (channel == 2u) {
+        std::uint32_t transferred_words = 0u;
         status = transfer_gpu_dma(
             ram,
             source,
             bcr,
             chcr,
-            dma_count,
+            transferred_words,
             [this](unsigned word) {
                 return gpu_write(0x1F801810u, word);
             });
+        dma_channel_words[channel] = transferred_words;
     } else if (channel == 3u) {
         const std::uint32_t mode = (chcr >> 9u) & 3u;
         const std::uint32_t words =
@@ -747,24 +732,9 @@ std::uint32_t NativeMediaRuntime::gpu_command_count_value() const
     return gpu_command_count;
 }
 
-std::uint32_t NativeMediaRuntime::gpu_dma_count_value() const
+std::uint32_t NativeMediaRuntime::dma_write_count_value() const
 {
-    return gpu_dma_count;
-}
-
-std::uint32_t NativeMediaRuntime::dma_source_value() const
-{
-    return dma_source;
-}
-
-std::uint32_t NativeMediaRuntime::dma_block_count_value() const
-{
-    return dma_bcr;
-}
-
-std::uint32_t NativeMediaRuntime::dma_control_value() const
-{
-    return dma_chcr;
+    return dma_write_count;
 }
 
 std::uint32_t NativeMediaRuntime::dma_channel_source_value(

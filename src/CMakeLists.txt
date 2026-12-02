@@ -16,6 +16,10 @@ add_custom_command(
 add_custom_target(generate_mips_opcode_registry
     DEPENDS ${MIPS_OPCODE_REGISTRY_HEADER})
 
+add_library(anyps1_platform
+    platform/Environment.cpp
+)
+
 add_library(anyps1_executable
     executable/ElfWriter.cpp
     executable/NativeProcess.cpp
@@ -90,13 +94,13 @@ add_library(anyps1_relinker
     relinker/Relinker.cpp
 )
 
-foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics anyps1_relinker)
+foreach(target anyps1_platform anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics anyps1_relinker)
     target_include_directories(${target} PUBLIC ${CMAKE_SOURCE_DIR}/src)
 endforeach()
 
 if(ANYPS1_STRICT_WARNINGS)
     if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
-        foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gte
+        foreach(target anyps1_platform anyps1_format anyps1_executable anyps1_lowering anyps1_gte
                         anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics
                         anyps1_relinker anyps1)
             if(TARGET ${target})
@@ -105,7 +109,7 @@ if(ANYPS1_STRICT_WARNINGS)
             endif()
         endforeach()
     elseif(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-        foreach(target anyps1_format anyps1_executable anyps1_lowering
+        foreach(target anyps1_platform anyps1_format anyps1_executable anyps1_lowering
                         anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics
                         anyps1_relinker anyps1)
             if(TARGET ${target})
@@ -121,6 +125,8 @@ foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1
 endforeach()
 
 target_link_libraries(anyps1_input PUBLIC SDL3::SDL3)
+target_link_libraries(anyps1_executable PRIVATE anyps1_platform)
+target_link_libraries(anyps1_host PRIVATE anyps1_platform)
 target_link_libraries(anyps1_lowering PUBLIC anyps1_memory)
 target_link_libraries(anyps1_lowering PUBLIC anyps1_diagnostics)
 target_link_libraries(anyps1_host PUBLIC SDL3::SDL3)

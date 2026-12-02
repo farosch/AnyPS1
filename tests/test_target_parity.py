@@ -287,6 +287,7 @@ class LoweringInventoryTest(unittest.TestCase):
         )
         self.assertIn(
             'movl $0, irq_active(%rip)\\n";\n'
+            '    source << "movq irq_saved_rsp(%rip), %rsp\\n";\n'
             '    source << "movl irq_saved_pc(%rip), %eax\\n";',
             linux_text,
             "Linux RFE must not clobber the restored v0 register",
