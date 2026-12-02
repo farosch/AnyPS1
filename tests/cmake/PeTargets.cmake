@@ -100,6 +100,10 @@ add_test(NAME pe_bios_stub_memory
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-stub-memory.ps-exe)
+add_test(NAME pe_bios_stub_call
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-stub-call.ps-exe)
 if(WIN32)
     add_test(NAME relinked_bios_event_result
         COMMAND "${CMAKE_COMMAND}"

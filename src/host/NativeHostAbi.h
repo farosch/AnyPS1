@@ -71,6 +71,9 @@ void anyps1_host_loop_trace_bios_gap(
     std::uint32_t source_pc,
     std::uint32_t vector,
     std::uint32_t function);
+void anyps1_host_loop_trace_bios_stub(
+    std::uint32_t vector,
+    std::uint32_t function);
 void anyps1_host_loop_trace_mmio_store(
     std::uint32_t guest_pc,
     std::uint32_t address,

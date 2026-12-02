@@ -451,6 +451,18 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_bios_gap(
         static_cast<unsigned>(function));
 }
 
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_bios_stub(
+    std::uint32_t vector,
+    std::uint32_t function)
+{
+    if (std::getenv("ANYPS1_TRACE_BIOS_EVENTS") == nullptr) return;
+    std::fprintf(
+        stderr,
+        "runtime_bios_stub vector=0x%08x function=0x%08x\n",
+        static_cast<unsigned>(vector),
+        static_cast<unsigned>(function));
+}
+
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_mmio_store(
     std::uint32_t guest_pc,
     std::uint32_t address,

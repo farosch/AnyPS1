@@ -9,6 +9,7 @@
 #include "PayloadRegion.h"
 #include "memory/MemoryMap.h"
 #include "host/BiosServices.h"
+#include "host/BiosTableRuntime.h"
 #include "host/HostServices.h"
 #include "host/NativeHostAbi.h"
 #include "MipsLoweringSupport.h"
@@ -311,7 +312,17 @@ void MipsLinuxLowerer::lower(
                     }
                 } else if (((jump_target & 0xFF000000u) == 0xB0000000u ||
                             (jump_target & 0xFF000000u) == 0xC0000000u)) {
-                    source << "movl 36(%r12), %eax\n";
+                    const std::uint32_t low =
+                        jump_target & 0x00FFFFFFu;
+                    if (low >= BiosTableRuntime::bios_stub_vector_offset) {
+                        source << "movl $"
+                               << ((low -
+                                    BiosTableRuntime::bios_stub_vector_offset) /
+                                   4u)
+                               << ", %eax\n";
+                    } else {
+                        source << "movl 36(%r12), %eax\n";
+                    }
                     if ((jump_target & 0xFF000000u) == 0xB0000000u) {
                         emit_ps1_bios_dispatch(
                             source,
@@ -463,6 +474,44 @@ void MipsLinuxLowerer::lower(
                     }
                 }
                 source << "popq %rax\n";
+                source << "movl 36(%r12), %edx\n";
+                source << "movl %edx, bios_dispatch_function(%rip)\n";
+                const std::string stub_suffix =
+                    std::to_string(address);
+                for (std::uint32_t vector : {0xA0u, 0xB0u, 0xC0u}) {
+                    const std::string not_stub =
+                        "bios_stub_not_" + std::to_string(vector) +
+                        "_" + stub_suffix;
+                    const char* destination =
+                        vector == 0xA0u ? "bios_a0_dynamic" :
+                        vector == 0xB0u ? "bios_b0_dynamic" :
+                                           "bios_c0_dynamic";
+                    source << "cmpl $0x" << std::hex
+                           << ((vector << 24u) |
+                               BiosTableRuntime::bios_stub_vector_offset)
+                           << std::dec << ", %eax\n";
+                    source << "jb " << not_stub << "\n";
+                    source << "cmpl $0x" << std::hex
+                           << ((vector << 24u) |
+                               (BiosTableRuntime::bios_stub_vector_offset +
+                                0x400u))
+                           << std::dec << ", %eax\n";
+                    source << "jae " << not_stub << "\n";
+                    source << "movl %eax, %edx\n";
+                    source << "andl $3, %edx\n";
+                    source << "jne " << not_stub << "\n";
+                    source << "subl $0x" << std::hex
+                           << ((vector << 24u) |
+                               BiosTableRuntime::bios_stub_vector_offset)
+                           << std::dec << ", %eax\n";
+                    source << "shrl $2, %eax\n";
+                    source << "movl %eax, bios_dispatch_function(%rip)\n";
+                    source << "movl $" << vector << ", %edi\n";
+                    source << "movl %eax, %esi\n";
+                    source << "call anyps1_host_loop_trace_bios_stub\n";
+                    source << "jmp " << destination << "\n";
+                    source << not_stub << ":\n";
+                }
                 source << "cmpl $0xB0, %eax\n";
                 source << "je bios_b0_dynamic\n";
                 source << "cmpl $0xB0000000, %eax\n";
@@ -493,7 +542,7 @@ void MipsLinuxLowerer::lower(
                     source,
                     0xB0u,
                     [](std::ofstream& output, std::uint32_t) {
-                        output << "movl 36(%r12), %ecx\n";
+                        output << "movl bios_dispatch_function(%rip), %ecx\n";
                     },
                     [](std::ofstream& output,
                        std::uint32_t,
@@ -616,7 +665,7 @@ void MipsLinuxLowerer::lower(
                     source,
                     0xA0u,
                     [](std::ofstream& output, std::uint32_t) {
-                        output << "movl 36(%r12), %ecx\n";
+                        output << "movl bios_dispatch_function(%rip), %ecx\n";
                     },
                     [](std::ofstream& output,
                        std::uint32_t,
@@ -791,7 +840,7 @@ void MipsLinuxLowerer::lower(
                     source,
                     0xC0u,
                     [](std::ofstream& output, std::uint32_t) {
-                        output << "movl 36(%r12), %ecx\n";
+                        output << "movl bios_dispatch_function(%rip), %ecx\n";
                     },
                     [](std::ofstream& output,
                        std::uint32_t,
@@ -843,6 +892,41 @@ void MipsLinuxLowerer::lower(
             }
             source << "popq %rax\n";
             source << "movl $" << address + 8 << ", " << rd * 4 << "(%r12)\n";
+            source << "movl 36(%r12), %edx\n";
+            source << "movl %edx, bios_dispatch_function(%rip)\n";
+            for (std::uint32_t vector : {0xA0u, 0xB0u, 0xC0u}) {
+                const std::string not_stub =
+                    "bios_stub_not_" + std::to_string(vector) + suffix.str();
+                const std::string destination =
+                    vector == 0xA0u ? a0_label :
+                    vector == 0xB0u ? b0_label :
+                                      c0_label;
+                source << "cmpl $0x" << std::hex
+                       << ((vector << 24u) |
+                           BiosTableRuntime::bios_stub_vector_offset)
+                       << std::dec << ", %eax\n";
+                source << "jb " << not_stub << "\n";
+                source << "cmpl $0x" << std::hex
+                       << ((vector << 24u) |
+                           (BiosTableRuntime::bios_stub_vector_offset +
+                            0x400u))
+                       << std::dec << ", %eax\n";
+                source << "jae " << not_stub << "\n";
+                source << "movl %eax, %edx\n";
+                source << "andl $3, %edx\n";
+                source << "jne " << not_stub << "\n";
+                source << "subl $0x" << std::hex
+                       << ((vector << 24u) |
+                           BiosTableRuntime::bios_stub_vector_offset)
+                       << std::dec << ", %eax\n";
+                source << "shrl $2, %eax\n";
+                source << "movl %eax, bios_dispatch_function(%rip)\n";
+                source << "movl $" << vector << ", %edi\n";
+                source << "movl %eax, %esi\n";
+                source << "call anyps1_host_loop_trace_bios_stub\n";
+                source << "jmp " << destination << "\n";
+                source << not_stub << ":\n";
+            }
             source << "cmpl $0xB0, %eax\n";
             source << "je " << b0_label << "\n";
             source << "cmpl $0xB0000000, %eax\n";
@@ -871,7 +955,7 @@ void MipsLinuxLowerer::lower(
                 source,
                 0xB0u,
                 [](std::ofstream& output, std::uint32_t) {
-                    output << "movl 36(%r12), %ecx\n";
+                    output << "movl bios_dispatch_function(%rip), %ecx\n";
                 },
                 [&return_label, &preserve_return_label](
                     std::ofstream& output,
@@ -986,7 +1070,7 @@ void MipsLinuxLowerer::lower(
                 source,
                 0xA0u,
                 [](std::ofstream& output, std::uint32_t) {
-                    output << "movl 36(%r12), %ecx\n";
+                    output << "movl bios_dispatch_function(%rip), %ecx\n";
                 },
                 [&return_label, &preserve_return_label](
                     std::ofstream& output,
@@ -1139,7 +1223,7 @@ void MipsLinuxLowerer::lower(
                 source,
                 0xC0u,
                 [](std::ofstream& output, std::uint32_t) {
-                    output << "movl 36(%r12), %ecx\n";
+                    output << "movl bios_dispatch_function(%rip), %ecx\n";
                 },
                 [&return_label](std::ofstream& output,
                                 std::uint32_t,

@@ -1,0 +1,28 @@
+{
+  "kind": "psx_exe",
+  "description": "B0 table entries are callable synthetic stubs that preserve the encoded BIOS function rather than blindly returning through the native call stack.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 56,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    604569687,
+    604635312,
+    21035017,
+    0,
+    4227105,
+    2353660252,
+    21035017,
+    0,
+    340787203,
+    0,
+    604241920,
+    12,
+    604242019,
+    12
+  ]
+}
