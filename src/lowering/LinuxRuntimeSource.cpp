@@ -400,6 +400,8 @@ void emit_linux_runtime_prelude(
     source << "movb %al, irq_saved_previous_load_register(%r10)\n";
     source << "movl previous_load_value(%rip), %eax\n";
     source << "movl %eax, irq_saved_previous_load_value(,%r10,4)\n";
+    source << "movb $0, pending_load_valid(%rip)\n";
+    source << "movb $0, previous_load_valid(%rip)\n";
     source << "movl native_call_depth(%rip), %eax\n";
     source << "movl %eax, irq_saved_call_depth(,%r10,4)\n";
     source << "pushq %r10\n";

@@ -144,6 +144,10 @@ public:
     std::uint64_t gpu_vram_checksum() const;
     std::uint32_t dma_write_count() const;
     std::uint32_t gpu_vram_write_count() const;
+    std::uint32_t gpu_display_x() const;
+    std::uint32_t gpu_display_y() const;
+    std::uint32_t gpu_display_width() const;
+    std::uint32_t gpu_display_height() const;
     std::uint32_t spu_write_count() const;
     std::uint32_t cd_write_count() const;
     std::uint64_t audio_output_frame_count() const;

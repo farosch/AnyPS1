@@ -248,6 +248,14 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write(
     const std::uint32_t* ram)
 {
     if (!native_host_loop) return host_runtime_error();
+    if (std::getenv("ANYPS1_TRACE_GPU") != nullptr &&
+        (address == 0x1F801810u || address == 0x1F801814u)) {
+        std::fprintf(
+            stderr,
+            "runtime_gpu_write address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
     if (std::getenv("ANYPS1_TRACE_TIMER") != nullptr &&
         address >= 0x1F801100u &&
         address < 0x1F801128u) {
@@ -624,7 +632,11 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_gpu_state()
         "runtime_gpu_dma_block_words=0x%08x "
         "runtime_gpu_dma_linked_nodes=0x%08x "
         "runtime_vram_nonzero=0x%08x "
-        "runtime_vram_checksum=0x%08x\n",
+        "runtime_vram_checksum=0x%08x "
+        "runtime_display_x=0x%08x "
+        "runtime_display_y=0x%08x "
+        "runtime_display_width=0x%08x "
+        "runtime_display_height=0x%08x\n",
         static_cast<unsigned>(native_host_loop->frame_count()),
         static_cast<unsigned>(native_host_loop->changed_frame_count()),
         static_cast<unsigned>(native_host_loop->gpu_command_count()),
@@ -637,7 +649,11 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_gpu_state()
         static_cast<unsigned>(native_host_loop->gpu_dma_linked_nodes()),
         static_cast<unsigned>(native_host_loop->gpu_vram_nonzero()),
         static_cast<unsigned>(
-            native_host_loop->gpu_vram_checksum()));
+            native_host_loop->gpu_vram_checksum()),
+        static_cast<unsigned>(native_host_loop->gpu_display_x()),
+        static_cast<unsigned>(native_host_loop->gpu_display_y()),
+        static_cast<unsigned>(native_host_loop->gpu_display_width()),
+        static_cast<unsigned>(native_host_loop->gpu_display_height()));
 }
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)

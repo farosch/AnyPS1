@@ -468,6 +468,12 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux IRQ state must preserve MIPS load-delay scheduling",
         )
         self.assertIn(
+            'source << "movb $0, pending_load_valid(%rip)\\n";',
+            (ROOT / "src" / "lowering" / "LinuxRuntimeSource.cpp").read_text(
+                encoding="utf-8"),
+            "IRQ entry must not commit an interrupted guest load in its handler",
+        )
+        self.assertIn(
             "anyps1_host_loop_bios_table",
             linux_text,
             "Linux must consume the shared BIOS table runtime",

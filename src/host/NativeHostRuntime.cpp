@@ -1150,6 +1150,26 @@ std::uint32_t NativeHostLoopRuntime::gpu_vram_write_count() const
     return impl_->devices.gpu_vram_write_count_value();
 }
 
+std::uint32_t NativeHostLoopRuntime::gpu_display_x() const
+{
+    return impl_->devices.gpu_display_x;
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_display_y() const
+{
+    return impl_->devices.gpu_display_y;
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_display_width() const
+{
+    return impl_->devices.gpu_display_width;
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_display_height() const
+{
+    return impl_->devices.gpu_display_height;
+}
+
 std::uint32_t NativeHostLoopRuntime::spu_write_count() const
 {
     return impl_->devices.spu_write_count_value();
