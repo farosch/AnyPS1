@@ -86,10 +86,17 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::CompareString, 0u};
     case Ps1BiosCallKind::A0Strcpy:
         return {plan.kind, Ps1BiosEffect::CopyString, 0u};
+    case Ps1BiosCallKind::A0Strlen:
+        return {plan.kind, Ps1BiosEffect::SetV0, 0u};
     case Ps1BiosCallKind::A0Memcpy:
         return {plan.kind, Ps1BiosEffect::CopyMemory, 0u};
+    case Ps1BiosCallKind::A0Memset:
     case Ps1BiosCallKind::A0Bzero:
         return {plan.kind, Ps1BiosEffect::ZeroMemory, 0u};
+    case Ps1BiosCallKind::A0Rand:
+    case Ps1BiosCallKind::A0Srand:
+        return {plan.kind, Ps1BiosEffect::SetV0, 0u};
+    case Ps1BiosCallKind::A0Exec:
     case Ps1BiosCallKind::A0LoadExec:
         return {plan.kind, Ps1BiosEffect::LoadExecutable, 0u};
     case Ps1BiosCallKind::A0FlushCache:
@@ -195,8 +202,20 @@ Ps1BiosCallPlan map_ps1_bios_call(
     if (vector_id == 0xA0u && function == 0x28u) {
         return {Ps1BiosCallKind::A0Bzero, vector, function};
     }
+    if (vector_id == 0xA0u && function == 0x2Bu) {
+        return {Ps1BiosCallKind::A0Memset, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x2Fu) {
+        return {Ps1BiosCallKind::A0Rand, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x30u) {
+        return {Ps1BiosCallKind::A0Srand, vector, function};
+    }
     if (vector_id == 0xA0u && function == 0x51u) {
         return {Ps1BiosCallKind::A0LoadExec, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x43u) {
+        return {Ps1BiosCallKind::A0Exec, vector, function};
     }
     if (vector_id == 0xA0u && function == 0x17u) {
         return {Ps1BiosCallKind::A0Strcmp, vector, function};
@@ -206,6 +225,9 @@ Ps1BiosCallPlan map_ps1_bios_call(
     }
     if (vector_id == 0xA0u && function == 0x19u) {
         return {Ps1BiosCallKind::A0Strcpy, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0x1Bu) {
+        return {Ps1BiosCallKind::A0Strlen, vector, function};
     }
     if (vector_id == 0xA0u && function == 0x00u) {
         return {Ps1BiosCallKind::A0FileOpen, vector, function};
@@ -346,9 +368,10 @@ bool is_supported_ps1_bios_call(
         }
         if (function <= 0x04u || function == 0x17u ||
             function == 0x18u ||
-            function == 0x19u ||
-            function == 0x28u || function == 0x2Au || function == 0x3Fu ||
-            function == 0x44u ||
+            function == 0x19u || function == 0x1Bu ||
+            function == 0x28u || function == 0x2Au || function == 0x2Bu ||
+            function == 0x2Fu || function == 0x30u || function == 0x3Fu ||
+            function == 0x43u || function == 0x44u ||
             function == 0x49u || function == 0x70u ||
             function == 0x71u || function == 0x51u) {
             return true;
@@ -447,12 +470,27 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::A0Strcpy:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "copy-guest-string"};
+    case Ps1BiosCallKind::A0Strlen:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "measure-guest-string"};
     case Ps1BiosCallKind::A0Memcpy:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "copy-guest-memory"};
     case Ps1BiosCallKind::A0Bzero:
+    case Ps1BiosCallKind::A0Memset:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
-                "zero-guest-memory"};
+                plan.kind == Ps1BiosCallKind::A0Memset
+                    ? "fill-guest-memory"
+                    : "zero-guest-memory"};
+    case Ps1BiosCallKind::A0Rand:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "bios-linear-congruential-random"};
+    case Ps1BiosCallKind::A0Srand:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "set-bios-random-seed"};
+    case Ps1BiosCallKind::A0Exec:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "execute-loaded-guest-executable"};
     case Ps1BiosCallKind::A0LoadExec:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "load-native-lowered-executable"};
@@ -1148,32 +1186,9 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
     }
     if (!impl_->input.poll(input, error)) return false;
     impl_->input_state = input;
-    const std::uint16_t* gpu_vram = impl_->devices.gpu_vram_data();
     impl_->gpu_vram.assign(1024u * 512u, 0u);
-    const std::uint32_t display_x = impl_->devices.gpu_display_x;
-    const std::uint32_t display_y = impl_->devices.gpu_display_y;
-    const std::uint32_t display_width =
-        impl_->devices.gpu_display_width == 0u
-            ? 320u : impl_->devices.gpu_display_width;
-    const std::uint32_t display_height =
-        impl_->devices.gpu_display_height == 0u
-            ? 240u : impl_->devices.gpu_display_height;
-    for (std::uint32_t y = 0u; y < 512u; ++y) {
-        for (std::uint32_t x = 0u; x < 1024u; ++x) {
-            const std::uint32_t source_x =
-                display_x + (x * display_width / 1024u);
-            const std::uint32_t source_y =
-                display_y + (y * display_height / 512u);
-            const std::uint32_t source =
-                (source_y & 511u) * 1024u + (source_x & 1023u);
-            const std::uint16_t texel = gpu_vram[source];
-            const std::uint32_t red = ((texel & 31u) * 255u + 15u) / 31u;
-            const std::uint32_t green = (((texel >> 5u) & 31u) * 255u + 15u) / 31u;
-            const std::uint32_t blue = (((texel >> 10u) & 31u) * 255u + 15u) / 31u;
-            impl_->gpu_vram[y * 1024u + x] =
-                (0xFFu << 24u) | (blue << 16u) | (green << 8u) | red;
-        }
-    }
+    impl_->devices.render_framebuffer(
+        impl_->gpu_vram.data(), 1024u, 512u);
     const auto now = std::chrono::steady_clock::now();
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1786,38 +1801,9 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             return 18;
         }
     }
-    const std::uint16_t* gpu_vram = impl_->devices.gpu_vram_data();
     impl_->gpu_vram.assign(1024u * 512u, 0u);
-    const std::uint32_t display_x = impl_->devices.gpu_display_x;
-    const std::uint32_t display_y = impl_->devices.gpu_display_y;
-    const std::uint32_t display_width =
-        impl_->devices.gpu_display_width == 0u
-            ? 320u : impl_->devices.gpu_display_width;
-    const std::uint32_t display_height =
-        impl_->devices.gpu_display_height == 0u
-            ? 240u : impl_->devices.gpu_display_height;
-    for (std::uint32_t y = 0u; y < 512u; ++y) {
-        for (std::uint32_t x = 0u; x < 1024u; ++x) {
-            const std::uint32_t source_x =
-                display_x + (x * display_width / 1024u);
-            const std::uint32_t source_y =
-                display_y + (y * display_height / 512u);
-            const std::uint16_t texel =
-                gpu_vram[(source_y & 511u) * 1024u +
-                         (source_x & 1023u)];
-            const std::uint32_t red =
-                ((texel & 31u) * 255u + 15u) / 31u;
-            const std::uint32_t green =
-                (((texel >> 5u) & 31u) * 255u + 15u) / 31u;
-            const std::uint32_t blue =
-                (((texel >> 10u) & 31u) * 255u + 15u) / 31u;
-            impl_->gpu_vram[y * 1024u + x] =
-                (0xFFu << 24u) |
-                (blue << 16u) |
-                (green << 8u) |
-                red;
-        }
-    }
+    impl_->devices.render_framebuffer(
+        impl_->gpu_vram.data(), 1024u, 512u);
     if (impl_->headless) {
         ++impl_->frame_count;
         ++impl_->presented_frames;
@@ -1880,6 +1866,46 @@ std::uint64_t NativeHostLoopRuntime::queued_audio_samples() const
 std::uint32_t NativeHostLoopRuntime::gpu_command_count() const
 {
     return impl_->devices.gpu_command_count_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_polygon_count() const
+{
+    return impl_->devices.gpu_polygon_count_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_rectangle_count() const
+{
+    return impl_->devices.gpu_rectangle_count_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_transfer_count() const
+{
+    return impl_->devices.gpu_transfer_count_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::gp1_command_count() const
+{
+    return impl_->devices.gp1_command_count_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_dma_block_words() const
+{
+    return impl_->devices.gpu_dma_block_words_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_dma_linked_nodes() const
+{
+    return impl_->devices.gpu_dma_linked_nodes_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::gpu_vram_nonzero() const
+{
+    return impl_->devices.gpu_vram_nonzero_value();
+}
+
+std::uint64_t NativeHostLoopRuntime::gpu_vram_checksum() const
+{
+    return impl_->devices.gpu_vram_checksum_value();
 }
 
 std::uint32_t NativeHostLoopRuntime::dma_write_count() const

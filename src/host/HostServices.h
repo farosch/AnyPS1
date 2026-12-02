@@ -72,13 +72,18 @@ enum class Ps1BiosCallKind {
     A0Strcmp,
     A0Strncmp,
     A0Strcpy,
+    A0Strlen,
     A0FileOpen,
     A0FileSeek,
     A0FileRead,
     A0FileWrite,
     A0FileClose,
     A0Memcpy,
+    A0Memset,
     A0Bzero,
+    A0Rand,
+    A0Srand,
+    A0Exec,
     A0LoadExec,
     A0FlushCache,
     A0Init96,
@@ -465,6 +470,14 @@ public:
     std::uint32_t vblank_count() const;
     std::uint64_t queued_audio_samples() const;
     std::uint32_t gpu_command_count() const;
+    std::uint32_t gpu_polygon_count() const;
+    std::uint32_t gpu_rectangle_count() const;
+    std::uint32_t gpu_transfer_count() const;
+    std::uint32_t gp1_command_count() const;
+    std::uint32_t gpu_dma_block_words() const;
+    std::uint32_t gpu_dma_linked_nodes() const;
+    std::uint32_t gpu_vram_nonzero() const;
+    std::uint64_t gpu_vram_checksum() const;
     std::uint32_t dma_write_count() const;
     std::uint32_t gpu_vram_write_count() const;
     std::uint32_t spu_write_count() const;

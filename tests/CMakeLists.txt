@@ -38,6 +38,14 @@ add_test(NAME native_playable_milestone COMMAND "${CMAKE_COMMAND}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_playable_milestone.cmake")
 set_tests_properties(native_playable_milestone PROPERTIES ENVIRONMENT
     "ANYPS1_TEST_HEADLESS=1;ANYPS1_TRACE_VIEWPORT=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+add_test(NAME relinked_real_guest_gpu_frame COMMAND "${CMAKE_COMMAND}"
+    "-DRELINKER=$<TARGET_FILE:anyps1>"
+    "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/real-guest-frame.ps-exe"
+    -DVIEWPORT_CHECKSUM=bf29c49b
+    -DVRAM_CHECKSUM=541044ad
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_real_guest_gpu_frame.cmake")
+set_tests_properties(relinked_real_guest_gpu_frame PROPERTIES ENVIRONMENT
+    "ANYPS1_TEST_HEADLESS=1;ANYPS1_TRACE_VIEWPORT=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 set_tests_properties(relinked_spu_dma_audio PROPERTIES ENVIRONMENT
     "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 set_tests_properties(relinked_gpu_viewport relinked_cd_status_viewport PROPERTIES ENVIRONMENT
@@ -333,6 +341,13 @@ if(WIN32)
         "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/mips/native-bios-event-result.ps-exe"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_native_exit.cmake")
     set_tests_properties(relinked_bios_event_result PROPERTIES ENVIRONMENT
+        "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+    add_test(NAME relinked_kseg1_indirect_exit
+        COMMAND "${CMAKE_COMMAND}"
+        "-DRELINKER=$<TARGET_FILE:anyps1>"
+        "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/mips/native-kseg1-indirect-exit.ps-exe"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_native_exit.cmake")
+    set_tests_properties(relinked_kseg1_indirect_exit PROPERTIES ENVIRONMENT
         "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 endif()
 add_test(NAME relinker_native_bios_execution_parity

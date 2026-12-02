@@ -83,7 +83,7 @@ struct CdStatusPort {
         case 1:
             response_pending = false;
             return response;
-        case 3: return 0xe0u | ((index & 1u) ? flags : enable);
+        case 3: return 0xe0u | (index == 1u ? flags : enable);
         case 2: return read_data();
         default: return 0;
         }
@@ -98,7 +98,7 @@ struct CdStatusPort {
         } else if (index == 0 && port == 2) {
             if (parameters >= 16) return 17;
             parameter_fifo[parameters++] = value;
-        } else if ((index & 1u) && port == 2) {
+        } else if (index == 1u && port == 2) {
             enable = value & 31u;
         } else if (index == 0 && port == 3) {
             if (data_requested && !(value & 128u)) sector_size = cursor = 0;
@@ -108,7 +108,7 @@ struct CdStatusPort {
                 sector_size = staged_size;
                 staged_size = cursor = 0;
             }
-        } else if ((index & 1u) && port == 3) {
+        } else if (index == 1u && port == 3) {
             flags &= ~(value & 31u);
             if (value & 64u) parameters = 0;
         } else if (index == 0 && port == 1) {

@@ -114,7 +114,10 @@ bool is_shared_runtime_symbol(const std::string& line)
         "indirect_jump:", "print_diag:",
         "dispatch_pending_irq:", "dispatch_pending_irq_done:",
         "bios_irq_return:", "bios_irq_reset:", "bios_irq_hook:",
-        "bios_copy_memory:", "bios_zero_memory:", "bios_copy_string:", "bios_compare_strings:",
+        "bios_copy_memory:", "bios_zero_memory:", "bios_fill_memory:",
+        "bios_random:", "bios_srand:",
+        "bios_strlen:",
+        "bios_copy_string:", "bios_compare_strings:",
         "bios_compare_strings_unbounded:",
         "bios_save_regs:",
         "bios_b0_dynamic:", "bios_a0_dynamic:", "bios_c0_dynamic:",
@@ -521,6 +524,7 @@ void MipsLinuxLowerer::lower(
     source << "trace_target_value:\n.skip 4\n";
     source << "trace_stack_depth:\n.skip 4\n";
     source << "load_exec_state:\n.skip 12\n";
+    source << "bios_random_seed:\n.skip 4\n";
     source << "irq_buffer:\n.skip 4\nirq_active:\n.skip 4\nirq_count:\n.skip 4\n";
     source << "irq_saved_pc:\n.skip 32\n";
     source << "irq_dispatch_pc:\n.skip 4\n";
@@ -594,6 +598,7 @@ void MipsLinuxLowerer::lower(
     }
     source << "leaq regs(%rip), %r12\n";
     source << "movl $0, 0(%r12)\n";
+    source << "movl $1, bios_random_seed(%rip)\n";
     source << "movl $0x" << std::hex << initial_sp << std::dec << ", 116(%r12)\n";
     source << "movl $0x" << std::hex << initial_gp << std::dec << ", 112(%r12)\n";
     source << "movl $0x401, cop0+48(%rip)\n";
@@ -875,6 +880,56 @@ void MipsLinuxLowerer::lower(
     source << "addq %rax, %rdi\n";
     source << "xorl %eax, %eax\n";
     source << "rep stosb\n";
+    source << "ret\n";
+    source << "bios_fill_memory:\n";
+    source << "movl 16(%r12), %eax\n";
+    source << "movl %eax, 8(%r12)\n";
+    source << "andl $0x1FFFFFFF, %eax\n";
+    source << "movl 24(%r12), %ecx\n";
+    source << "cmpl $0x200000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "movl $0x200000, %edx\n";
+    source << "subl %eax, %edx\n";
+    source << "cmpl %edx, %ecx\n";
+    source << "ja memory_fault_exit\n";
+    source << "leaq ram(%rip), %rdi\n";
+    source << "addq %rax, %rdi\n";
+    source << "movb 20(%r12), %al\n";
+    source << "rep stosb\n";
+    source << "ret\n";
+    source << "bios_random:\n";
+    source << "movl bios_random_seed(%rip), %eax\n";
+    source << "imull $0x41C64E6D, %eax, %eax\n";
+    source << "addl $0x3039, %eax\n";
+    source << "movl %eax, bios_random_seed(%rip)\n";
+    source << "shrl $16, %eax\n";
+    source << "andl $0x7FFF, %eax\n";
+    source << "movl %eax, 8(%r12)\n";
+    source << "ret\n";
+    source << "bios_srand:\n";
+    source << "movl 16(%r12), %eax\n";
+    source << "movl %eax, bios_random_seed(%rip)\n";
+    source << "movl $0, 8(%r12)\n";
+    source << "ret\n";
+    source << "bios_strlen:\n";
+    source << "movl 16(%r12), %eax\n";
+    source << "andl $0x1FFFFFFF, %eax\n";
+    source << "cmpl $0x200000, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "leaq ram(%rip), %rdi\n";
+    source << "addq %rax, %rdi\n";
+    source << "movl $0x200000, %edx\n";
+    source << "subl %eax, %edx\n";
+    source << "xorl %eax, %eax\n";
+    source << "bios_strlen_loop:\n";
+    source << "cmpl %edx, %eax\n";
+    source << "jae memory_fault_exit\n";
+    source << "cmpb $0, (%rdi,%rax)\n";
+    source << "je bios_strlen_done\n";
+    source << "incl %eax\n";
+    source << "jmp bios_strlen_loop\n";
+    source << "bios_strlen_done:\n";
+    source << "movl %eax, 8(%r12)\n";
     source << "ret\n";
     source << "bios_copy_string:\n";
     source << "movl 20(%r12), %edx\n";
@@ -2003,6 +2058,7 @@ void MipsLinuxLowerer::lower(
             source << "call anyps1_host_loop_trace_guest_pc\n";
             source << "call anyps1_host_loop_trace_dma_state\n";
             source << "call anyps1_host_loop_trace_audio_state\n";
+            source << "call anyps1_host_loop_trace_gpu_state\n";
             source << "movl $" << address << ", irq_dispatch_pc(%rip)\n";
             source << "call dispatch_pending_irq\n";
             source << "host_frame_tick_done_" << std::hex << address << std::dec << ":\n";
@@ -2252,6 +2308,16 @@ void MipsLinuxLowerer::lower(
                 source << "je bios_a0_dynamic\n";
                 source << "cmpl $0xA0000000, %eax\n";
                 source << "je bios_a0_dynamic\n";
+                source << "cmpl $0xA0000000, %eax\n";
+                source << "jb indirect_jump\n";
+                source << "cmpl $0xC0000000, %eax\n";
+                source << "jae indirect_jump\n";
+                source << "movl %eax, %edx\n";
+                source << "andl $0x1FFFFFFF, %edx\n";
+                source << "cmpl $0x200000, %edx\n";
+                source << "jae indirect_jump\n";
+                source << "orl $0x80000000, %edx\n";
+                source << "movl %edx, %eax\n";
                 source << "jmp indirect_jump\n";
                 if (!emitted_dynamic_bios_labels) {
                     emitted_dynamic_bios_labels = true;
@@ -2378,12 +2444,22 @@ void MipsLinuxLowerer::lower(
                                        ? "jne 2f\n"
                                        : function == 0x17u
                                        ? "jne 6f\n"
+                                       : function == 0x2Bu
+                                       ? "jne 35f\n"
+                                       : function == 0x2Fu
+                                       ? "jne 36f\n"
+                                       : function == 0x30u
+                                       ? "jne 37f\n"
                                        : function == 0x2Au
                                        ? "jne 3f\n"
                                        : function == 0x28u
                                        ? "jne 7f\n"
+                                       : function == 0x43u
+                                       ? "jne 9f\n"
                                        : function == 0x51u
                                        ? "jne 8f\n"
+                                       : function == 0x1Bu
+                                       ? "jne 38f\n"
                                        : function == 0x18u
                                        ? "jne 5f\n"
                                        : function == 0x19u
@@ -2452,9 +2528,40 @@ void MipsLinuxLowerer::lower(
                             output << "jne 3f\n";
                             output << "call bios_copy_memory\n";
                             output << "jmp bios_dynamic_preserve_return\n3:\n";
+                        } else if (function == 0x2Bu) {
+                            output << "call bios_fill_memory\n";
+                            output << "jmp bios_dynamic_preserve_return\n35:\n";
+                        } else if (function == 0x2Fu) {
+                            output << "call bios_random\n";
+                            output << "jmp bios_dynamic_preserve_return\n36:\n";
+                        } else if (function == 0x30u) {
+                            output << "call bios_srand\n";
+                            output << "jmp bios_dynamic_preserve_return\n37:\n";
+                        } else if (function == 0x1Bu) {
+                            output << "call bios_strlen\n";
+                            output << "jmp bios_dynamic_preserve_return\n38:\n";
                         } else if (function == 0x28u) {
                             output << "call bios_zero_memory\n";
                             output << "jmp bios_dynamic_preserve_return\n7:\n";
+                        } else if (function == 0x43u) {
+                            output << "movl 16(%r12), %eax\n";
+                            output << "andl $0x1FFFFFFF, %eax\n";
+                            output << "cmpl $0x1ffffd8, %eax\n";
+                            output << "ja unsupported_bios_exit\n";
+                            output << "leaq ram(%rip), %rdi\n";
+                            output << "addq %rax, %rdi\n";
+                            output << "movl 20(%r12), %r8d\n";
+                            output << "movl 24(%r12), %r9d\n";
+                            output << "movl 4(%rdi), %edx\n";
+                            output << "movl %edx, 112(%r12)\n";
+                            output << "movl 32(%rdi), %edx\n";
+                            output << "movl %edx, 116(%r12)\n";
+                            output << "movl 36(%rdi), %edx\n";
+                            output << "movl %edx, 120(%r12)\n";
+                            output << "movl %r8d, 16(%r12)\n";
+                            output << "movl %r9d, 20(%r12)\n";
+                            output << "movl (%rdi), %eax\n";
+                            output << "jmp indirect_jump\n9:\n";
                         } else if (function == 0x51u) {
                             output << "leaq ram(%rip), %rdi\n";
                             output << "movl 16(%r12), %esi\n";
@@ -2551,6 +2658,16 @@ void MipsLinuxLowerer::lower(
             source << "je " << a0_label << "\n";
             source << "cmpl $0xA0000000, %eax\n";
             source << "je " << a0_label << "\n";
+            source << "cmpl $0xA0000000, %eax\n";
+            source << "jb " << dispatch_label << "\n";
+            source << "cmpl $0xC0000000, %eax\n";
+            source << "jae " << dispatch_label << "\n";
+            source << "movl %eax, %edx\n";
+            source << "andl $0x1FFFFFFF, %edx\n";
+            source << "cmpl $0x200000, %edx\n";
+            source << "jae " << dispatch_label << "\n";
+            source << "orl $0x80000000, %edx\n";
+            source << "movl %edx, %eax\n";
             source << "jmp " << dispatch_label << "\n";
             source << b0_label << ":\n";
             emit_ps1_bios_dispatch(
@@ -2719,10 +2836,42 @@ void MipsLinuxLowerer::lower(
                         output << "jne 3f\n";
                         output << "call bios_copy_memory\n";
                         output << "jmp " << preserve_return_label << "\n3:\n";
+                    } else if (function == 0x2Bu) {
+                        output << "jne 35f\n";
+                        output << "call bios_fill_memory\n";
+                        output << "jmp " << preserve_return_label << "\n35:\n";
+                    } else if (function == 0x2Fu) {
+                        output << "jne 36f\n";
+                        output << "call bios_random\n";
+                        output << "jmp " << preserve_return_label << "\n36:\n";
+                    } else if (function == 0x30u) {
+                        output << "jne 37f\n";
+                        output << "call bios_srand\n";
+                        output << "jmp " << preserve_return_label << "\n37:\n";
                     } else if (function == 0x28u) {
                         output << "jne 7f\n";
                         output << "call bios_zero_memory\n";
                         output << "jmp " << preserve_return_label << "\n7:\n";
+                    } else if (function == 0x43u) {
+                        output << "jne 9f\n";
+                        output << "movl 16(%r12), %eax\n";
+                        output << "andl $0x1FFFFFFF, %eax\n";
+                        output << "cmpl $0x1ffffd8, %eax\n";
+                        output << "ja unsupported_bios_exit\n";
+                        output << "leaq ram(%rip), %rdi\n";
+                        output << "addq %rax, %rdi\n";
+                        output << "movl 20(%r12), %r8d\n";
+                        output << "movl 24(%r12), %r9d\n";
+                        output << "movl 4(%rdi), %edx\n";
+                        output << "movl %edx, 112(%r12)\n";
+                        output << "movl 32(%rdi), %edx\n";
+                        output << "movl %edx, 116(%r12)\n";
+                        output << "movl 36(%rdi), %edx\n";
+                        output << "movl %edx, 120(%r12)\n";
+                        output << "movl %r8d, 16(%r12)\n";
+                        output << "movl %r9d, 20(%r12)\n";
+                        output << "movl (%rdi), %eax\n";
+                        output << "jmp indirect_jump\n9:\n";
                     } else if (function == 0x51u) {
                         output << "jne 8f\n";
                         output << "leaq ram(%rip), %rdi\n";

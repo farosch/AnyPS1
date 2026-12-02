@@ -156,6 +156,9 @@ slot are lowered as additional native code regions.
   reusable host-device behavior is linked through the native host ABI.
 - The `native_playable_milestone` CTest verifies a synthetic relinked graphics
   frame and a synthetic SPU DMA4 audio frame with measurable checksums/counters.
+- The `relinked_real_guest_gpu_frame` CTest executes GP0/GP1 commands and GPU
+  DMA from relinked guest code, then verifies VRAM, viewport, DMA, primitive,
+  and changed-frame evidence.
 
 ## Testing
 

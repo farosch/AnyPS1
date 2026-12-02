@@ -354,6 +354,38 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_audio_state()
             native_host_loop->audio_output_checksum()));
 }
 
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_gpu_state()
+{
+    if (native_host_loop == nullptr) return;
+    std::fprintf(
+        stderr,
+        "runtime_frame=0x%08x "
+        "runtime_changed_frames=0x%08x "
+        "runtime_gpu=0x%08x "
+        "runtime_gpu_vram=0x%08x "
+        "runtime_gpu_polygons=0x%08x "
+        "runtime_gpu_rectangles=0x%08x "
+        "runtime_gpu_transfers=0x%08x "
+        "runtime_gp1_commands=0x%08x "
+        "runtime_gpu_dma_block_words=0x%08x "
+        "runtime_gpu_dma_linked_nodes=0x%08x "
+        "runtime_vram_nonzero=0x%08x "
+        "runtime_vram_checksum=0x%08x\n",
+        static_cast<unsigned>(native_host_loop->frame_count()),
+        static_cast<unsigned>(native_host_loop->changed_frame_count()),
+        static_cast<unsigned>(native_host_loop->gpu_command_count()),
+        static_cast<unsigned>(native_host_loop->gpu_vram_write_count()),
+        static_cast<unsigned>(native_host_loop->gpu_polygon_count()),
+        static_cast<unsigned>(native_host_loop->gpu_rectangle_count()),
+        static_cast<unsigned>(native_host_loop->gpu_transfer_count()),
+        static_cast<unsigned>(native_host_loop->gp1_command_count()),
+        static_cast<unsigned>(native_host_loop->gpu_dma_block_words()),
+        static_cast<unsigned>(native_host_loop->gpu_dma_linked_nodes()),
+        static_cast<unsigned>(native_host_loop->gpu_vram_nonzero()),
+        static_cast<unsigned>(
+            native_host_loop->gpu_vram_checksum()));
+}
+
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)
 {
     std::fprintf(stderr, "runtime_guest_pc=0x%08x\n",

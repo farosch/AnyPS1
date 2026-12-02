@@ -9,6 +9,7 @@
 #include "lowering/UnsupportedInstructions.h"
 #include "host/HostServices.h"
 
+#include <algorithm>
 #include <memory>
 #include <cstring>
 #include <filesystem>
@@ -31,6 +32,27 @@ std::uint32_t read_u32(const std::vector<unsigned char>& data,
            (static_cast<std::uint32_t>(data[offset + 1u]) << 8u) |
            (static_cast<std::uint32_t>(data[offset + 2u]) << 16u) |
            (static_cast<std::uint32_t>(data[offset + 3u]) << 24u);
+}
+
+bool is_bios_table_target(std::uint32_t target)
+{
+    if (target == 0xA0u || target == 0xB0u || target == 0xC0u) {
+        return true;
+    }
+    const std::uint32_t high = target & 0xFF000000u;
+    return (high == 0xA0000000u || high == 0xB0000000u ||
+            high == 0xC0000000u) &&
+           (target & 0x00FFFFFFu) <= 0xFFu;
+}
+
+std::uint32_t canonical_mips_code_address(std::uint32_t target)
+{
+    if (target >= 0xA0000000u && target < 0xC0000000u &&
+        (target & 0x1FFFFFFFu) < 0x00200000u &&
+        !is_bios_table_target(target)) {
+        return 0x80000000u | (target & 0x1FFFFFFFu);
+    }
+    return target;
 }
 
 void write_u32(std::vector<unsigned char>& data,
@@ -78,6 +100,37 @@ std::set<std::string> guest_file_names(
             }
             position += 1u;
         }
+    }
+    std::size_t segment = 0u;
+    while (segment < payload.size()) {
+        const std::size_t end = payload.find('\0', segment);
+        if (end == std::string::npos || end - segment > 128u) {
+            segment = end == std::string::npos
+                ? payload.size()
+                : end + 1u;
+            continue;
+        }
+        std::string name = payload.substr(segment, end - segment);
+        const std::size_t version = name.find(';');
+        if (version != std::string::npos) name.resize(version);
+        const std::size_t slash = name.find_last_of("\\/");
+        if (slash != std::string::npos) name.erase(0u, slash + 1u);
+        const std::string lowered = lower_ascii(name);
+        const bool external_overlay =
+            (lowered.size() > 4u &&
+             (lowered.compare(lowered.size() - 4u, 4u, ".exe") == 0 ||
+              lowered.compare(lowered.size() - 4u, 4u, ".bin") == 0)) ||
+            (lowered.size() > 2u &&
+             lowered.compare(lowered.size() - 2u, 2u, ".x") == 0);
+        if (external_overlay &&
+            std::all_of(
+                lowered.begin(), lowered.end(),
+                [](unsigned char character) {
+                    return character >= 0x20u && character <= 0x7eu;
+                })) {
+            names.insert(lowered);
+        }
+        segment = end + 1u;
     }
     return names;
 }
@@ -174,7 +227,7 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
         guest_file_names(data, file_size);
     const std::set<std::uint32_t> bases =
         indirect_ram_pointer_slots(data, file_size);
-    if (names.empty() || bases.empty() || options.input.empty()) {
+    if (names.empty() || options.input.empty()) {
         return overlays;
     }
     std::filesystem::path root(options.input);
@@ -208,7 +261,12 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
         if (!regular_file) continue;
         const std::string filename =
             lower_ascii(entry.path().filename().string());
-        if (names.find(filename) == names.end()) continue;
+        const bool executable_overlay =
+            filename.size() >= 2u &&
+            filename.compare(filename.size() - 2u, 2u, ".x") == 0;
+        if (names.find(filename) == names.end() && !executable_overlay) {
+            continue;
+        }
         const std::uintmax_t size = entry.file_size(file_error);
         if (file_error) {
             diagnostics.push_back(
@@ -416,9 +474,7 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                     ++plan.unresolved_indirect_transfers;
                 }
             }
-            if ((target & 0xFF000000u) == 0xA0000000u ||
-                (target & 0xFF000000u) == 0xB0000000u ||
-                (target & 0xFF000000u) == 0xC0000000u) {
+            if (is_bios_table_target(target)) {
                 plan.leaders.insert(address + 8u);
                 work.push(address + 8u);
             } else {
@@ -458,9 +514,11 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 plan.leaders.insert(address + 8u);
                 work.push(address + 8u);
             }
-            const std::uint32_t resolved_target =
+            const std::uint32_t raw_resolved_target =
                 resolve_static_indirect_target(
                     data, plan.load_address, plan.file_size, address, ir.rs);
+            const std::uint32_t resolved_target =
+                canonical_mips_code_address(raw_resolved_target);
             if (resolved_target >= plan.load_address &&
                 resolved_target < plan.load_address + plan.file_size &&
                 (resolved_target & 3u) == 0u) {
@@ -468,12 +526,7 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 plan.emittable_leaders.insert(resolved_target);
                 work.push(resolved_target);
             } else {
-                if ((resolved_target & 0xFF000000u) == 0xA0000000u ||
-                    (resolved_target & 0xFF000000u) == 0xB0000000u ||
-                    (resolved_target & 0xFF000000u) == 0xC0000000u ||
-                    resolved_target == 0xA0u ||
-                    resolved_target == 0xB0u ||
-                    resolved_target == 0xC0u) {
+                if (is_bios_table_target(resolved_target)) {
                     plan.leaders.insert(address + 8u);
                     work.push(address + 8u);
                 }

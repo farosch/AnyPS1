@@ -1,0 +1,17 @@
+{
+  "kind": "psx_exe",
+  "description": "A KSEG1 alias in executable RAM must execute through the canonical KSEG0 program address rather than dispatch as an A0 BIOS vector.",
+  "header": {
+    "initial_pc": 2147549184,
+    "load_address": 2147549184,
+    "file_size": 24
+  },
+  "instructions": [
+    1007198209,
+    889716752,
+    16777224,
+    0,
+    604241920,
+    12
+  ]
+}

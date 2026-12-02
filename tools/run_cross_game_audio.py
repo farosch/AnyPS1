@@ -88,6 +88,10 @@ def main() -> int:
         "--cue-filter",
         default="",
         help="case-insensitive substring selecting CUE paths")
+    parser.add_argument(
+        "--require-gameplay-frames",
+        action="store_true",
+        help="fail unless at least one reference produces changed nonempty GPU scanout")
     args = parser.parse_args()
 
     target = "windows" if args.relinker.suffix.casefold() == ".exe" else "linux"
@@ -152,14 +156,23 @@ def main() -> int:
                 args.seconds,
                 environment)
             parsed = parse_runtime_trace(trace)
+            counters = parsed["counters"]
+            gameplay_frame_observed = bool(
+                parsed["frames"] and
+                counters.get("changed_frames") and
+                counters.get("gpu_vram") and
+                counters.get("vram_nonzero") and
+                parsed.get("viewportChecksum") not in (None, 0x00000000))
             results.append({
                 "cue": str(cue),
                 "bootExecutable": manifest["boot_entry"],
                 "exitCode": exit_code,
                 "timedOut": timed_out,
                 "frames": parsed["frames"],
+                "viewportChecksum": parsed["viewportChecksum"],
                 "vramChecksum": parsed["vramChecksum"],
-                "counters": parsed["counters"],
+                "counters": counters,
+                "gameplayFrameObserved": gameplay_frame_observed,
                 "lastBiosGap": (
                     re.findall(
                         r"unsupported_bios_(?:vector|function)=0x"
@@ -168,7 +181,7 @@ def main() -> int:
                 ),
                 "traceTail": trace.splitlines()[-40:],
                 "audioOutputObserved": bool(
-                    parsed["counters"].get("audio_peak")),
+                    counters.get("audio_peak")),
             })
             print(
                 f"[{index + 1}/{len(cues)}] complete "
@@ -186,6 +199,12 @@ def main() -> int:
     ]
     if failed:
         print("failed to relink: " + ", ".join(failed), file=sys.stderr)
+        return 1
+    if args.require_gameplay_frames and not any(
+            result.get("gameplayFrameObserved") for result in results):
+        print(
+            "no changed nonempty GPU scanout observed in reference runs",
+            file=sys.stderr)
         return 1
     return 0
 

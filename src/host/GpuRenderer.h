@@ -49,6 +49,10 @@ struct Ps1GpuRenderer {
     bool gp0_read_pending = false;
     unsigned gp0_read_value = 0;
     unsigned write_count = 0;
+    unsigned gp0_polygon_count = 0;
+    unsigned gp0_rectangle_count = 0;
+    unsigned gp0_transfer_count = 0;
+    unsigned gp1_command_count = 0;
 
     static int sign_11(unsigned value)
     {
@@ -69,6 +73,49 @@ struct Ps1GpuRenderer {
         return ((color & 0xffu) * 31u / 255u) |
                (((color >> 8) & 0xffu) * 31u / 255u << 5) |
                (((color >> 16) & 0xffu) * 31u / 255u << 10);
+    }
+
+    static unsigned texel_to_rgba(unsigned short texel)
+    {
+        const unsigned red = ((texel & 31u) * 255u + 15u) / 31u;
+        const unsigned green =
+            (((texel >> 5u) & 31u) * 255u + 15u) / 31u;
+        const unsigned blue =
+            (((texel >> 10u) & 31u) * 255u + 15u) / 31u;
+        return 0xFF000000u |
+            (blue << 16u) |
+            (green << 8u) |
+            red;
+    }
+
+    void render_scanout(
+        const unsigned short* target_vram,
+        unsigned* framebuffer,
+        unsigned framebuffer_width,
+        unsigned framebuffer_height) const
+    {
+        if (!framebuffer || framebuffer_width == 0u ||
+            framebuffer_height == 0u) {
+            return;
+        }
+        const unsigned active_width = display_width ? display_width : 320u;
+        const unsigned active_height = display_height ? display_height : 240u;
+        for (unsigned y = 0u; y < framebuffer_height; ++y) {
+            for (unsigned x = 0u; x < framebuffer_width; ++x) {
+                unsigned pixel = 0xFF000000u;
+                if (display_enabled && target_vram) {
+                    const unsigned source_x =
+                        (display_x +
+                         x * active_width / framebuffer_width) & 1023u;
+                    const unsigned source_y =
+                        (display_y +
+                         y * active_height / framebuffer_height) & 511u;
+                    pixel = texel_to_rgba(
+                        target_vram[source_y * width + source_x]);
+                }
+                framebuffer[y * framebuffer_width + x] = pixel;
+            }
+        }
     }
 
     static int edge(int ax, int ay, int bx, int by, int x, int y)
@@ -415,12 +462,15 @@ struct Ps1GpuRenderer {
     {
         const unsigned command = packet[0] >> 24;
         if (command >= 0x20u && command <= 0x3fu) {
+            ++gp0_polygon_count;
             draw_polygon(command);
         } else if (command >= 0x40u && command <= 0x5fu) {
             draw_line(command);
         } else if (command >= 0x60u && command <= 0x7fu) {
+            ++gp0_rectangle_count;
             draw_rectangle(command);
         } else if (command == 0x02u) {
+            ++gp0_transfer_count;
             const unsigned x = packet[1] & 0xffffu;
             const unsigned y = (packet[1] >> 16) & 0xffffu;
             const unsigned rectangle_width = packet[2] & 0xffffu;
@@ -437,6 +487,7 @@ struct Ps1GpuRenderer {
                 }
             }
         } else if (command == 0x80u) {
+            ++gp0_transfer_count;
             const unsigned source_x = packet[1] & 1023u;
             const unsigned source_y = (packet[1] >> 16) & 511u;
             const unsigned destination_x = packet[2] & 1023u;
@@ -458,6 +509,7 @@ struct Ps1GpuRenderer {
                 }
             }
         } else if (command == 0xa0u) {
+            ++gp0_transfer_count;
             upload_x = packet[1] & 1023u;
             upload_y = (packet[1] >> 16) & 511u;
             upload_width = packet[2] & 0xffffu;
@@ -467,6 +519,7 @@ struct Ps1GpuRenderer {
             upload_remaining = upload_width * upload_height;
             upload_column = 0;
         } else if (command == 0xc0u) {
+            ++gp0_transfer_count;
             read_x = packet[1] & 1023u;
             read_y = (packet[1] >> 16) & 511u;
             read_width = packet[2] & 0xffffu;
@@ -629,6 +682,7 @@ struct Ps1GpuRenderer {
         } else {
             return 17;
         }
+        ++gp1_command_count;
         return 0;
     }
 

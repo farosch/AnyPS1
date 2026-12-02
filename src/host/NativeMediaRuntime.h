@@ -19,6 +19,8 @@ struct NativeGpuRuntimeState {
 
     std::uint32_t gpu_command_count = 0;
     std::uint32_t gpu_vram_write_count = 0;
+    std::uint32_t gpu_dma_block_words = 0;
+    std::uint32_t gpu_dma_linked_nodes = 0;
     std::uint32_t gpu_gp0_mode = 0u;
     std::uint32_t gpu_gp0_x = 0u;
     std::uint32_t gpu_gp0_y = 0u;
@@ -158,6 +160,18 @@ struct NativeMediaRuntime
     const std::uint16_t* gpu_vram_data() const;
     std::uint32_t gpu_vram_write_count_value() const;
     std::uint32_t gpu_command_count_value() const;
+    std::uint32_t gpu_polygon_count_value() const;
+    std::uint32_t gpu_rectangle_count_value() const;
+    std::uint32_t gpu_transfer_count_value() const;
+    std::uint32_t gp1_command_count_value() const;
+    std::uint32_t gpu_dma_block_words_value() const;
+    std::uint32_t gpu_dma_linked_nodes_value() const;
+    std::uint64_t gpu_vram_checksum_value() const;
+    std::uint32_t gpu_vram_nonzero_value() const;
+    void render_framebuffer(
+        std::uint32_t* framebuffer,
+        std::uint32_t width,
+        std::uint32_t height);
     std::uint32_t dma_write_count_value() const;
     std::uint32_t spu_write_count_value() const;
     std::uint32_t cd_write_count_value() const;

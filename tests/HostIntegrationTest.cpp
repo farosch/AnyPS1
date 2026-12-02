@@ -82,6 +82,18 @@ int main()
         if (b0_bu_init.kind != anyps1::Ps1BiosCallKind::B0BuInit) {
             throw std::runtime_error("B0 _bu_init BIOS call mapping failed");
         }
+        if (anyps1::map_ps1_bios_call(0xA0u, 0x2Bu).kind !=
+            anyps1::Ps1BiosCallKind::A0Memset ||
+        anyps1::map_ps1_bios_call(0xA0u, 0x2Fu).kind !=
+            anyps1::Ps1BiosCallKind::A0Rand ||
+        anyps1::map_ps1_bios_call(0xA0u, 0x30u).kind !=
+            anyps1::Ps1BiosCallKind::A0Srand ||
+        anyps1::map_ps1_bios_call(0xA0u, 0x1Bu).kind !=
+            anyps1::Ps1BiosCallKind::A0Strlen ||
+        anyps1::map_ps1_bios_call(0xA0u, 0x43u).kind !=
+            anyps1::Ps1BiosCallKind::A0Exec) {
+        throw std::runtime_error("A0 runtime service mapping failed");
+        }
         const anyps1::Ps1BiosCallPlan b0_write_card =
             anyps1::map_ps1_bios_call(0xB0u, 0x36u);
         if (b0_write_card.kind != anyps1::Ps1BiosCallKind::B0FileClose) {
@@ -514,7 +526,8 @@ int main()
                 devices.write(0x1F801801u, 0x0eu) ||
                 devices.cd_port.mode != 0x80u || devices.cd_port.flags != 3u ||
                 (devices.read(0x1F801800u) & 0x38u) != 0x38u) {
-                throw std::runtime_error("CD Setmode did not consume exactly one parameter and acknowledge");
+                throw std::runtime_error(
+                    "CD Setmode did not consume exactly one parameter and acknowledge");
             }
             devices.read(0x1F801801u);
             devices.write(0x1F801800u, 1);
@@ -753,6 +766,13 @@ int main()
             if ((devices.read(0x1F801803u) & 7u) ||
                 devices.read(0x1F801070u) != 4u) {
                 throw std::runtime_error("CD acknowledgement lost the latched CPU interrupt");
+            }
+            devices.write(0x1F801800u, 3u);
+            devices.write(0x1F801802u, 0u);
+            devices.write(0x1F801803u, 0x20u);
+            if (devices.cd_port.enable != 7u || devices.cd_port.flags != 0u) {
+                throw std::runtime_error(
+                    "CD audio index 3 was routed as interrupt control");
             }
             devices.write(0x1F801070u, ~4u);
             if (devices.read(0x1F801070u) != 0) {
@@ -1198,6 +1218,46 @@ int main()
                 throw std::runtime_error(
                     "fixed-size GP0 sprite did not rasterize");
             }
+            if (devices.gpu_polygon_count_value() < 3u ||
+                devices.gpu_rectangle_count_value() < 1u ||
+                devices.gpu_transfer_count_value() < 3u ||
+                devices.gp1_command_count_value() < 6u) {
+                throw std::runtime_error(
+                    "native GPU command-family counters diverged");
+            }
+            std::vector<std::uint32_t> scanout(64u * 32u);
+            devices.gpu_write(0x1F801814u, 0x03000000u);
+            devices.render_framebuffer(
+                scanout.data(),
+                64u,
+                32u);
+            const bool has_visible_pixel =
+                std::any_of(
+                    scanout.begin(),
+                    scanout.end(),
+                    [](std::uint32_t pixel) {
+                        return (pixel & 0x00FFFFFFu) != 0u;
+                    });
+            if (!has_visible_pixel ||
+                devices.gpu_vram_nonzero_value() == 0u ||
+                devices.gpu_vram_checksum_value() == 0u) {
+                throw std::runtime_error(
+                    "native guest VRAM scanout/checksum was empty");
+            }
+            devices.gpu_write(0x1F801814u, 0x03000001u);
+            devices.render_framebuffer(
+                scanout.data(),
+                64u,
+                32u);
+            if (std::any_of(
+                    scanout.begin(),
+                    scanout.end(),
+                    [](std::uint32_t pixel) {
+                        return (pixel & 0x00FFFFFFu) != 0u;
+                    })) {
+                throw std::runtime_error(
+                    "GP1 display-disable state did not blank scanout");
+            }
             if (devices.gpu_vram_write_count_value() < 1u) {
                 throw std::runtime_error("native GPU VRAM write count did not progress");
             }
@@ -1375,7 +1435,7 @@ int main()
                     "CD 0x13 acknowledged command failed");
             }
             (void)port.read(1);
-            port.write(0, 3, irq);
+            port.write(0, 1, irq);
             port.write(3, 7, irq);
             port.write(0, 0, irq);
             port.write(2, 0x20u, irq);

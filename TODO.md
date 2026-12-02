@@ -8,15 +8,17 @@
     trace `$ra`/heap initialization generically.
   - **Tekken:** startup repeatedly polls after IRQ delivery with zero GPU/SPU
     gameplay output; trace CD/pointer state and dynamic JALR targets.
-  - **Castlevania:** `DRA.BIN` overlays now lower and execute, standard GP1
-    state commands pass, and the guest fills roughly 400K nonzero VRAM texels;
-    it remains in the CD/event polling loop before gameplay draw commands.
-  - **FFVII:** accepts GPU type queries and the CD Init/Setmode sequence, then
-    remains in its generic CD/event polling loop with no GP0 data, DMA3, or
-    VRAM writes. Trace the pending INT3/event queue transition.
-  - **Tomorrow Never Dies:** standard GP1 state commands now pass and the guest
-    reaches framebuffer clears and SPU DMA4 uploads; it waits on the next CD
-    Setloc/INT3 transition before gameplay draw commands.
+  - **Castlevania:** `DRA.BIN` overlays now lower and execute, the guest
+    reaches changing native frames with millions of VRAM writes, 445+ linked
+    GPU-DMA nodes, and 129K SPU-DMA words. It remains in title/menu state
+    without gameplay sound key-ons.
+  - **FFVII:** accepts GPU type queries and reaches CD-loaded code at
+    `0x800A0030`; the raw `ENDING.X`/startup overlay still needs generic
+    sectioned-overlay lowering before execution can continue.
+  - **Tomorrow Never Dies:** the `SHELL.EXE` PS-X overlay now lowers and
+    executes through BIOS `Exec`, with changed native frames, 23K+ GPU commands,
+    and 24K+ SPU-DMA words. It remains in shell/menu state without gameplay
+    sound key-ons.
   - **MGS/TND:** startup progresses but remains before verified gameplay GPU or
     SPU state.
 - [ ] Use an original-layout raw disc for FFVII overlay/startup verification.
@@ -27,11 +29,15 @@
 
 - [x] Present a deterministic synthetic relinked frame through the shared
   Vulkan-backed native host path.
-- [ ] Produce verified gameplay frames from real guest GPU state. GP0
+- [x] Produce verified frames from relinked guest GPU state. The
+  `relinked_real_guest_gpu_frame` fixture covers GP0
   rectangles/polygons/transfers, GP1 display state, DMA block/linked-list,
-  shaded/textured quads, VRAM texture sampling, VRAM checksums, and synthetic
-  changed-frame presentation pass on Linux and Windows. Native windows require
-  SDL's Vulkan renderer; live gameplay output remains open.
+  shaded/textured quads, VRAM texture sampling, deterministic VRAM/viewport
+  checksums, and changed-frame presentation through SDL's Vulkan renderer on
+  Linux and Windows.
+- [x] Reach and verify the same presentation milestone from actual reference
+  startup paths. The local generic sweep observed changed, nonempty GPU scanout
+  and VRAM writes for multiple extracted references.
 
 ## Native audio
 
@@ -41,10 +47,12 @@
   - A relinked DMA4 fixture verifies transferred words, active voices,
     nonzero frames, and nonzero peak.
   - All 10 local disc images pass sector-level XA/CD-DA equivalence.
-  - A fresh 10-disc live run reaches only BIOS SPU probes: zero DMA4 transfer,
-    pitch `0x3fff`, start `0x1000`, zero ADSR, SPU control `0x0707`.
-    Continue startup/control-flow work until a guest performs real DMA4 upload
-    and key-on with SPU output enabled, then verify audio peak/checksum.
+  - Live startup now reaches real DMA4 upload in TND (`24592` words) and
+    Castlevania (`129184` words), native overlay execution, GP0/VRAM activity,
+    and changing frames. Both remain at title/menu state without gameplay
+    key-ons, nonzero ADSR, or a nonzero mixed audio peak.
+  - Continue menu/input/control-flow work until a guest performs a gameplay
+    key-on with SPU output enabled, then verify audio frames, peak, and checksum.
 
 ## Native lowering architecture
 

@@ -6,10 +6,12 @@ namespace anyps1 {
 // Also embedded in freestanding PE output; do not depend on host libraries.
 template<class WriteGp0>
 int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
-                     unsigned& control, unsigned& transferred, WriteGp0 write_gp0)
+                     unsigned& control, unsigned& transferred, WriteGp0 write_gp0,
+                     unsigned* transferred_nodes = nullptr)
 {
     const unsigned mode = (control >> 9) & 3u;
     transferred = 0;
+    if (transferred_nodes) *transferred_nodes = 0;
     if (!(control & (1u << 24))) return 0;
     if (!ram || !(control & 1u) || mode == 3u) return 17;
     if ((address & 3u) != 0u) return 17;
@@ -21,6 +23,7 @@ int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
         for (unsigned nodes = 0; nodes < 524288u; ++nodes) {
             if (address >= 0x200000u) return 17;
             const unsigned header = ram[address >> 2];
+            if (transferred_nodes) ++*transferred_nodes;
             if ((header >> 24) > 0x100000u - transferred) return 17;
             for (unsigned i = 1; i <= (header >> 24); ++i) {
                 const unsigned payload_address = address + 4u * i;

@@ -14,6 +14,12 @@ MEDIA_COUNTERS = (
     "dma",
     "gpu",
     "gpu_vram",
+    "gpu_polygons",
+    "gpu_rectangles",
+    "gpu_transfers",
+    "gp1_commands",
+    "gpu_dma_block_words",
+    "gpu_dma_linked_nodes",
     "vram_nonzero",
     "cd",
     "spu",
@@ -47,8 +53,10 @@ def parse_runtime_trace(trace: str) -> dict:
         matches = pattern.findall(trace)
         counters[name] = int(matches[-1], 16) if matches else None
     frame_matches = re.findall(r"runtime_frame=0x([0-9a-fA-F]+)", trace)
-    checksum_matches = re.findall(
+    viewport_checksum_matches = re.findall(
         r"runtime_viewport_checksum=0x([0-9a-fA-F]+)", trace)
+    vram_checksum_matches = re.findall(
+        r"runtime_vram_checksum=0x([0-9a-fA-F]+)", trace)
     instruction_matches = re.findall(
         r"(supported_reachable_words|unsupported_instructions)=0x([0-9a-fA-F]+)",
         trace)
@@ -60,8 +68,10 @@ def parse_runtime_trace(trace: str) -> dict:
         "counters": counters,
         "instructionCoverage": instruction_coverage,
         "frames": int(frame_matches[-1], 16) if frame_matches else None,
-        "vramChecksum": int(checksum_matches[-1], 16)
-        if checksum_matches else None,
+        "viewportChecksum": int(viewport_checksum_matches[-1], 16)
+        if viewport_checksum_matches else None,
+        "vramChecksum": int(vram_checksum_matches[-1], 16)
+        if vram_checksum_matches else None,
     }
 
 
@@ -98,6 +108,7 @@ def inventory(binary: Path, fixture: Path, timeout: int) -> dict:
                 "counters": {name: None for name in MEDIA_COUNTERS},
                 "instructionCoverage": {},
                 "frames": None,
+                "viewportChecksum": None,
                 "vramChecksum": None,
                 "traceTimeout": False,
                 "relinkTrace": trace,
@@ -133,6 +144,7 @@ def inventory(binary: Path, fixture: Path, timeout: int) -> dict:
         "counters": parsed["counters"],
         "instructionCoverage": parsed["instructionCoverage"],
         "frames": parsed["frames"],
+        "viewportChecksum": parsed["viewportChecksum"],
         "vramChecksum": parsed["vramChecksum"],
         "traceTimeout": trace_timeout,
     }

@@ -398,6 +398,7 @@ int NativeMediaRuntime::execute_dma_channel(
         }
     } else if (channel == 2u) {
         std::uint32_t transferred_words = 0u;
+        std::uint32_t transferred_nodes = 0u;
         status = transfer_gpu_dma(
             ram,
             source,
@@ -406,8 +407,17 @@ int NativeMediaRuntime::execute_dma_channel(
             transferred_words,
             [this](unsigned word) {
                 return gpu_write(0x1F801810u, word);
-            });
+            },
+            &transferred_nodes);
         dma_channel_words[channel] = transferred_words;
+        if (status == 0) {
+            const std::uint32_t mode = (chcr >> 9u) & 3u;
+            if (mode == 2u) {
+                gpu_dma_linked_nodes += transferred_nodes;
+            } else {
+                gpu_dma_block_words += transferred_words;
+            }
+        }
     } else if (channel == 3u) {
         const std::uint32_t mode = (chcr >> 9u) & 3u;
         const std::uint32_t words =
@@ -530,6 +540,65 @@ std::uint32_t NativeMediaRuntime::gpu_vram_write_count_value() const
 std::uint32_t NativeMediaRuntime::gpu_command_count_value() const
 {
     return gpu_command_count;
+}
+
+std::uint32_t NativeMediaRuntime::gpu_polygon_count_value() const
+{
+    return gpu_renderer.gp0_polygon_count;
+}
+
+std::uint32_t NativeMediaRuntime::gpu_rectangle_count_value() const
+{
+    return gpu_renderer.gp0_rectangle_count;
+}
+
+std::uint32_t NativeMediaRuntime::gpu_transfer_count_value() const
+{
+    return gpu_renderer.gp0_transfer_count;
+}
+
+std::uint32_t NativeMediaRuntime::gp1_command_count_value() const
+{
+    return gpu_renderer.gp1_command_count;
+}
+
+std::uint32_t NativeMediaRuntime::gpu_dma_block_words_value() const
+{
+    return gpu_dma_block_words;
+}
+
+std::uint32_t NativeMediaRuntime::gpu_dma_linked_nodes_value() const
+{
+    return gpu_dma_linked_nodes;
+}
+
+std::uint64_t NativeMediaRuntime::gpu_vram_checksum_value() const
+{
+    std::uint32_t checksum = 2166136261u;
+    for (std::uint16_t texel : gpu_vram) {
+        if (texel == 0u) continue;
+        checksum ^= texel;
+        checksum *= 16777619u;
+    }
+    return checksum;
+}
+
+std::uint32_t NativeMediaRuntime::gpu_vram_nonzero_value() const
+{
+    return static_cast<std::uint32_t>(std::count_if(
+        gpu_vram.begin(),
+        gpu_vram.end(),
+        [](std::uint16_t texel) { return texel != 0u; }));
+}
+
+void NativeMediaRuntime::render_framebuffer(
+    std::uint32_t* framebuffer,
+    std::uint32_t width,
+    std::uint32_t height)
+{
+    gpu_renderer.vram = gpu_vram.data();
+    gpu_renderer.render_scanout(
+        gpu_vram.data(), framebuffer, width, height);
 }
 
 std::uint32_t NativeMediaRuntime::dma_write_count_value() const

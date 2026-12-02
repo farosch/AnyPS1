@@ -152,6 +152,7 @@ class RelinkGapReportTest(unittest.TestCase):
             "runtime_dma=0x00000001\n"
             "runtime_gpu_vram=0x00000004\n"
             "runtime_vram_checksum=0x1234abcd\n"
+            "runtime_viewport_checksum=0x1234dcba\n"
             "runtime_changed_frames=0x00000002\n"
             "runtime_audio_frames=0x0000002c\n"
             "runtime_audio_peak=0x00001234\n"
@@ -166,6 +167,8 @@ class RelinkGapReportTest(unittest.TestCase):
         self.assertEqual(parsed["counters"]["audio_peak"], 0x1234)
         self.assertEqual(parsed["counters"]["audio_checksum"], 0xABCD1234)
         self.assertEqual(parsed["frames"], 3)
+        self.assertEqual(parsed["viewportChecksum"], 0x1234DCBA)
+        self.assertEqual(parsed["vramChecksum"], 0x1234ABCD)
 
 
 class BuildMatrixTest(unittest.TestCase):
