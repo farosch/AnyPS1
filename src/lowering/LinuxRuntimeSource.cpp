@@ -429,9 +429,9 @@ void emit_linux_runtime_prelude(
     source << "movl 0(%rbx), %ecx\n";
     source << "movl %ecx, 124(%r12)\n";
     source << "movl 4(%rbx), %ecx\n";
-    source << "movl %ecx, 112(%r12)\n";
-    source << "movl 8(%rbx), %ecx\n";
     source << "movl %ecx, 116(%r12)\n";
+    source << "movl 8(%rbx), %ecx\n";
+    source << "movl %ecx, 120(%r12)\n";
     source << "movl 12(%rbx), %ecx\n";
     source << "movl %ecx, 64(%r12)\n";
     source << "movl 16(%rbx), %ecx\n";
@@ -449,7 +449,7 @@ void emit_linux_runtime_prelude(
     source << "movl 40(%rbx), %ecx\n";
     source << "movl %ecx, 92(%r12)\n";
     source << "movl 44(%rbx), %ecx\n";
-    source << "movl %ecx, 120(%r12)\n";
+    source << "movl %ecx, 112(%r12)\n";
     source << "pushq %r10\n";
     source << "movl $2, %edi\n";
     source << "movl irq_buffer(%rip), %esi\n";
@@ -726,8 +726,8 @@ void emit_linux_runtime_prelude(
     source << "leaq ram(%rip), %rdi\n";
     source << "addq %rbx, %rdi\n";
     source << "movl 124(%r12), %eax\nmovl %eax, 0(%rdi)\n";
-    source << "movl 112(%r12), %eax\nmovl %eax, 4(%rdi)\n";
-    source << "movl 116(%r12), %eax\nmovl %eax, 8(%rdi)\n";
+    source << "movl 116(%r12), %eax\nmovl %eax, 4(%rdi)\n";
+    source << "movl 120(%r12), %eax\nmovl %eax, 8(%rdi)\n";
     source << "movl 64(%r12), %eax\nmovl %eax, 12(%rdi)\n";
     source << "movl 68(%r12), %eax\nmovl %eax, 16(%rdi)\n";
     source << "movl 72(%r12), %eax\nmovl %eax, 20(%rdi)\n";
@@ -736,7 +736,7 @@ void emit_linux_runtime_prelude(
     source << "movl 84(%r12), %eax\nmovl %eax, 32(%rdi)\n";
     source << "movl 88(%r12), %eax\nmovl %eax, 36(%rdi)\n";
     source << "movl 92(%r12), %eax\nmovl %eax, 40(%rdi)\n";
-    source << "movl 120(%r12), %eax\nmovl %eax, 44(%rdi)\n";
+    source << "movl 112(%r12), %eax\nmovl %eax, 44(%rdi)\n";
     source << "movl $0, %edi\n";
     source << "movl 16(%r12), %esi\n";
     source << "movl 124(%r12), %edx\n";

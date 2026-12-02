@@ -483,6 +483,12 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux BIOS tail calls must unwind matching native continuations",
         )
         self.assertIn(
+            'static const unsigned jump_regs[]='
+            '{31,29,30,16,17,18,19,20,21,22,23,28};',
+            windows_text,
+            "HookEntryInt contexts must use the dedicated stack register layout",
+        )
+        self.assertIn(
             'source << "#include \\"host/GuestFileRuntime.h\\"\\n";',
             windows_text,
             "Windows must use the shared guest file runtime",

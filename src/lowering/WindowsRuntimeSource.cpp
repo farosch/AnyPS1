@@ -572,7 +572,7 @@ static uint32_t mix_native_spu_audio(){
 static uint32_t irq_buffer, irq_context[12], irq_active, irq_count;
 static uint32_t irq_saved_pc[8];
 static uint32_t irq_saved_regs[8][32], irq_saved_hi[8], irq_saved_lo[8], irq_saved_status[8];
-static const unsigned jump_regs[]={31,28,29,16,17,18,19,20,21,22,23,30};
+static const unsigned jump_regs[]={31,29,30,16,17,18,19,20,21,22,23,28};
 static bool is_bios_target(uint32_t target){
     if(target==0xa0u||target==0xb0u||target==0xc0u)return true;
     const uint32_t low=target&0x00ffffffu;

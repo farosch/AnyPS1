@@ -25,8 +25,9 @@
     host stdout/stderr so unsupported-handle retries do not mask later guest
     event and menu/input progress. Whole-sector CD reads now retain one FIFO
     sector until the guest drains or discards it, removing the repeated
-    `CdRead: sector error` retry loop. Continue at the later invalid return
-    target `0x8007AEB8` from `0x80016358` in the interrupt-time guest stack.
+    `CdRead: sector error` retry loop. HookEntryInt contexts now keep the
+    dedicated handler stack separate from the interrupted guest stack. Continue
+    tracing the remaining static frame state after valid CD and IRQ progress.
   - **Tomorrow Never Dies:** remains in a timer-poll loop around
     `0x80016DD8` with GP1 setup only, no CD or input activity, and no GPU/SPU
     payload writes.
