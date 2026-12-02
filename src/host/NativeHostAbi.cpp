@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -31,6 +32,19 @@ void report_unavailable_host_runtime(const char* operation)
         stderr,
         "host_runtime_error=operation %s rejected: runtime is not initialized\n",
         operation);
+}
+
+bool should_trace_runtime_state(std::size_t slot)
+{
+    if (std::getenv("ANYPS1_TRACE_STATE") != nullptr) return true;
+    if (native_host_loop == nullptr) return false;
+    static std::array<std::uint32_t, 4u> last_frame{};
+    static std::array<bool, 4u> initialized{};
+    const std::uint32_t frame = native_host_loop->frame_count();
+    if (initialized[slot] && last_frame[slot] == frame) return false;
+    initialized[slot] = true;
+    last_frame[slot] = frame;
+    return true;
 }
 
 }
@@ -614,7 +628,7 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_gpu_vram_write_count()
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_dma_state()
 {
-    if (native_host_loop == nullptr) return;
+    if (!should_trace_runtime_state(0u)) return;
     std::fprintf(
         stderr,
         "runtime_dma_state madr=0x%08x bcr=0x%08x chcr=0x%08x gpu_dma=%u gpu_vram_write=%u\n",
@@ -627,7 +641,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_dma_state()
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_audio_state()
 {
-    if (native_host_loop == nullptr) return;
+    if (!should_trace_runtime_state(1u)) return;
     std::fprintf(
         stderr,
         "runtime_audio_frames=0x%08x runtime_audio_peak=0x%08x "
@@ -646,7 +660,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_audio_state()
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_gpu_state()
 {
-    if (native_host_loop == nullptr) return;
+    if (!should_trace_runtime_state(2u)) return;
     std::fprintf(
         stderr,
         "runtime_frame=0x%08x "
@@ -686,6 +700,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_gpu_state()
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)
 {
+    if (!should_trace_runtime_state(3u)) return;
     std::fprintf(stderr, "runtime_guest_pc=0x%08x\n",
                  static_cast<unsigned>(guest_pc));
 }

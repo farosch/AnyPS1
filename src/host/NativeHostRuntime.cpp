@@ -9,6 +9,7 @@
 #include "platform/Environment.h"
 #include "host/NativeMediaRuntime.h"
 #include "host/GuestFileRuntime.h"
+#include "host/HostTiming.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -87,6 +88,7 @@ struct NativeHostLoopRuntime::Impl {
     std::uint32_t last_rendered_gpu_command_count = 0u;
     std::uint32_t last_rendered_gpu_write_count = 0u;
     bool rendered_initial_frame = false;
+    std::uint32_t presentation_cycles = 0u;
 
     bool record_presented_frame(std::string& error)
     {
@@ -995,6 +997,11 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             }
         }
     }
+    impl_->presentation_cycles += cycles;
+    if (impl_->presentation_cycles < HostTiming::native_frame_cycles) {
+        return should_close() ? 1 : 0;
+    }
+    impl_->presentation_cycles -= HostTiming::native_frame_cycles;
     constexpr std::size_t audio_frames = 735u;
     std::array<std::int16_t, audio_frames> left_samples{};
     std::array<std::int16_t, audio_frames> right_samples{};
@@ -1027,7 +1034,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             impl_->devices.set_controller_state(
                 static_cast<std::uint32_t>(impl_->input_state.buttons));
         }
-        impl_->vblank_count += cycles / 1024u;
+        impl_->vblank_count +=
+            cycles / HostTiming::native_frame_cycles;
         return should_close() ? 1 : 0;
     }
     const std::uint32_t gpu_command_count =
@@ -1039,7 +1047,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         gpu_command_count != impl_->last_rendered_gpu_command_count ||
         gpu_write_count != impl_->last_rendered_gpu_write_count;
     if (!gpu_frame_dirty && impl_->headless) {
-        impl_->vblank_count += cycles / 1024u;
+        impl_->vblank_count +=
+            cycles / HostTiming::native_frame_cycles;
         return should_close() ? 1 : 0;
     }
     const std::uint32_t framebuffer_width =
@@ -1078,7 +1087,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         ++impl_->presented_frames;
         if (!impl_->record_presented_frame(presentation_error)) return 18;
     }
-    impl_->vblank_count += cycles / 1024u;
+    impl_->vblank_count +=
+        cycles / HostTiming::native_frame_cycles;
     return should_close() ? 1 : 0;
 }
 

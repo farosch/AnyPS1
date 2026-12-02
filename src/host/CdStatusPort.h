@@ -42,7 +42,8 @@ struct CdStatusPort {
     template<class ReadSector>
     int advance_read(unsigned& irq, ReadSector read_sector)
     {
-        if (!reading || flags || response_pending || staged_size) return 0;
+        if (!reading || flags || response_pending || staged_size ||
+            sector_size) return 0;
         const unsigned size = (mode & 0x20u) ? 2340u : 2048u;
         if (!read_sector(next_lba, sector, size)) return 17;
         ++next_lba;
@@ -66,13 +67,14 @@ struct CdStatusPort {
             read_delay_cycles -= elapsed;
         }
         if (read_delay_cycles) return 0;
-        const int status = advance_read(irq, read_sector);
-        if (status == 0 && staged_size)
-            read_delay_cycles =
-                (mode & 0x80u) != 0u
-                    ? double_speed_sector_tick_cycles
-                    : double_speed_sector_tick_cycles * 2u;
-        return status;
+        return advance_read(irq, read_sector);
+    }
+
+    unsigned sector_interval_cycles() const
+    {
+        return (mode & 0x80u) != 0u
+            ? double_speed_sector_tick_cycles
+            : double_speed_sector_tick_cycles * 2u;
     }
 
     unsigned read_data()
@@ -82,6 +84,7 @@ struct CdStatusPort {
         if (cursor == sector_size) {
             sector_size = cursor = 0;
             data_requested = false;
+            read_delay_cycles = sector_interval_cycles();
         }
         return byte;
     }
@@ -125,7 +128,11 @@ struct CdStatusPort {
         } else if (index == 1u && port == 2) {
             enable = value & 31u;
         } else if (index == 0 && port == 3) {
-            if (data_requested && !(value & 128u)) sector_size = cursor = 0;
+            if (data_requested && !(value & 128u)) {
+                const bool discarded = sector_size != 0u;
+                sector_size = cursor = 0;
+                if (discarded) read_delay_cycles = sector_interval_cycles();
+            }
             data_requested = (value & 128u) != 0;
             if (data_requested && !sector_size && staged_size) {
                 for (unsigned i = 0; i < staged_size; ++i) fifo[i] = sector[i];
@@ -151,11 +158,13 @@ struct CdStatusPort {
                 parameters = 0;
             } else if (value == 6u || value == 0x15u) {
                 if (parameters || location_frames < 150u) return 17;
-                next_lba = location_frames - 150u;
-                reading = true;
-                read_delay_cycles = 0;
-                staged_size = sector_size = cursor = 0;
-                data_requested = false;
+                if (!reading) {
+                    next_lba = location_frames - 150u;
+                    reading = true;
+                    read_delay_cycles = 0;
+                    staged_size = sector_size = cursor = 0;
+                    data_requested = false;
+                }
             } else if (value == 0x0eu) {
                 if (parameters != 1u) return 17;
                 mode = parameter_fifo[0];

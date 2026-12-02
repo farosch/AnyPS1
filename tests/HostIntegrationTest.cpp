@@ -2,6 +2,7 @@
 #include "host/HostServices.h"
 #include "host/BiosTableRuntime.h"
 #include "host/GuestFileRuntime.h"
+#include "host/HostTiming.h"
 #include "host/NativeMediaRuntime.h"
 #include "host/NativeHostAbi.h"
 #include "host/NativeHostRuntime.h"
@@ -36,14 +37,23 @@ int main()
                 };
             if (cd.advance_read_timed(1024u, irq, read_sector) != 0 ||
                 reads != 1u ||
-                cd.read_delay_cycles !=
-                    anyps1::CdStatusPort::double_speed_sector_tick_cycles) {
+                cd.read_delay_cycles != 0u ||
+                cd.staged_size != 2340u) {
                 throw std::runtime_error(
                     "first double-speed CD sector was not scheduled");
             }
             cd.staged_size = 0u;
             cd.flags = 0u;
             cd.response_pending = false;
+            cd.sector_size = 1u;
+            cd.cursor = 0u;
+            cd.data_requested = true;
+            (void)cd.read_data();
+            if (cd.read_delay_cycles !=
+                anyps1::CdStatusPort::double_speed_sector_tick_cycles) {
+                throw std::runtime_error(
+                    "drained CD FIFO did not schedule the sector interval");
+            }
             if (cd.advance_read_timed(
                     anyps1::CdStatusPort::double_speed_sector_tick_cycles - 1u,
                     irq,
@@ -751,7 +761,7 @@ int main()
                         ? "native host loop initialization failed"
                         : host_error);
             }
-            if (runtime.tick(1024u) != 0 ||
+            if (runtime.tick(anyps1::HostTiming::native_frame_cycles) != 0 ||
                 runtime.vblank_count() == 0u) {
                 throw std::runtime_error("native host tick did not progress VBlank");
             }
@@ -840,7 +850,8 @@ int main()
                 throw std::runtime_error(
                     "native host ReadN interrupt acknowledgement failed");
             }
-            const int read_tick_status = runtime.tick(1024u);
+            const int read_tick_status =
+                runtime.tick(anyps1::HostTiming::native_frame_cycles);
             if (read_tick_status != 0) {
                 throw std::runtime_error(
                     "native host ReadN staging failed: status=" +
@@ -1309,6 +1320,7 @@ int main()
                 throw std::runtime_error(
                     "timer HBlank clock source did not advance");
             }
+            devices.tick(anyps1::HostTiming::native_frame_cycles);
             if ((devices.read(0x1F801070u) & 1u) == 0u) {
                 throw std::runtime_error(
                     "native VBlank interrupt assertion failed");
@@ -1723,9 +1735,17 @@ int main()
             port.write(3, 128, irq);
             (void)port.read(2);
             acknowledge();
-            if (port.advance_read(irq, read_sector) || port.next_lba != 2u ||
-                port.flags != 1u || port.cursor != 1u || !(port.read(0) & 64u))
-                throw std::runtime_error("unread FIFO bytes blocked the next sector");
+            if (port.advance_read(irq, read_sector) || port.next_lba != 1u ||
+                port.flags != 0u || port.cursor != 1u ||
+                !(port.read(0) & 64u))
+                throw std::runtime_error(
+                    "unread FIFO bytes did not block the next sector");
+            port.write(3, 0, irq);
+            port.write(3, 128, irq);
+            if (port.advance_read(irq, read_sector) ||
+                port.next_lba != 2u || port.flags != 1u)
+                throw std::runtime_error(
+                    "discarded FIFO did not allow the next sector");
             port.write(3, 0, irq);
             port.write(3, 128, irq);
             if (port.cursor || port.sector_size != 2340u || port.staged_size)
