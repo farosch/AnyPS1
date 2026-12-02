@@ -1579,6 +1579,18 @@ int main()
             unsigned irq = 0;
             port.enable = anyps1::CdStatusPort::executable_entry_enable;
             if (port.write(0, 0, irq) ||
+                port.write(1, 0, irq) ||
+                port.flags != 3u ||
+                !port.response_pending ||
+                port.last_command != 0u) {
+                throw std::runtime_error(
+                    "CD Sync command did not acknowledge");
+            }
+            (void)port.read(1);
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            if (port.write(0, 0, irq) ||
                 port.write(1, 0x13u, irq) ||
                 port.flags != 3u ||
                 !port.response_pending ||

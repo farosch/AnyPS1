@@ -258,8 +258,22 @@ void emit_linux_runtime_prelude(
     }
     source << ".section .rodata\npayload:\n.incbin \"" << payload.string() << "\"\n";
     source << ".text\n";
-    source << "overflow_exit:\nmov $12, %edi\nmov $60, %eax\nsyscall\n";
-    source << "divide_zero_exit:\nmov $11, %edi\nmov $60, %eax\nsyscall\n";
+    source << "overflow_exit:\n";
+    source << "movl $12, %edi\n";
+    source << "movl current_guest_pc(%rip), %esi\n";
+    source << "movl $0, %edx\n";
+    source << "movl $0, %ecx\n";
+    source << "movl native_call_depth(%rip), %r8d\n";
+    source << "call anyps1_host_loop_trace_runtime_gap\n";
+    source << "mov $12, %edi\nmov $60, %eax\nsyscall\n";
+    source << "divide_zero_exit:\n";
+    source << "movl $11, %edi\n";
+    source << "movl current_guest_pc(%rip), %esi\n";
+    source << "movl $0, %edx\n";
+    source << "movl $0, %ecx\n";
+    source << "movl native_call_depth(%rip), %r8d\n";
+    source << "call anyps1_host_loop_trace_runtime_gap\n";
+    source << "mov $11, %edi\nmov $60, %eax\nsyscall\n";
     source << "memory_fault_exit:\n";
     source << "movl $13, %edi\n";
     source << "movl current_guest_pc(%rip), %esi\n";
@@ -763,11 +777,11 @@ void emit_linux_instruction_body(
             } else if (special == 0x07) {
                 source << "movl " << rs * 4 << "(%r12), %ecx\nmovl " << rt * 4 << "(%r12), %eax\nsarl %cl, %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x20) {
-                source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\njo overflow_exit\nmovl %eax, " << rd * 4 << "(%r12)\n";
+                source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x21) {
                 source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x22) {
-                source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\njo overflow_exit\nmovl %eax, " << rd * 4 << "(%r12)\n";
+                source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x23) {
                 source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x24) {
@@ -1248,7 +1262,7 @@ void emit_linux_instruction_body(
         } else if (opcode == 0x0F) {
             source << "movl $" << (immediate << 16) << ", " << rt * 4 << "(%r12)\n";
         } else if (opcode == 0x08) {
-            source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\njo overflow_exit\nmovl %eax, " << rt * 4 << "(%r12)\n";
+            source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\nmovl %eax, " << rt * 4 << "(%r12)\n";
         } else if (opcode == 0x09) {
             source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\nmovl %eax, " << rt * 4 << "(%r12)\n";
         } else if (opcode == 0x0C) {
