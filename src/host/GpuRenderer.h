@@ -344,14 +344,14 @@ struct Ps1GpuRenderer {
         const int x = sign_11(packet[1]) + draw_offset_x;
         const int y = sign_11(packet[1] >> 16) + draw_offset_y;
         unsigned width_pixels = 0, height_pixels = 0, uv = 0;
-        if ((command & 8u) == 0u) {
+        if ((command & 0x18u) == 0u) {
             const unsigned size = packet[textured ? 3u : 2u];
             width_pixels = size & 0xffffu;
             height_pixels = size >> 16;
             if (textured) uv = packet[2];
         } else {
-            const unsigned size = (command >> 4) & 3u;
-            width_pixels = size == 0u ? 1u : size == 1u ? 8u : 16u;
+            const unsigned size = (command >> 3) & 3u;
+            width_pixels = size == 1u ? 1u : size == 2u ? 8u : 16u;
             height_pixels = width_pixels;
             if (textured) uv = packet[2];
         }
@@ -488,7 +488,7 @@ struct Ps1GpuRenderer {
             return ((command >> 4) & 1u) != 0u ? 4u : 3u;
         }
         if (command >= 0x60u && command <= 0x7fu) {
-            if ((command & 8u) != 0u)
+            if ((command & 0x18u) != 0u)
                 return ((command >> 2) & 1u) != 0u ? 3u : 2u;
             return ((command >> 2) & 1u) != 0u ? 4u : 3u;
         }

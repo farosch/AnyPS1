@@ -234,6 +234,95 @@ GraphicsIr lower_gp0_gp1(
         const std::uint32_t word = gp0_words[index++];
         const std::uint32_t command = (word >> 24) & 0xFFu;
         GraphicsCommand lowered;
+        if (command >= 0x20u && command <= 0x3fu) {
+            const bool quad = ((command >> 3) & 1u) != 0u;
+            const bool textured = ((command >> 2) & 1u) != 0u;
+            const bool shaded = ((command >> 4) & 1u) != 0u;
+            const std::size_t vertex_count = quad ? 4u : 3u;
+            const std::size_t payload =
+                vertex_count * (textured ? 2u : 1u) +
+                (shaded ? vertex_count - 1u : 0u);
+            require_payload(gp0_words, index, payload, "GP0 polygon");
+            lowered.type = GraphicsCommandType::Draw;
+            lowered.primitive = textured
+                ? GraphicsPrimitive::TexturedPolygon
+                : GraphicsPrimitive::Polygon;
+            lowered.textured = textured;
+            lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
+            lowered.blend_mode =
+                static_cast<GraphicsBlendMode>((word >> 21) & 3u);
+            lowered.dithering = result.state.dithering;
+            lowered.color_mode =
+                ((word >> 24) & 1u) != 0u
+                    ? GraphicsColorMode::Rgb16
+                    : GraphicsColorMode::Rgb24;
+            for (std::size_t vertex_index = 0;
+                 vertex_index < vertex_count;
+                 ++vertex_index) {
+                const std::uint32_t color =
+                    shaded && vertex_index != 0u
+                        ? gp0_words[index++]
+                        : word;
+                const std::uint32_t position = gp0_words[index++];
+                GraphicsVertex vertex = make_vertex(position, color);
+                if (textured) {
+                    const std::uint32_t uv = gp0_words[index++];
+                    vertex.u = uv & 0xffu;
+                    vertex.v = (uv >> 8) & 0xffu;
+                    if (vertex_index == 1u) {
+                        const std::uint32_t mode =
+                            (uv >> 23) & 3u;
+                        lowered.texture_mode =
+                            mode == 0u
+                                ? GraphicsTexturePageMode::Clut4
+                                : mode == 1u
+                                    ? GraphicsTexturePageMode::Clut8
+                                    : GraphicsTexturePageMode::Direct15;
+                    }
+                }
+                lowered.vertices.push_back(vertex);
+            }
+            lowered.state = result.state;
+            result.commands.push_back(lowered);
+            continue;
+        }
+        if (command >= 0x60u && command <= 0x7fu) {
+            const bool textured = ((command >> 2) & 1u) != 0u;
+            const bool fixed = (command & 0x18u) != 0u;
+            const std::size_t payload = 1u + (textured ? 1u : 0u) +
+                                        (fixed ? 0u : 1u);
+            require_payload(gp0_words, index, payload, "GP0 rectangle");
+            lowered.type = GraphicsCommandType::Draw;
+            lowered.primitive = fixed
+                ? GraphicsPrimitive::Sprite
+                : GraphicsPrimitive::Rectangle;
+            lowered.textured = textured;
+            lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
+            GraphicsVertex vertex = make_vertex(gp0_words[index++], word);
+            if (textured) {
+                const std::uint32_t uv = gp0_words[index++];
+                vertex.u = uv & 0xffu;
+                vertex.v = (uv >> 8) & 0xffu;
+            }
+            lowered.vertices.push_back(vertex);
+            if (fixed) {
+                const std::uint32_t size =
+                    (command >> 3) & 3u;
+                lowered.rect.width =
+                    static_cast<std::uint16_t>(
+                        size == 1u ? 1u : size == 2u ? 8u : 16u);
+                lowered.rect.height = lowered.rect.width;
+            } else {
+                const std::uint32_t size = gp0_words[index++];
+                lowered.rect.width =
+                    static_cast<std::uint16_t>(size & 0xffffu);
+                lowered.rect.height =
+                    static_cast<std::uint16_t>(size >> 16);
+            }
+            lowered.state = result.state;
+            result.commands.push_back(lowered);
+            continue;
+        }
 
         switch (command) {
         case 0xE1: {
@@ -308,105 +397,6 @@ GraphicsIr lower_gp0_gp1(
             lowered.first = word & 0xFFFFFFu;
             lowered.state = result.state;
             break;
-        case 0x20:
-        case 0x21:
-        case 0x22:
-        case 0x23: {
-            require_payload(gp0_words, index, 2, "GP0 polygon");
-            lowered.type = GraphicsCommandType::Draw;
-            lowered.primitive = GraphicsPrimitive::Polygon;
-            lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
-            lowered.blend_mode = static_cast<GraphicsBlendMode>((word >> 24) & 3u);
-            lowered.dithering = result.state.dithering;
-            lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
-            lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
-            lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
-            break;
-        }
-        case 0x24:
-        case 0x25:
-        case 0x26:
-        case 0x27: {
-            require_payload(gp0_words, index, 6, "GP0 textured polygon");
-            lowered.type = GraphicsCommandType::Draw;
-            lowered.primitive = GraphicsPrimitive::TexturedPolygon;
-            lowered.textured = true;
-            lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
-            lowered.color_mode = ((word >> 24) & 1u)
-                ? GraphicsColorMode::Rgb16
-                : GraphicsColorMode::Rgb24;
-            for (int vertex_index = 0; vertex_index < 3; ++vertex_index) {
-                const std::uint32_t position = gp0_words[index++];
-                const std::uint32_t uv = gp0_words[index++];
-                GraphicsVertex vertex = make_vertex(position, word);
-                vertex.u = uv & 0xFFu;
-                vertex.v = (uv >> 8) & 0xFFu;
-                lowered.vertices.push_back(vertex);
-            }
-            break;
-        }
-        case 0x28:
-        case 0x29:
-        case 0x2C:
-        case 0x2D: {
-            require_payload(gp0_words, index, 2, "GP0 variable rectangle");
-            lowered.type = GraphicsCommandType::Draw;
-            lowered.primitive = GraphicsPrimitive::Rectangle;
-            lowered.textured = (command & 4u) != 0u;
-            lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
-            lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
-            lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
-            break;
-        }
-        case 0x64:
-        case 0x65:
-        case 0x66:
-        case 0x67:
-        case 0x68:
-        case 0x69:
-        case 0x6Au:
-        case 0x6Bu:
-        case 0x70:
-        case 0x71:
-        case 0x72:
-        case 0x73:
-        case 0x74:
-        case 0x75:
-        case 0x76:
-        case 0x77:
-        case 0x78:
-        case 0x79:
-        case 0x7Au:
-        case 0x7Bu:
-        case 0x7Cu:
-        case 0x7Du:
-        case 0x7Eu:
-        case 0x7Fu: {
-            require_payload(gp0_words, index, 1, "GP0 fixed-size rectangle/sprite");
-            lowered.type = GraphicsCommandType::Draw;
-            lowered.primitive = GraphicsPrimitive::Sprite;
-            lowered.textured = ((command & 0x20u) != 0u);
-            lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
-            lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
-            if (lowered.textured) {
-                require_payload(gp0_words, index, 1, "GP0 textured sprite");
-                GraphicsVertex& vertex = lowered.vertices.back();
-                const std::uint32_t uv = gp0_words[index++];
-                vertex.u = uv & 0xFFu;
-                vertex.v = (uv >> 8) & 0xFFu;
-            }
-            break;
-        }
-        case 0x60:
-        case 0x61:
-        case 0x62:
-        case 0x63: {
-            require_payload(gp0_words, index, 1, "GP0 sprite");
-            lowered.type = GraphicsCommandType::Draw;
-            lowered.primitive = GraphicsPrimitive::Sprite;
-            lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
-            break;
-        }
         case 0x40:
         case 0x41:
         case 0x42:

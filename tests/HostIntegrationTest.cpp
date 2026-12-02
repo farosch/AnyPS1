@@ -1172,6 +1172,12 @@ int main()
                     " pending=" + std::to_string(
                         devices.gpu_renderer.packet_words));
             }
+            devices.gpu_write(0x1F801810u, 0x70FF0000u);
+            devices.gpu_write(0x1F801810u, 0x00640064u);
+            if (devices.gpu_vram_data()[107u * 1024u + 107u] == 0u) {
+                throw std::runtime_error(
+                    "fixed-size GP0 sprite did not rasterize");
+            }
             if (devices.gpu_vram_write_count_value() < 1u) {
                 throw std::runtime_error("native GPU VRAM write count did not progress");
             }

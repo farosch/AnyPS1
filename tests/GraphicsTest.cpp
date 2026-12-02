@@ -37,6 +37,32 @@ int main()
             graphics.display_height != 240) {
             throw std::runtime_error("unexpected graphics IR");
         }
+        const anyps1::GraphicsIr primitive_graphics =
+            anyps1::lower_gp0_gp1(
+                {
+                    0x38FF0000u,
+                    0x00000000u,
+                    0x0000FF00u,
+                    0x00000010u,
+                    0x00FF0000u,
+                    0x00100010u,
+                    0x00FFFFFFu,
+                    0x00100000u,
+                    0x70808080u,
+                    0x00200020u
+                },
+                {});
+        if (primitive_graphics.commands.size() != 2u ||
+            primitive_graphics.commands[0].primitive !=
+                anyps1::GraphicsPrimitive::Polygon ||
+            primitive_graphics.commands[0].vertices.size() != 4u ||
+            primitive_graphics.commands[1].primitive !=
+                anyps1::GraphicsPrimitive::Sprite ||
+            primitive_graphics.commands[1].rect.width != 8u ||
+            primitive_graphics.commands[1].rect.height != 8u) {
+            throw std::runtime_error(
+                "GP0 quad/sprite resource plan semantics diverged");
+        }
 
         const anyps1::VulkanResourcePlan plan =
             anyps1::lower_graphics_ir_to_vulkan(
