@@ -14,11 +14,21 @@ class LoweringInventoryTest(unittest.TestCase):
         fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
 
         linux = (
-            ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
-        ).read_text(encoding="utf-8")
+            "\n".join(
+                path.read_text(encoding="utf-8")
+                for path in sorted(
+                    (ROOT / "src" / "lowering").glob("*Linux*.cpp")
+                )
+            )
+        )
         windows = (
-            ROOT / "src" / "lowering" / "MipsWindowsLowerer.cpp"
-        ).read_text(encoding="utf-8")
+            "\n".join(
+                path.read_text(encoding="utf-8")
+                for path in sorted(
+                    (ROOT / "src" / "lowering").glob("*Windows*.cpp")
+                )
+            )
+        )
 
         mips_patterns = {
             "j": ("0x02", "0x02"),
@@ -119,11 +129,11 @@ class LoweringInventoryTest(unittest.TestCase):
             "Shared lowering must provide bounded native emission chunks",
         )
         linux_text = (
-            ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
-        ).read_text(encoding="utf-8")
+            linux
+        )
         windows_text = (
-            ROOT / "src" / "lowering" / "MipsWindowsLowerer.cpp"
-        ).read_text(encoding="utf-8")
+            windows
+        )
         self.assertIn(
             ".supported",
             windows_text,
@@ -180,9 +190,9 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux audio must consume the shared SPU runtime",
         )
         self.assertIn(
-            "spu_runtime_source",
+            "host/SpuRuntime.h",
             windows_text,
-            "Windows audio must embed the shared SPU runtime",
+            "Windows audio must compile the shared SPU runtime directly",
         )
         self.assertIn(
             "spu_runtime.write(address,value)",
@@ -195,9 +205,9 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows audio must use the shared ADPCM/ADSR mixer",
         )
         self.assertIn(
-            "xa_adpcm_source",
+            "audio/XaAdpcm.h",
             windows_text,
-            "Windows XA decoding must use the shared decoder",
+            "Windows XA decoding must compile the shared decoder directly",
         )
         self.assertNotIn(
             "spu_voice_pitch_native",
@@ -210,9 +220,9 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux DMA must consume the shared DMA runtime",
         )
         self.assertIn(
-            "dma_runtime_source",
+            "host/DmaRuntime.h",
             windows_text,
-            "Windows DMA must embed the shared DMA runtime",
+            "Windows DMA must compile the shared DMA runtime directly",
         )
         self.assertIn(
             "dma_runtime.transfer_spu(",
@@ -230,9 +240,9 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux timers must consume the shared timer runtime",
         )
         self.assertIn(
-            "timer_runtime_source",
+            "host/TimerRuntime.h",
             windows_text,
-            "Windows timers must embed the shared timer runtime",
+            "Windows timers must compile the shared timer runtime directly",
         )
         self.assertNotIn(
             "dma_channel_source_native",
@@ -240,9 +250,9 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows lowering must not retain a parallel DMA channel state",
         )
         self.assertIn(
-            "pad_runtime_source",
+            "input/PadRuntime.h",
             windows_text,
-            "Windows PAD buffers must embed the shared PAD runtime",
+            "Windows PAD buffers must compile the shared PAD runtime directly",
         )
         self.assertIn(
             "pad_runtime.update(",
@@ -329,21 +339,29 @@ class LoweringInventoryTest(unittest.TestCase):
                 f"Real-time GPU rendering lacks {renderer_feature}",
             )
 
-        linux_text = (
-            ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
-        ).read_text(encoding="utf-8")
-        windows_text = (
-            ROOT / "src" / "lowering" / "MipsWindowsLowerer.cpp"
-        ).read_text(encoding="utf-8")
-        host_text = (
-            ROOT / "src" / "host" / "HostServices.cpp"
-        ).read_text(encoding="utf-8")
+        linux_text = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted(
+                (ROOT / "src" / "lowering").glob("*Linux*.cpp")
+            )
+        )
+        windows_text = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted(
+                (ROOT / "src" / "lowering").glob("*Windows*.cpp")
+            )
+        )
+        host_text = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((ROOT / "src" / "host").glob("*.cpp"))
+        )
         abi_text = (
             ROOT / "src" / "host" / "NativeHostAbi.cpp"
         ).read_text(encoding="utf-8")
-        host_header = (
-            ROOT / "src" / "host" / "HostServices.h"
-        ).read_text(encoding="utf-8")
+        host_header = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((ROOT / "src" / "host").glob("*.h"))
+        )
         self.assertIn(
             "GpuRenderer.h",
             (
@@ -352,9 +370,9 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux native relinking must use the shared GPU renderer",
         )
         self.assertIn(
-            "gpu_renderer_source",
+            "host/GpuRenderer.h",
             windows_text,
-            "Windows native relinking must embed the shared GPU renderer",
+            "Windows native relinking must compile the shared GPU renderer directly",
         )
         self.assertIn(
             "SDL_HINT_RENDER_DRIVER",
@@ -402,9 +420,9 @@ class LoweringInventoryTest(unittest.TestCase):
             "Reusable BIOS dispatch must emit a complete block with fallback",
         )
         self.assertIn(
-            "interrupt_runtime_source",
+            "host/InterruptRuntime.h",
             windows_text,
-            "Windows must embed the shared interrupt runtime source",
+            "Windows must compile the shared interrupt runtime directly",
         )
         self.assertIn(
             "anyps1_host_loop_plan_interrupt_dispatch",

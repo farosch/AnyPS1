@@ -1,0 +1,288 @@
+#include "host/SdlHostRuntime.h"
+
+#include <SDL3/SDL.h>
+#include <array>
+#include <cstring>
+#include <memory>
+#include <string>
+namespace anyps1 {
+struct SdlHostRuntime::Impl {
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    SDL_Texture* framebuffer = nullptr;
+    std::uint32_t framebuffer_width = 0u;
+    std::uint32_t framebuffer_height = 0u;
+    SDL_AudioStream* audio = nullptr;
+    bool initialized = false;
+    bool closed = false;
+};
+
+SdlHostRuntime::SdlHostRuntime()
+    : impl_(std::make_unique<Impl>())
+{
+}
+
+SdlHostRuntime::~SdlHostRuntime()
+{
+    shutdown();
+
+}
+
+bool SdlHostRuntime::initialize(
+    const std::string& title,
+    std::uint32_t width,
+    std::uint32_t height,
+    std::string& error)
+{
+    if (impl_->initialized) {
+        error.clear();
+        return true;
+    }
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD |
+                  SDL_INIT_EVENTS)) {
+        error = "cannot initialize SDL host runtime: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    if (!SDL_SetHint(SDL_HINT_RENDER_DRIVER, "vulkan")) {
+        error = "cannot require the Vulkan SDL renderer";
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+        return false;
+    }
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    if (!SDL_CreateWindowAndRenderer(
+            title.c_str(),
+            static_cast<int>(width),
+            static_cast<int>(height),
+            SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN,
+            &window,
+            &renderer)) {
+        error = "cannot create SDL host window: " +
+            std::string(SDL_GetError());
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+        return false;
+    }
+    if (std::strcmp(SDL_GetRendererName(renderer), "vulkan") != 0) {
+        error = "SDL selected a non-Vulkan renderer";
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+        return false;
+    }
+    impl_->window = window;
+    impl_->renderer = renderer;
+    impl_->framebuffer = SDL_CreateTexture(
+        renderer,
+        SDL_PIXELFORMAT_ABGR8888,
+        SDL_TEXTUREACCESS_STREAMING,
+        1024,
+        512);
+    impl_->framebuffer_width = 1024u;
+    impl_->framebuffer_height = 512u;
+    if (impl_->framebuffer == nullptr) {
+        error = "cannot create framebuffer texture: " +
+            std::string(SDL_GetError());
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        impl_->window = nullptr;
+        impl_->renderer = nullptr;
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+        return false;
+    }
+
+    SDL_AudioSpec spec{};
+    spec.freq = 44100;
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = 2;
+    impl_->audio = SDL_OpenAudioDeviceStream(
+        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+        &spec,
+        nullptr,
+        nullptr);
+    if (impl_->audio == nullptr) {
+        error = "cannot open SDL audio stream: " +
+            std::string(SDL_GetError());
+        SDL_DestroyTexture(impl_->framebuffer);
+        SDL_DestroyRenderer(impl_->renderer);
+        SDL_DestroyWindow(impl_->window);
+        impl_->framebuffer = nullptr;
+        impl_->renderer = nullptr;
+        impl_->window = nullptr;
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+        return false;
+    }
+
+    impl_->initialized = true;
+    impl_->closed = false;
+    error.clear();
+    return true;
+}
+
+bool SdlHostRuntime::poll_events(std::string& error)
+{
+    if (!impl_->initialized) {
+        error = "SDL host runtime is not initialized";
+        return false;
+    }
+    SDL_PumpEvents();
+    std::array<SDL_Event, 128u> events{};
+    const int count = SDL_PeepEvents(
+        events.data(),
+        static_cast<int>(events.size()),
+        SDL_PEEKEVENT,
+        SDL_EVENT_FIRST,
+        SDL_EVENT_LAST);
+    for (int index = 0; index < count; ++index) {
+        if (events[index].type == SDL_EVENT_QUIT) {
+            impl_->closed = true;
+        }
+    }
+    error.clear();
+    return true;
+}
+
+bool SdlHostRuntime::should_close() const
+{
+    return impl_->closed;
+}
+
+bool SdlHostRuntime::present_framebuffer(
+    const std::uint32_t* pixels,
+    std::uint32_t width,
+    std::uint32_t height,
+    std::string& error)
+{
+    if (!impl_->initialized || impl_->renderer == nullptr ||
+        impl_->framebuffer == nullptr) {
+        error = "SDL framebuffer runtime is not initialized";
+        return false;
+    }
+    if (pixels == nullptr) {
+        error = "SDL framebuffer pixels are null";
+        return false;
+    }
+    if (width != impl_->framebuffer_width ||
+        height != impl_->framebuffer_height) {
+        SDL_Texture* replacement = SDL_CreateTexture(
+            impl_->renderer,
+            SDL_PIXELFORMAT_ABGR8888,
+            SDL_TEXTUREACCESS_STREAMING,
+            static_cast<int>(width),
+            static_cast<int>(height));
+        if (replacement == nullptr) {
+            error = "cannot resize framebuffer texture: " +
+                std::string(SDL_GetError());
+            return false;
+        }
+        SDL_DestroyTexture(impl_->framebuffer);
+        impl_->framebuffer = replacement;
+        impl_->framebuffer_width = width;
+        impl_->framebuffer_height = height;
+    }
+    if (!SDL_UpdateTexture(
+            impl_->framebuffer,
+            nullptr,
+            pixels,
+            static_cast<int>(width * sizeof(std::uint32_t)))) {
+        error = "cannot update framebuffer texture: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    if (!SDL_RenderClear(impl_->renderer)) {
+        error = "cannot clear SDL framebuffer: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    if (!SDL_RenderTexture(
+            impl_->renderer,
+            impl_->framebuffer,
+            nullptr,
+            nullptr)) {
+        error = "cannot render SDL framebuffer: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    if (!SDL_RenderPresent(impl_->renderer)) {
+        error = "cannot present SDL framebuffer: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    (void)height;
+    error.clear();
+    return true;
+}
+
+bool SdlHostRuntime::set_window_title(
+    const std::string& title,
+    std::string& error)
+{
+    if (!impl_->initialized || impl_->window == nullptr) {
+        error = "SDL window is not initialized";
+        return false;
+    }
+    if (!SDL_SetWindowTitle(impl_->window, title.c_str())) {
+        error = "cannot set SDL window title: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
+bool SdlHostRuntime::queue_audio(
+    const std::int16_t* samples,
+    std::size_t sample_count,
+    std::string& error)
+{
+    if (!impl_->initialized || impl_->audio == nullptr) {
+        error = "SDL audio runtime is not initialized";
+        return false;
+    }
+    if (samples == nullptr && sample_count != 0) {
+        error = "SDL audio samples are null";
+        return false;
+    }
+    if (sample_count == 0) {
+        error.clear();
+        return true;
+    }
+    if (!SDL_PutAudioStreamData(
+            impl_->audio,
+            samples,
+            static_cast<int>(sample_count * sizeof(std::int16_t)))) {
+        error = "cannot queue SDL audio samples: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    SDL_ResumeAudioStreamDevice(impl_->audio);
+    error.clear();
+    return true;
+}
+
+void SdlHostRuntime::shutdown()
+{
+    if (impl_ == nullptr) return;
+    if (impl_->audio != nullptr) {
+        SDL_DestroyAudioStream(impl_->audio);
+        impl_->audio = nullptr;
+    }
+    if (impl_->framebuffer != nullptr) {
+        SDL_DestroyTexture(impl_->framebuffer);
+        impl_->framebuffer = nullptr;
+    }
+    if (impl_->renderer != nullptr) {
+        SDL_DestroyRenderer(impl_->renderer);
+        impl_->renderer = nullptr;
+    }
+    if (impl_->window != nullptr) {
+        SDL_DestroyWindow(impl_->window);
+        impl_->window = nullptr;
+    }
+    if (impl_->initialized) {
+        SDL_Quit();
+        impl_->initialized = false;
+    }
+}
+
+}

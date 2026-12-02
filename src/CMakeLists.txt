@@ -28,32 +28,22 @@ add_library(anyps1_executable
 
 target_compile_definitions(anyps1_executable PRIVATE
     ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}"
+    ANYPS1_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     $<$<CONFIG:Debug>:ANYPS1_DEBUG_CRT>)
 
 add_library(anyps1_lowering
     lowering/NativeLoweringIr.cpp
     lowering/MipsLowerer.cpp
+    lowering/NativeLoweringCommon.cpp
+    lowering/LinuxAssemblyOutput.cpp
+    lowering/LinuxRuntimeSource.cpp
     lowering/MipsLinuxLowerer.cpp
+    lowering/WindowsRuntimeSource.cpp
     lowering/MipsWindowsLowerer.cpp
     lowering/MipsLoweringSupport.cpp
     lowering/UnsupportedInstructions.cpp
     lowering/PayloadRegion.cpp
 )
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS host/GpuDma.h host/GpuUpload.h host/GpuRenderer.h host/JoyPort.h host/SpuRuntime.h host/DmaRuntime.h host/TimerRuntime.h host/CdStatusPort.h host/MdecPort.h host/InterruptRuntime.h audio/XaAdpcm.h)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/GpuUpload.h" GPU_UPLOAD_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/GpuRenderer.h" GPU_RENDERER_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/JoyPort.h" JOY_PORT_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/SpuRuntime.h" SPU_RUNTIME_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/audio/XaAdpcm.h" XA_ADPCM_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/DmaRuntime.h" DMA_RUNTIME_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/TimerRuntime.h" TIMER_RUNTIME_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/input/PadRuntime.h" PAD_RUNTIME_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/MdecPort.h" MDEC_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/CdStatusPort.h" CD_STATUS_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/GpuDma.h" GPU_DMA_SOURCE)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/InterruptRuntime.h" INTERRUPT_RUNTIME_SOURCE)
-configure_file(lowering/NativeDeviceSources.h.in
-    "${CMAKE_BINARY_DIR}/generated/NativeDeviceSources.h" @ONLY)
 target_compile_definitions(anyps1_lowering PRIVATE
     ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}")
 add_library(anyps1_gte
@@ -71,8 +61,12 @@ add_library(anyps1_input
 )
 
 add_library(anyps1_host
+    host/BiosServices.cpp
+    host/HostStorage.cpp
     host/HostServices.cpp
+    host/NativeHostRuntime.cpp
     host/NativeHostAbi.cpp
+    host/SdlHostRuntime.cpp
 )
 
 add_library(anyps1_host_media

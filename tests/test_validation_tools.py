@@ -248,7 +248,9 @@ class BuildMatrixTest(unittest.TestCase):
         workflow = (
             root / ".github" / "workflows" / "ci.yml"
         ).read_text(encoding="utf-8")
-        self.assertNotIn("runs-on: windows", workflow)
+        self.assertIn("runs-on: windows-2022", workflow)
+        self.assertNotIn("./tools/build.sh", workflow.split(
+            "test-windows-native:", 1)[1])
         self.assertNotIn("apt-get", workflow)
         lock = json.loads(
             (root / "tools" / "toolchain.lock.json").read_text(
@@ -325,7 +327,10 @@ class RealAudioInventoryTest(unittest.TestCase):
             "analyze_real_audio_cross_game", script)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        executables = module.boot_executables(root / "references")
+        references = root / "references"
+        if not references.is_dir():
+            self.skipTest("optional local reference games are not available")
+        executables = module.boot_executables(references)
         self.assertTrue(executables)
         for executable in executables:
             evidence = module.executable_hardware_evidence(executable)

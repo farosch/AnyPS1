@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -148,7 +149,10 @@ public:
 
 private:
     struct Impl;
-    Impl* impl_;
+    std::unique_ptr<Impl> impl_;
+
+    VulkanSwapchainRuntime(const VulkanSwapchainRuntime&) = delete;
+    VulkanSwapchainRuntime& operator=(const VulkanSwapchainRuntime&) = delete;
 };
 
 GraphicsIr lower_gp0_gp1(
