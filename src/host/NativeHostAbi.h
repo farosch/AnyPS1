@@ -64,8 +64,13 @@ void anyps1_host_loop_trace_bios_gap(
 void anyps1_host_loop_trace_mmio_store(
     std::uint32_t guest_pc,
     std::uint32_t address,
-    std::uint32_t value);
+    std::uint32_t value,
+    std::uint32_t guest_ra);
 void anyps1_host_loop_trace_ram_store(
+    std::uint32_t guest_pc,
+    std::uint32_t address,
+    std::uint32_t value);
+void anyps1_host_loop_trace_ram_load(
     std::uint32_t guest_pc,
     std::uint32_t address,
     std::uint32_t value);

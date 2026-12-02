@@ -26,9 +26,11 @@ inline Ps1InterruptDispatchAction plan_ps1_interrupt_dispatch(
         (interrupt_status & interrupt_mask) == 0u) {
         return Ps1InterruptDispatchAction::None;
     }
+    if (irq_buffer == 0u) {
+        return Ps1InterruptDispatchAction::None;
+    }
     const uint32_t physical = irq_buffer & 0x1FFFFFFFu;
-    if (irq_buffer == 0u ||
-        (physical & 3u) != 0u ||
+    if ((physical & 3u) != 0u ||
         physical > 0x00200000u - 48u) {
         return Ps1InterruptDispatchAction::InvalidBuffer;
     }

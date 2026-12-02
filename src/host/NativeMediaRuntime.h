@@ -79,7 +79,7 @@ struct NativeDmaRuntimeState : DmaRuntime {};
 struct NativeDeviceSchedulerState : TimerRuntime {
     std::uint32_t frame_cycles = 0;
     std::uint32_t interrupt_status = 0;
-    std::uint32_t interrupt_mask = 0;
+    std::uint32_t interrupt_mask = 0x7ffu;
 };
 
 struct NativeMediaRuntime

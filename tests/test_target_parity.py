@@ -427,6 +427,16 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux IRQ state must preserve MIPS load-delay scheduling",
         )
         self.assertIn(
+            'else if (access_size == 2u) source << "andl $0xffff, %esi',
+            linux_text,
+            "Linux halfword MMIO stores must not retain upper register bits",
+        )
+        self.assertIn(
+            "else if(opcode==0x29u)value&=0xffffu",
+            windows_text,
+            "Windows halfword MMIO stores must match Linux width semantics",
+        )
+        self.assertIn(
             "irq_saved_regs:\\n.skip 1088",
             linux_text,
             "Linux IRQ state must support bounded nested callbacks",

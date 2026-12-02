@@ -435,6 +435,9 @@ int main()
                 0u, 5u, 0u, 0x401u, 0x80010000u, 0u) !=
                 anyps1::Ps1InterruptDispatchAction::None ||
             anyps1::plan_ps1_interrupt_dispatch(
+                0u, 5u, 4u, 0x401u, 0u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::None ||
+            anyps1::plan_ps1_interrupt_dispatch(
                 0u, 5u, 4u, 0x400u, 0x80010000u, 0u) !=
                 anyps1::Ps1InterruptDispatchAction::None ||
             anyps1::plan_ps1_interrupt_dispatch(
@@ -524,6 +527,10 @@ int main()
         }
         {
             anyps1::NativeMediaRuntime devices;
+            if (devices.read(0x1F801074u) != 0x7ffu) {
+                throw std::runtime_error(
+                    "PS-X executable handoff did not enable the BIOS IRQ mask");
+            }
             if (!devices.write(0x1F801801u, 0x0eu) ||
                 devices.write(0x1F801802u, 0x80u) ||
                 devices.write(0x1F801801u, 0x0eu) ||

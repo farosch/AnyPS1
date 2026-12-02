@@ -1720,6 +1720,20 @@ void MipsLinuxLowerer::lower(
             else if (opcode == 0x23) source << "movl (%rbx,%rcx), %edx\n";
             else if (opcode == 0x24) source << "movzbl (%rbx,%rcx), %edx\n";
             else source << "movzwl (%rbx,%rcx), %edx\n";
+            if (trace_ram_address != 0u) {
+                source << "cmpl $0x" << std::hex << trace_ram_address
+                       << std::dec << ", %ecx\n";
+                source << "jne ram_load_trace_done_" << std::hex << address
+                       << std::dec << "\n";
+                source << "pushq %rdx\n";
+                source << "movl $" << address << ", %edi\n";
+                source << "movl %ecx, %esi\n";
+                source << "movl %edx, %edx\n";
+                source << "call anyps1_host_loop_trace_ram_load\n";
+                source << "popq %rdx\n";
+                source << "ram_load_trace_done_" << std::hex << address
+                       << std::dec << ":\n";
+            }
             emit_schedule_load(rt);
             source << "mmio_load_done_" << std::hex << address << std::dec << ": \n";
         } else if (opcode == 0x28 || opcode == 0x29 || opcode == 0x2B) {
@@ -1749,10 +1763,15 @@ void MipsLinuxLowerer::lower(
             source << "movl $" << address << ", %edi\n";
             source << "movl %ecx, %esi\n";
             source << "movl " << rt * 4 << "(%r12), %edx\n";
+            if (access_size == 1u) source << "andl $0xff, %edx\n";
+            else if (access_size == 2u) source << "andl $0xffff, %edx\n";
+            source << "movl 124(%r12), %ecx\n";
             source << "call anyps1_host_loop_trace_mmio_store\n";
             source << "movl %r15d, %ecx\n";
             source << "movl %ecx, %edi\n";
             source << "movl " << rt * 4 << "(%r12), %esi\n";
+            if (access_size == 1u) source << "andl $0xff, %esi\n";
+            else if (access_size == 2u) source << "andl $0xffff, %esi\n";
             source << "leaq ram(%rip), %rdx\n";
             source << "call anyps1_host_loop_mmio_write\n";
             source << "cmpl $0, %eax\n";
@@ -1760,6 +1779,8 @@ void MipsLinuxLowerer::lower(
             source << "cmpl $0x1F801070, %r15d\n";
             source << "jne mmio_store_done_" << std::hex << address << std::dec << "\n";
             source << "movl " << rt * 4 << "(%r12), %eax\n";
+            if (access_size == 1u) source << "andl $0xff, %eax\n";
+            else if (access_size == 2u) source << "andl $0xffff, %eax\n";
             source << "andl %eax, irq_last_status(%rip)\n";
             source << "jmp mmio_store_done_" << std::hex << address << std::dec << "\n";
             source << "ram_store_" << std::hex << address << std::dec << ": \n";
@@ -1778,7 +1799,9 @@ void MipsLinuxLowerer::lower(
                 source << "movl $" << address << ", %edi\n";
                 source << "movl %ecx, %esi\n";
                 source << "movl " << rt * 4 << "(%r12), %edx\n";
+                source << "pushq %rcx\n";
                 source << "call anyps1_host_loop_trace_ram_store\n";
+                source << "popq %rcx\n";
                 source << "ram_trace_done_" << std::hex << address
                        << std::dec << ": \n";
             }

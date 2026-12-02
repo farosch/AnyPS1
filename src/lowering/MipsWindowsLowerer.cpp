@@ -1187,6 +1187,8 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             }
             if(load)value=host_mmio_read(ea);
             else{
+                if(opcode==0x28u)value&=0xffu;
+                else if(opcode==0x29u)value&=0xffffu;
                 int status=host_mmio_write(ea,value);
                 if(status){
                     write_windows_trace("mmio_store_error_address=",ea);
