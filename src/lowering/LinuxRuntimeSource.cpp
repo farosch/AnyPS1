@@ -295,6 +295,13 @@ void emit_linux_runtime_prelude(
     source << "call anyps1_host_loop_trace_runtime_gap\n";
     source << "mov $14, %edi\nmov $60, %eax\nsyscall\n";
     source << "unsupported_jump_exit:\n";
+    source << "movl trace_source_pc(%rip), %edi\n";
+    source << "movl trace_target_register(%rip), %esi\n";
+    source << "movl trace_target_value(%rip), %edx\n";
+    source << "leaq regs(%rip), %rcx\n";
+    source << "leaq ram(%rip), %r8\n";
+    source << "movl trace_stack_depth(%rip), %r9d\n";
+    source << "call anyps1_host_loop_trace_indirect_call\n";
     source << "movl $15, %edi\n";
     source << "movl current_guest_pc(%rip), %esi\n";
     source << "movl trace_target_register(%rip), %edx\n";
