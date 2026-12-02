@@ -1,6 +1,7 @@
 #pragma once
 constexpr char gpu_dma_source[] = R"gpu(@GPU_DMA_SOURCE@)gpu";
 constexpr char gpu_upload_source[] = R"upload(@GPU_UPLOAD_SOURCE@)upload";
+constexpr char gpu_renderer_source[] = R"gpu_render(@GPU_RENDERER_SOURCE@)gpu_render";
 constexpr char cd_status_source[] = R"cd(@CD_STATUS_SOURCE@)cd";
 constexpr char mdec_source[] = R"mdec(@MDEC_SOURCE@)mdec";
 constexpr char interrupt_runtime_source[] = R"irq(@INTERRUPT_RUNTIME_SOURCE@)irq";

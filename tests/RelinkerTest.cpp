@@ -403,7 +403,7 @@ int main(int argc, char** argv)
             source_text.find("0x16762004u") == std::string::npos ||
             source_text.find("gpu_frame_native") == std::string::npos ||
             source_text.find("gpu_vram_native") == std::string::npos ||
-            source_text.find("gpu_fill_rect") == std::string::npos ||
+            source_text.find("Ps1GpuRenderer") == std::string::npos ||
             source_text.find("uint32_t display_width=gpu_display_width_native") == std::string::npos ||
             source_text.find("runtime_vram_checksum_native") == std::string::npos ||
             source_text.find("unsupported_bios_vector") == std::string::npos ||

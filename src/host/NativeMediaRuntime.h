@@ -1,5 +1,6 @@
 #pragma once
 #include "host/CdStatusPort.h"
+#include "host/GpuRenderer.h"
 #include "host/GpuUpload.h"
 #include "host/MdecPort.h"
 
@@ -117,6 +118,7 @@ struct NativeMediaRuntime {
     std::uint32_t gpu_copy_step = 0u;
     std::uint32_t presented_vblank_count = 0;
     std::vector<std::uint16_t> gpu_vram;
+    Ps1GpuRenderer gpu_renderer;
 
     NativeMediaRuntime()
     {

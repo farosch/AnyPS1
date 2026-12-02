@@ -222,6 +222,22 @@ class LoweringInventoryTest(unittest.TestCase):
                 graphics_text,
                 f"GP1 command {gp1} is missing from shared GPU lowering",
             )
+        renderer_text = (
+            ROOT / "src" / "host" / "GpuRenderer.h"
+        ).read_text(encoding="utf-8")
+        for renderer_feature in (
+            "draw_polygon",
+            "draw_rectangle",
+            "draw_line",
+            "texture_texel",
+            "texture_depth",
+            "draw_mask_check",
+        ):
+            self.assertIn(
+                renderer_feature,
+                renderer_text,
+                f"Real-time GPU rendering lacks {renderer_feature}",
+            )
 
         linux_text = (
             ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
@@ -235,6 +251,18 @@ class LoweringInventoryTest(unittest.TestCase):
         host_header = (
             ROOT / "src" / "host" / "HostServices.h"
         ).read_text(encoding="utf-8")
+        self.assertIn(
+            "GpuRenderer.h",
+            (
+                ROOT / "src" / "host" / "NativeMediaRuntime.h"
+            ).read_text(encoding="utf-8"),
+            "Linux native relinking must use the shared GPU renderer",
+        )
+        self.assertIn(
+            "gpu_renderer_source",
+            windows_text,
+            "Windows native relinking must embed the shared GPU renderer",
+        )
         self.assertIn(
             "is_supported_ps1_bios_call",
             host_text,

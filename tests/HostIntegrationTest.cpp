@@ -1134,6 +1134,44 @@ int main()
                 devices.gpu_vram_data()[20u * 1024u + 10u] == 0u) {
                 throw std::runtime_error("triangle rasterization omitted a vertex");
             }
+            devices.gpu_write(0x1F801810u, 0x38FF0000u);
+            devices.gpu_write(0x1F801810u, 0x00040004u);
+            devices.gpu_write(0x1F801810u, 0x0000FF00u);
+            devices.gpu_write(0x1F801810u, 0x0004000Cu);
+            devices.gpu_write(0x1F801810u, 0x00FF0000u);
+            devices.gpu_write(0x1F801810u, 0x000C000Cu);
+            devices.gpu_write(0x1F801810u, 0x00FFFFFFu);
+            devices.gpu_write(0x1F801810u, 0x000C0004u);
+            if (devices.gpu_vram_data()[8u * 1024u + 8u] == 0u) {
+                throw std::runtime_error(
+                    "shared shaded quad did not rasterize");
+            }
+            devices.gpu_vram[40u * 1024u + 40u] = 0x1234u;
+            devices.gpu_vram[40u * 1024u + 41u] = 0x4567u;
+            devices.gpu_vram[41u * 1024u + 40u] = 0x2345u;
+            devices.gpu_vram[41u * 1024u + 41u] = 0x6789u;
+            devices.gpu_write(0x1F801810u, 0xE1000100u);
+            devices.gpu_write(0x1F801810u, 0x2D808080u);
+            devices.gpu_write(0x1F801810u, 0x00320032u);
+            devices.gpu_write(0x1F801810u, 0x00002828u);
+            devices.gpu_write(0x1F801810u, 0x00320034u);
+            devices.gpu_write(0x1F801810u, 0x01002829u);
+            devices.gpu_write(0x1F801810u, 0x00340034u);
+            devices.gpu_write(0x1F801810u, 0x00002929u);
+            devices.gpu_write(0x1F801810u, 0x00340032u);
+            devices.gpu_write(0x1F801810u, 0x00002829u);
+            if (devices.gpu_vram_data()[50u * 1024u + 50u] != 0x1234u ||
+                devices.gpu_vram_data()[50u * 1024u + 52u] != 0x4567u) {
+                throw std::runtime_error(
+                    "shared textured quad did not sample VRAM: " +
+                    std::to_string(
+                        devices.gpu_vram_data()[50u * 1024u + 50u]) +
+                    "/" +
+                    std::to_string(
+                        devices.gpu_vram_data()[50u * 1024u + 52u]) +
+                    " pending=" + std::to_string(
+                        devices.gpu_renderer.packet_words));
+            }
             if (devices.gpu_vram_write_count_value() < 1u) {
                 throw std::runtime_error("native GPU VRAM write count did not progress");
             }

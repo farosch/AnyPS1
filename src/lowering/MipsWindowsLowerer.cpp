@@ -535,11 +535,12 @@ static uint32_t mix_native_spu_audio(){
 }
 )";
     source << mdec_source << "\nstatic anyps1::MdecPort mdec;\n";
+    source << gpu_renderer_source << "\nstatic anyps1::Ps1GpuRenderer gpu_renderer;\n";
     source << "static uint32_t gpu_draw_status_native;\n";
     source << "static uint32_t host_mmio_read(uint32_t address){\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(address>=0x1F801040u&&address<=0x1F80104Cu)return controller_state_native;\n";
-    source << "if(address==0x1F801810u){uint32_t width=gpu_read_width_native?gpu_read_width_native:1u;uint32_t height=gpu_read_height_native?gpu_read_height_native:1u;uint32_t total=width*height;if(gpu_read_cursor_native>=total)return 0u;uint32_t first=gpu_read_cursor_native++;uint32_t fx=(gpu_read_x_native+first%width)&1023u;uint32_t fy=(gpu_read_y_native+first/width)&511u;uint32_t second=0u;if(gpu_read_cursor_native<total){uint32_t second_index=gpu_read_cursor_native++;uint32_t sx=(gpu_read_x_native+second_index%width)&1023u;uint32_t sy=(gpu_read_y_native+second_index/width)&511u;second=gpu_vram_native[sy*1024u+sx];}return gpu_vram_native[fy*1024u+fx]|(second<<16);}\n";
+    source << "if(address==0x1F801810u){gpu_renderer.vram=gpu_vram_native;return gpu_renderer.read_gp0();}\n";
     source << "if(address==0x1F801824u)return mdec.status;\n";
     source << "if(address==0x1F801080u)return mdec.dma_address;if(address==0x1F801084u)return mdec.dma_blocks;if(address==0x1F801088u)return mdec.dma_control;\n";
     source << "if(address==0x1F8010F4u)return dma_interrupt_control_native;\n";
@@ -548,73 +549,15 @@ static uint32_t mix_native_spu_audio(){
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u)return mmio_state[(offset>>2u)];\n";
     source << "if(offset<4096u)return mmio_state[offset>>2u];\n";
     source << "return 0u;}\n";
-    source << "static void gpu_put_pixel(uint32_t x,uint32_t y,uint16_t color){if(x<1024u&&y<512u)gpu_vram_native[y*1024u+x]=color;}\n";
-    source << "static void gpu_fill_rect(uint32_t x,uint32_t y,uint32_t width,uint32_t height,uint16_t color){for(uint32_t yy=y;yy<y+height&&yy<512u;++yy)for(uint32_t xx=x;xx<x+width&&xx<1024u;++xx)gpu_put_pixel(xx,yy,color);}\n";
-    source << "static void gpu_draw_triangle(uint32_t x1,uint32_t y1,uint32_t x2,uint32_t y2,uint32_t x3,uint32_t y3,uint16_t color){uint32_t vx[3]={x1,x2,x3};uint32_t vy[3]={y1,y2,y3};uint32_t miny=y1;if(y2<miny)miny=y2;if(y3<miny)miny=y3;uint32_t maxy=y1;if(y2>maxy)maxy=y2;if(y3>maxy)maxy=y3;for(uint32_t y=miny;y<=maxy&&y<512u;++y){int64_t xs[6];uint32_t count=0;for(uint32_t e=0;e<3u;++e){uint32_t n=(e+1u)%3u;if(vy[e]==vy[n])continue;uint32_t low=vy[e]<vy[n]?vy[e]:vy[n];uint32_t high=vy[e]>vy[n]?vy[e]:vy[n];if(y<low||y>high)continue;int64_t x0=(int64_t)vx[e];int64_t y0=(int64_t)vy[e];int64_t dx=(int64_t)vx[n]-x0;int64_t dy=(int64_t)vy[n]-y0;xs[count++]=x0+((int64_t)y-y0)*dx/dy;}if(count<2u)continue;if(xs[0]>xs[1]){int64_t t=xs[0];xs[0]=xs[1];xs[1]=t;}for(int64_t x=xs[0];x<=xs[1]&&x<1024;x++)if(x>=0)gpu_put_pixel((uint32_t)x,y,color);}}\n";
     source << "static void gpu_copy_ram_to_vram(uint32_t source,uint32_t destination,uint32_t count){uint32_t x=destination&1023u;uint32_t y=(destination>>10)&511u;for(uint32_t i=0;i<count&&i<0x100000u;i+=1u){uint32_t src=source+i*4u;if(src>=0x00200000u)break;uint32_t value=ram[src>>2u];uint32_t dx=(x+(i*2u))&1023u;uint32_t dy=y+((i*2u)/1024u);if(dy<512u){gpu_vram_native[dy*1024u+dx]=(uint16_t)(value&0xffffu);if(dx+1u<1024u)gpu_vram_native[dy*1024u+dx+1u]=(uint16_t)((value>>16)&0xffffu);}}gpu_counter_native+=1u;gpu_vram_write_count_native+=count*2u;}\n";
-    source << R"(static void gpu_vram_to_vram(uint32_t source,uint32_t destination,uint32_t size){
-        uint32_t sx=source&1023u,sy=(source>>16)&511u,dx=destination&1023u,dy=(destination>>16)&511u;
-        uint32_t w=((size-1u)&1023u)+1u,h=(((size>>16)-1u)&511u)+1u;
-        for(uint32_t y=0;y<h;++y)for(uint32_t x=0;x<w;++x){
-            gpu_vram_native[((dy+y)&511u)*1024u+((dx+x)&1023u)]=gpu_vram_native[((sy+y)&511u)*1024u+((sx+x)&1023u)];
-            ++gpu_vram_write_count_native;
-        }
-    }
-)";
     source << "static int host_mmio_write(uint32_t address,uint32_t value);\n";
     source << gpu_dma_source << "\n";
     source << "static int host_mmio_write(uint32_t address,uint32_t value){\n";
     source << "if(address==0x1F801824u){mdec.write_control(value);return 0;}\n";
     source << "if(address==0x1F801820u){int error=mdec.write_word(value);if(error)write_windows_trace(\"unsupported_mdec_word=\",value);return error;}\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
-    source << "if(address==0x1F801814u&&(value>>24)==0u)gpu_draw_status_native=0;\n";
-    source << "if(address==0x1F801814u){uint32_t command=(value>>24)&255u;uint32_t parameter=value&0x00ffffffu;if(command==0x05u){gpu_display_x_native=parameter&0x3ffu;gpu_display_y_native=(parameter>>10)&0x1ffu;}else if(command==0x06u){uint32_t x1=parameter&0xfffu;uint32_t x2=(parameter>>12)&0xfffu;gpu_display_width_native=x2>=x1?x2-x1+1u:320u;}else if(command==0x07u){uint32_t y1=parameter&0x3ffu;uint32_t y2=(parameter>>10)&0x3ffu;gpu_display_height_native=y2>=y1?y2-y1+1u:240u;}else if(command==0x08u){gpu_display_width_native=(parameter&1u)?640u:320u;gpu_display_height_native=(parameter&0x18u)?480u:240u;}return 0;}\n";
-    source << R"(if(address==0x1F801810u){
-        uint32_t command=value>>24;
-        switch(gpu_gp0_mode_native){
-        case 1:
-            gpu_gp0_x_native=value&0xffffu; gpu_gp0_y_native=value>>16; gpu_gp0_mode_native=2; return 0;
-        case 2:
-            gpu_gp0_width_native=value&0xffffu; gpu_gp0_height_native=value>>16;
-            gpu_fill_rect(gpu_gp0_x_native,gpu_gp0_y_native,gpu_gp0_width_native,gpu_gp0_height_native,(uint16_t)gpu_gp0_color_native);
-            gpu_vram_write_count_native+=gpu_gp0_width_native*gpu_gp0_height_native; gpu_gp0_mode_native=0; return 0;
-        case 3:
-            if(gpu_polygon_step_native==0){gpu_polygon_x0_native=value&0xffffu;gpu_polygon_y0_native=value>>16;++gpu_polygon_step_native;}
-            else if(gpu_polygon_step_native==1){gpu_polygon_x1_native=value&0xffffu;gpu_polygon_y1_native=value>>16;++gpu_polygon_step_native;}
-            else {gpu_draw_triangle(gpu_polygon_x0_native,gpu_polygon_y0_native,gpu_polygon_x1_native,gpu_polygon_y1_native,value&0xffffu,value>>16,(uint16_t)gpu_gp0_color_native);gpu_gp0_mode_native=0;}
-            return 0;
-        case 4:
-            gpu_vram_pending_x_native=value&0xffffu; gpu_vram_pending_y_native=value>>16; gpu_gp0_mode_native=5; return 0;
-        case 5:
-            gpu_upload.begin(gpu_vram_pending_x_native,gpu_vram_pending_y_native,value); gpu_gp0_mode_native=6; return 0;
-        case 6:
-            gpu_vram_write_count_native+=gpu_upload.write(gpu_vram_native,value); ++gpu_counter_native;
-            if(!gpu_upload.remaining)gpu_gp0_mode_native=0;
-            return 0;
-        case 8:
-            if(gpu_polygon_step_native==0){gpu_vram_pending_x_native=value&0xffffu;gpu_vram_pending_y_native=value>>16;++gpu_polygon_step_native;}
-            else if(gpu_polygon_step_native==1){gpu_polygon_x0_native=value&0xffffu;gpu_polygon_y0_native=value>>16;++gpu_polygon_step_native;}
-            else {gpu_vram_to_vram((gpu_vram_pending_y_native<<16)|gpu_vram_pending_x_native,(gpu_polygon_y0_native<<16)|gpu_polygon_x0_native,value);gpu_gp0_mode_native=0;}
-            return 0;
-        case 9:
-            gpu_read_x_native=value&0xffffu;gpu_read_y_native=value>>16;gpu_gp0_mode_native=10;return 0;
-        case 10:
-            gpu_read_width_native=value&0xffffu;gpu_read_height_native=value>>16;gpu_read_cursor_native=0;gpu_gp0_mode_native=0;return 0;
-        }
-        if(command==0xa0u){++gpu_counter_native;gpu_gp0_mode_native=4;}
-        else if(command==0x80u){++gpu_counter_native;gpu_gp0_mode_native=8;gpu_polygon_step_native=0;}
-        else if(command==0xc0u){gpu_gp0_mode_native=9;gpu_read_cursor_native=0;}
-        else if(command>=0x20u&&command<=0x2du){++gpu_counter_native;gpu_gp0_mode_native=3;gpu_polygon_step_native=0;gpu_gp0_color_native=value&0xffffu;}
-        else if(command>=0x60u&&command<=0x7fu){++gpu_counter_native;gpu_gp0_mode_native=1;gpu_gp0_color_native=value&0xffffu;}
-        else if(command==0xe1u)gpu_draw_status_native=(gpu_draw_status_native&0x1800u)|(value&0x7ffu)|((value&0x800u)<<4);
-        else if(command==0xe2u)gpu_draw_y1_native=value&511u;
-        else if(command==0xe3u)gpu_draw_x2_native=value&1023u;
-        else if(command==0xe4u)gpu_draw_y2_native=value&511u;
-        else if(command==0xe5u)gpu_display_x_native=value&1023u;
-        else if(command==0xe6u)gpu_draw_status_native=(gpu_draw_status_native&~0x1800u)|((value&3u)<<11);
-        return 0;
-    }
-)";
+    source << "if(address==0x1F801814u){int status=gpu_renderer.write_gp1(value);gpu_display_x_native=gpu_renderer.display_x;gpu_display_y_native=gpu_renderer.display_y;gpu_display_width_native=gpu_renderer.display_width;gpu_display_height_native=gpu_renderer.display_height;return status;}\n";
+    source << "if(address==0x1F801810u){++gpu_counter_native;int status=gpu_renderer.write_gp0(gpu_vram_native,value);gpu_vram_write_count_native=gpu_renderer.write_count;return status;}\n";
     source << R"(if(address>=0x1F801800u&&address<=0x1F801803u){
         ++cd_counter_native;
         uint32_t previous_cd_command=cd_port.last_command;

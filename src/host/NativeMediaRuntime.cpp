@@ -2,6 +2,7 @@
 #include "host/GpuDma.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace anyps1 {
@@ -32,30 +33,8 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
     if (address == 0x1F801070u) return interrupt_status;
     if (address == 0x1F801074u) return interrupt_mask;
     if (address == 0x1F801810u) {
-        const std::uint32_t width =
-            gpu_read_width == 0u ? 1u : gpu_read_width;
-        const std::uint32_t height =
-            gpu_read_height == 0u ? 1u : gpu_read_height;
-        const std::uint32_t total =
-            width * height;
-        if (gpu_read_cursor >= total) return 0u;
-        const std::uint32_t first = gpu_read_cursor++;
-        const std::uint32_t first_x =
-            (gpu_read_x + first % width) & 1023u;
-        const std::uint32_t first_y =
-            (gpu_read_y + first / width) & 511u;
-        std::uint32_t second = 0u;
-        if (gpu_read_cursor < total) {
-            const std::uint32_t second_index = gpu_read_cursor++;
-            const std::uint32_t second_x =
-                (gpu_read_x + second_index % width) & 1023u;
-            const std::uint32_t second_y =
-                (gpu_read_y + second_index / width) & 511u;
-            second = gpu_vram[second_y * 1024u + second_x];
-        }
-        const std::uint32_t first_color =
-            gpu_vram[first_y * 1024u + first_x];
-        return first_color | (second << 16);
+        gpu_renderer.vram = gpu_vram.data();
+        return gpu_renderer.read_gp0();
     }
     if (address == 0x1F801814u) return 0x1C000000u;
     if (address == 0x1F801824u) return mdec.status;
@@ -185,7 +164,8 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
             } else if (register_offset == 8u) {
                 dma_channel_chcr[channel] = value;
                 if (ram != nullptr && (value & (1u << 24u))) {
-                    return execute_dma_channel(channel, ram);
+                    const int status = execute_dma_channel(channel, ram);
+                    return status;
                 }
             }
             return 0;
@@ -467,216 +447,32 @@ int NativeMediaRuntime::execute_dma_channel(
 
 int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 {
-    if (address == 0x1F801810u || address == 0x1F801814u) {
-        ++gpu_command_count;
-        const std::uint32_t command = (value >> 24) & 0xFFu;
-        if (address == 0x1F801814u) {
-            const std::uint32_t parameter = value & 0x00FFFFFFu;
-            if (command == 0x05u) {
-                gpu_display_x = parameter & 0x3FFu;
-                gpu_display_y = (parameter >> 10) & 0x1FFu;
-            } else if (command == 0x06u) {
-                const std::uint32_t x1 = parameter & 0xFFFu;
-                const std::uint32_t x2 = (parameter >> 12) & 0xFFFu;
-                gpu_display_width =
-                    x2 >= x1 ? x2 - x1 + 1u : 320u;
-            } else if (command == 0x07u) {
-                const std::uint32_t y1 = parameter & 0x3FFu;
-                const std::uint32_t y2 = (parameter >> 10) & 0x3FFu;
-                gpu_display_height =
-                    y2 >= y1 ? y2 - y1 + 1u : 240u;
-            } else if (command == 0x08u) {
-                gpu_display_width = (parameter & 1u) ? 640u : 320u;
-                gpu_display_height = (parameter & 0x18u) ? 480u : 240u;
-            }
-            return 0;
-        }
-        if (gpu_gp0_mode != 0u) {
-            if (gpu_gp0_mode == 7u) {
-                if (gpu_copy_step == 1u) {
-                    gpu_copy_source_x = value & 0xFFFFu;
-                    gpu_copy_source_y = (value >> 16) & 0xFFFFu;
-                    gpu_copy_step = 2u;
-                } else if (gpu_copy_step == 2u) {
-                    gpu_copy_destination_x = value & 0xFFFFu;
-                    gpu_copy_destination_y = (value >> 16) & 0xFFFFu;
-                    gpu_copy_step = 3u;
-                } else if (gpu_copy_step == 3u) {
-                    gpu_copy_width = value & 0xFFFFu;
-                    gpu_copy_height = (value >> 16) & 0xFFFFu;
-                    for (std::uint32_t y = 0u;
-                         y < gpu_copy_height;
-                         ++y) {
-                        for (std::uint32_t x = 0u;
-                             x < gpu_copy_width;
-                             ++x) {
-                            const std::uint32_t source =
-                                ((gpu_copy_source_y + y) & 511u) *
-                                FRAMEBUFFER_WIDTH +
-                                ((gpu_copy_source_x + x) & 1023u);
-                            const std::uint32_t destination =
-                                ((gpu_copy_destination_y + y) & 511u) *
-                                FRAMEBUFFER_WIDTH +
-                                ((gpu_copy_destination_x + x) & 1023u);
-                            gpu_vram[destination] = gpu_vram[source];
-                            ++gpu_vram_write_count;
-                        }
-                    }
-                    gpu_copy_step = 0u;
-                    gpu_gp0_mode = 0u;
-                }
-            } else if (gpu_gp0_mode == 1u) {
-                gpu_gp0_x = value & 0xFFFFu;
-                gpu_gp0_y = (value >> 16) & 0xFFFFu;
-                gpu_gp0_mode = 2u;
-            } else if (gpu_gp0_mode == 2u) {
-                gpu_gp0_width = value & 0xFFFFu;
-                gpu_gp0_height = (value >> 16) & 0xFFFFu;
-                const std::uint32_t width =
-                    gpu_gp0_width == 0u ? 1u : gpu_gp0_width;
-                const std::uint32_t height =
-                    gpu_gp0_height == 0u ? 1u : gpu_gp0_height;
-                for (std::uint32_t y = 0u;
-                     y < height && gpu_gp0_y + y < FRAMEBUFFER_HEIGHT;
-                     ++y) {
-                    for (std::uint32_t x = 0u;
-                         x < width && gpu_gp0_x + x < FRAMEBUFFER_WIDTH;
-                         ++x) {
-                        gpu_vram[(gpu_gp0_y + y) * FRAMEBUFFER_WIDTH +
-                                 gpu_gp0_x + x] =
-                            static_cast<std::uint16_t>(gpu_gp0_color);
-                        ++gpu_vram_write_count;
-                    }
-                }
-                gpu_gp0_mode = 0u;
-            } else if (gpu_gp0_mode == 3u) {
-                if (gpu_polygon_step == 0u) {
-                    gpu_polygon_x0 = value & 0xFFFFu;
-                    gpu_polygon_y0 = (value >> 16) & 0xFFFFu;
-                    gpu_polygon_step = 1u;
-                } else if (gpu_polygon_step == 1u) {
-                    gpu_polygon_x1 = value & 0xFFFFu;
-                    gpu_polygon_y1 = (value >> 16) & 0xFFFFu;
-                    gpu_polygon_step = 2u;
-                } else {
-                    const std::uint32_t x2 = value & 0xFFFFu;
-                    const std::uint32_t y2 = (value >> 16) & 0xFFFFu;
-                    const std::uint32_t min_y =
-                        std::min(gpu_polygon_y0, std::min(gpu_polygon_y1, y2));
-                    const std::uint32_t max_y =
-                        std::max(gpu_polygon_y0, std::max(gpu_polygon_y1, y2));
-                    for (std::uint32_t y = min_y;
-                         y <= max_y && y < FRAMEBUFFER_HEIGHT;
-                         ++y) {
-                        std::array<std::int64_t, 6u> intersections{};
-                        std::size_t intersection_count = 0u;
-                        const std::uint32_t vertices_x[] =
-                            {gpu_polygon_x0, gpu_polygon_x1, x2};
-                        const std::uint32_t vertices_y[] =
-                            {gpu_polygon_y0, gpu_polygon_y1, y2};
-                        for (std::size_t edge = 0u; edge < 3u; ++edge) {
-                            const std::size_t next = (edge + 1u) % 3u;
-                            const std::int64_t edge_y0 =
-                                vertices_y[edge];
-                            const std::int64_t edge_y1 =
-                                vertices_y[next];
-                            if (edge_y0 == edge_y1) continue;
-                            if (y < std::min(vertices_y[edge],
-                                              vertices_y[next]) ||
-                                y > std::max(vertices_y[edge],
-                                              vertices_y[next])) {
-                                continue;
-                            }
-                            const std::int64_t edge_x0 =
-                                vertices_x[edge];
-                            const std::int64_t edge_x1 =
-                                vertices_x[next];
-                            const std::int64_t numerator =
-                                (static_cast<std::int64_t>(y) - edge_y0) *
-                                (edge_x1 - edge_x0);
-                            intersections[intersection_count++] =
-                                edge_x0 +
-                                numerator / (edge_y1 - edge_y0);
-                        }
-                        if (intersection_count < 2u) continue;
-                        std::sort(intersections.begin(),
-                                  intersections.begin() + intersection_count);
-                        std::int64_t left = intersections[0];
-                        std::int64_t right = intersections[1];
-                        for (std::int64_t x = left;
-                             x <= right &&
-                             x < static_cast<std::int64_t>(FRAMEBUFFER_WIDTH);
-                             ++x) {
-                            if (x >= 0) {
-                                gpu_vram[y * FRAMEBUFFER_WIDTH +
-                                         static_cast<std::uint32_t>(x)] =
-                                    static_cast<std::uint16_t>(gpu_gp0_color);
-                                ++gpu_vram_write_count;
-                            }
-                        }
-                    }
-                    gpu_gp0_mode = 0u;
-                    gpu_polygon_step = 0u;
-                }
-            } else if (gpu_gp0_mode == 4u) {
-                gpu_vram_x = value & 0xFFFFu;
-                gpu_vram_y = (value >> 16) & 0xFFFFu;
-                gpu_gp0_mode = 5u;
-            } else if (gpu_gp0_mode == 5u) {
-                gpu_upload.begin(gpu_vram_x, gpu_vram_y, value);
-                gpu_gp0_mode = 6u;
-            } else if (gpu_gp0_mode == 6u) {
-                gpu_vram_write_count += gpu_upload.write(gpu_vram.data(), value);
-                if (!gpu_upload.remaining) gpu_gp0_mode = 0u;
-            } else if (gpu_gp0_mode == 9u) {
-                gpu_read_x = value & 0xFFFFu;
-                gpu_read_y = (value >> 16) & 0xFFFFu;
-                gpu_gp0_mode = 10u;
-            } else if (gpu_gp0_mode == 10u) {
-                gpu_read_width = value & 0xFFFFu;
-                gpu_read_height = (value >> 16) & 0xFFFFu;
-                gpu_read_cursor = 0u;
-                gpu_gp0_mode = 0u;
-            }
-            return 0;
-        }
-        if (command >= 0x60u && command <= 0x7Fu) {
-            gpu_gp0_mode = 1u;
-            gpu_gp0_color = value & 0xFFFFu;
-        } else if (command >= 0x20u && command <= 0x2Du) {
-            gpu_gp0_mode = 3u;
-            gpu_gp0_color = value & 0xFFFFu;
-        } else if (command == 0xA0u) {
-            gpu_gp0_mode = 4u;
-        } else if (command == 0xC0u) {
-            gpu_gp0_mode = 9u;
-            gpu_read_cursor = 0u;
-        } else if (command == 0x80u) {
-            gpu_copy_step = 1u;
-            gpu_gp0_mode = 7u;
-        } else if (command == 0xE1u) {
-            gpu_vram_x = value & 0xFFFFu;
-        } else if (command == 0xE2u) {
-            gpu_draw_x1 = value & 0x3FFu;
-            gpu_draw_y1 = (value >> 10) & 0x3FFu;
-        } else if (command == 0xE3u) {
-            gpu_draw_x2 = value & 0x3FFu;
-            gpu_draw_y2 = (value >> 10) & 0x3FFu;
-        } else if (command == 0xE4u) {
-            gpu_draw_offset_x =
-                static_cast<std::int32_t>(
-                    static_cast<std::int16_t>(value & 0x7FFu));
-            gpu_draw_offset_y =
-                static_cast<std::int32_t>(
-                    static_cast<std::int16_t>((value >> 11) & 0x7FFu));
-        } else if (command == 0xE5u) {
-            gpu_display_x = value & 0xFFFFu;
-        } else if (command == 0xE6u) {
-            gpu_display_y = (value >> 10) & 0xFFFFu;
-        }
-        return 0;
+    if (address != 0x1F801810u && address != 0x1F801814u) return 17;
+    ++gpu_command_count;
+    const int status =
+        address == 0x1F801810u
+            ? gpu_renderer.write_gp0(gpu_vram.data(), value)
+            : gpu_renderer.write_gp1(value);
+    gpu_vram_write_count = gpu_renderer.write_count;
+    gpu_display_x = gpu_renderer.display_x;
+    gpu_display_y = gpu_renderer.display_y;
+    gpu_display_width = gpu_renderer.display_width;
+    gpu_display_height = gpu_renderer.display_height;
+    gpu_draw_x1 = gpu_renderer.draw_x1;
+    gpu_draw_y1 = gpu_renderer.draw_y1;
+    gpu_draw_x2 = gpu_renderer.draw_x2;
+    gpu_draw_y2 = gpu_renderer.draw_y2;
+    gpu_draw_offset_x = gpu_renderer.draw_offset_x;
+    gpu_draw_offset_y = gpu_renderer.draw_offset_y;
+    if (status) {
+        std::fprintf(
+            stderr,
+            "runtime_gpu_write_error address=0x%08x value=0x%08x status=%d\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value),
+            status);
     }
-    return 17;
+    return status;
 }
 
 int NativeMediaRuntime::tick(std::uint32_t cycles)
