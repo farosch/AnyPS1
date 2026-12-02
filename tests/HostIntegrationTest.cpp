@@ -26,30 +26,33 @@ int main()
         {
             anyps1::CdStatusPort cd;
             cd.reading = true;
-            cd.sector_size = 280u;
+            cd.mode = 0xA0u;
             unsigned irq = 0u;
-            std::size_t reads = 0u;
-            if (cd.advance_read(
-                    irq,
-                    [&](std::uint32_t, std::uint8_t*, unsigned) {
-                        ++reads;
-                        return true;
-                    }) != 0 ||
-                reads != 0u) {
-                throw std::runtime_error(
-                    "CD read advanced before the current sector was drained");
-            }
-            cd.sector_size = 0u;
-            if (cd.advance_read(
-                    irq,
-                    [&](std::uint32_t, std::uint8_t*, unsigned) {
-                        ++reads;
-                        return true;
-                    }) != 0 ||
+            unsigned reads = 0u;
+            const auto read_sector =
+                [&](unsigned, unsigned char*, unsigned) {
+                    ++reads;
+                    return true;
+                };
+            if (cd.advance_read_timed(1024u, irq, read_sector) != 0 ||
                 reads != 1u ||
-                cd.staged_size != 2048u) {
+                cd.read_delay_cycles !=
+                    anyps1::CdStatusPort::double_speed_sector_tick_cycles) {
                 throw std::runtime_error(
-                    "CD read did not resume after the sector FIFO drained");
+                    "first double-speed CD sector was not scheduled");
+            }
+            cd.staged_size = 0u;
+            cd.flags = 0u;
+            cd.response_pending = false;
+            if (cd.advance_read_timed(
+                    anyps1::CdStatusPort::double_speed_sector_tick_cycles - 1u,
+                    irq,
+                    read_sector) != 0 ||
+                reads != 1u ||
+                cd.advance_read_timed(1u, irq, read_sector) != 0 ||
+                reads != 2u) {
+                throw std::runtime_error(
+                    "CD sector delivery ignored the media-rate interval");
             }
         }
         std::uint32_t normalized_guest_buffer = 0u;
@@ -1720,18 +1723,10 @@ int main()
             port.write(3, 128, irq);
             (void)port.read(2);
             acknowledge();
-            if (port.advance_read(irq, read_sector) || port.next_lba != 1u ||
-                port.flags != 0u || port.cursor != 1u ||
-                !(port.read(0) & 64u))
-                throw std::runtime_error(
-                    "unread FIFO bytes did not prevent the next sector");
+            if (port.advance_read(irq, read_sector) || port.next_lba != 2u ||
+                port.flags != 1u || port.cursor != 1u || !(port.read(0) & 64u))
+                throw std::runtime_error("unread FIFO bytes blocked the next sector");
             port.write(3, 0, irq);
-            if (port.advance_read(irq, read_sector) ||
-                port.next_lba != 2u || port.flags != 1u ||
-                !port.staged_size)
-                throw std::runtime_error(
-                    "discarded FIFO did not allow the next sector");
-            acknowledge();
             port.write(3, 128, irq);
             if (port.cursor || port.sector_size != 2340u || port.staged_size)
                 throw std::runtime_error("second sector did not replace the discarded FIFO");

@@ -906,7 +906,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             impl_->devices.cd_port.next_lba;
         std::string disc_error;
         const int cd_status =
-            impl_->devices.cd_port.advance_read(
+            impl_->devices.cd_port.advance_read_timed(
+                cycles,
                 impl_->devices.interrupt_status,
                 [&](std::uint32_t lba,
                     std::uint8_t* data,

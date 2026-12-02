@@ -1379,7 +1379,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "timer_runtime.tick((host_fast_headless_native||!headless_native)?525312u:1024u,mmio_state[0x70u>>2u]);\n";
     source << "if(pad_runtime.update((uint8_t*)ram,controller_state_native))ExitProcess(17u);\n";
     source << "cd_port.advance(mmio_state[0x70u>>2]);\n";
-    source << "if(cd_port.advance_read(mmio_state[0x70u>>2],read_cd_sector))ExitProcess(17u);\n";
+    source << "if(cd_port.advance_read_timed((host_fast_headless_native||!headless_native)?525312u:1024u,mmio_state[0x70u>>2],read_cd_sector))ExitProcess(17u);\n";
     source << "if(cd_last_audio_track_native&&cd_port.staged_size)cd_port.staged_size=2340u;\n";
     source << "(void)queue_native_cd_audio();";
     source << "uint32_t voice_frames_native=mix_native_spu_audio();";

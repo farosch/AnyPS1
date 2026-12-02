@@ -6,6 +6,7 @@ namespace anyps1 {
 struct CdStatusPort {
     // At PS-X EXE handoff the firmware CD driver has enabled INT1 through INT5.
     static constexpr unsigned executable_entry_enable = 0x1fu;
+    static constexpr unsigned double_speed_sector_tick_cycles = 262144u;
     unsigned index = 0;
     unsigned enable = 0;
     unsigned flags = 0;
@@ -27,20 +28,21 @@ struct CdStatusPort {
     unsigned sector_size = 0;
     unsigned cursor = 0;
     bool data_requested = false;
+    unsigned read_delay_cycles = 0;
 
     void remove()
     {
         flags = parameters = cursor = sector_size = staged_size = 0;
         response_pending = completing_command = 0;
         drive_status = response = 0;
+        read_delay_cycles = 0;
         reading = data_requested = false;
     }
 
     template<class ReadSector>
     int advance_read(unsigned& irq, ReadSector read_sector)
     {
-        if (!reading || flags || response_pending || staged_size ||
-            sector_size) return 0;
+        if (!reading || flags || response_pending || staged_size) return 0;
         const unsigned size = (mode & 0x20u) ? 2340u : 2048u;
         if (!read_sector(next_lba, sector, size)) return 17;
         ++next_lba;
@@ -50,6 +52,27 @@ struct CdStatusPort {
         flags = 1u;
         if (flags & enable) irq |= 4u;
         return 0;
+    }
+
+    template<class ReadSector>
+    int advance_read_timed(
+        unsigned cycles,
+        unsigned& irq,
+        ReadSector read_sector)
+    {
+        if (read_delay_cycles) {
+            const unsigned elapsed =
+                cycles < read_delay_cycles ? cycles : read_delay_cycles;
+            read_delay_cycles -= elapsed;
+        }
+        if (read_delay_cycles) return 0;
+        const int status = advance_read(irq, read_sector);
+        if (status == 0 && staged_size)
+            read_delay_cycles =
+                (mode & 0x80u) != 0u
+                    ? double_speed_sector_tick_cycles
+                    : double_speed_sector_tick_cycles * 2u;
+        return status;
     }
 
     unsigned read_data()
@@ -130,6 +153,7 @@ struct CdStatusPort {
                 if (parameters || location_frames < 150u) return 17;
                 next_lba = location_frames - 150u;
                 reading = true;
+                read_delay_cycles = 0;
                 staged_size = sector_size = cursor = 0;
                 data_requested = false;
             } else if (value == 0x0eu) {

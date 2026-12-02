@@ -23,8 +23,8 @@
     transfers, four linked-list nodes, eight changed frames, and 0x144E
     nonzero VRAM texels. BIOS file writes to handles 1 and 2 now use
     host stdout/stderr so unsupported-handle retries do not mask later guest
-    event and menu/input progress. Whole-sector CD reads now retain one FIFO
-    sector until the guest drains or discards it, removing the repeated
+    event and menu/input progress. CD sectors now observe a shared media-rate
+    interval after each whole-sector transfer, removing the repeated
     `CdRead: sector error` retry loop. HookEntryInt contexts now keep the
     dedicated handler stack separate from the interrupted guest stack. Continue
     tracing the remaining static frame state after valid CD and IRQ progress.
