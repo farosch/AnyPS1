@@ -4,23 +4,30 @@
 
 - [ ] Verify cross-game first gameplay frames for Tekken, Tony Hawk, Spyro,
   Castlevania, FFVII, MGS, and Tomorrow Never Dies.
-  - **Tony Hawk:** JR `0x800AF504` incorrectly reaches data at `0x800AF510`;
-    trace `$ra`/heap initialization generically.
-  - **Tekken:** startup repeatedly polls after IRQ delivery with zero GPU/SPU
-    gameplay output; trace CD/pointer state and dynamic JALR targets.
-  - **Castlevania:** `DRA.BIN` overlays now lower and execute, the guest
-    reaches changing native frames with millions of VRAM writes, 445+ linked
-    GPU-DMA nodes, and 129K SPU-DMA words. It remains in title/menu state
-    without gameplay sound key-ons.
-  - **FFVII:** accepts GPU type queries and reaches CD-loaded code at
-    `0x800A0030`; the raw `ENDING.X`/startup overlay still needs generic
-    sectioned-overlay lowering before execution can continue.
-  - **Tomorrow Never Dies:** the `SHELL.EXE` PS-X overlay now lowers and
-    executes through BIOS `Exec`, with changed native frames, 23K+ GPU commands,
-    and 24K+ SPU-DMA words. It remains in shell/menu state without gameplay
-    sound key-ons.
-  - **MGS/TND:** startup progresses but remains before verified gameplay GPU or
-    SPU state.
+  - **Tony Hawk:** exits through a memory-fault path at `0x800A3DB8` with
+    target address `0x00800008`.
+  - **Tekken:** exits at `0x80085C8C` with an indirect target of zero and no
+    GPU/SPU activity.
+  - **Castlevania:** a fresh run reaches CD traffic and one IRQ entry, then
+    remains in a timer-read loop around `0x8001532C` with no GPU/SPU writes or
+    PAD initialization.
+  - **FFVII discs 1–3:** all accept the initial GPU queries, then exit at
+    `0x8003D138` with an indirect target of zero. Resolve the common startup
+    function/table initialization path before adding title-specific work.
+  - **Spyro:** reaches 19 GPU commands, two linked-list transfers, and a
+    full 262,144-texel VRAM clear, but the clear remains all-zero. The guest
+    installs `HookEntryInt` and waits around `0x8006316C` for a software
+    counter that no delivered VBlank callback updates; trace the missing IRQ
+    dispatch/acknowledgement transition.
+  - **Tomorrow Never Dies:** remains in a timer-poll loop around
+    `0x80016DD8` with GP1 setup only, no CD or input activity, and no GPU/SPU
+    payload writes.
+  - **MGS discs 1–2:** stop on unsupported C0 `SysInitMemory` function `0x08`
+    from `0x8009AECC`; implement the shared BIOS semantic state needed by this
+    startup path.
+  - Fresh 8- and 15-second headless sweeps, including scripted Cross input,
+    produced no changed nonempty gameplay scanout and no nonzero mixed-audio
+    peak on any available disc.
 - [ ] Use an original-layout raw disc for FFVII overlay/startup verification.
   Rebuilt-track reads entered movie payload ranges and must not be lowered as
   executable code. Discs 2–3 remain unverified.
@@ -35,8 +42,9 @@
   - All 10 local disc images pass sector-level XA/CD-DA equivalence.
   - Live startup now reaches real DMA4 upload in TND (`24592` words) and
     Castlevania (`129184` words), native overlay execution, GP0/VRAM activity,
-    and changing frames. Both remain at title/menu state without gameplay
-    key-ons, nonzero ADSR, or a nonzero mixed audio peak.
+    and changing frames in dedicated longer runs. The fresh common cross-game
+    startup sweep still stalls earlier on its traced timer/interrupt blockers;
+    preserve these longer-run regressions as coverage for overlay startup.
   - [x] Route digital JOY/SIO input and BIOS PAD buffers through shared
     Linux/Windows runtime state, including scripted headless input.
   - [x] Snapshot HookEntryInt contexts, isolate IRQ native call depth, and
