@@ -1138,6 +1138,18 @@ int main()
                 devices.gpu_vram_data()[32u * 1024u + 32u] != 0xABCDu) {
                 throw std::runtime_error("native linked-list DMA did not write VRAM");
             }
+            devices.write(0x1F8010F4u, 0x00840000u);
+            if ((devices.read(0x1F8010F4u) & 0x84000000u) != 0x84000000u ||
+                (devices.read(0x1F801070u) & 8u) == 0u) {
+                throw std::runtime_error(
+                    "native DMA completion did not raise DICR and IRQ");
+            }
+            devices.write(0x1F8010F4u, 0x04840000u);
+            if ((devices.read(0x1F8010F4u) & 0x04000000u) != 0u ||
+                (devices.read(0x1F8010F4u) & 0x80000000u) != 0u) {
+                throw std::runtime_error(
+                    "native DMA completion acknowledgement failed");
+            }
             devices.gpu_vram_x = 64u;
             devices.gpu_vram_y = 64u;
             std::vector<std::uint32_t> block_ram(524288u, 0u);

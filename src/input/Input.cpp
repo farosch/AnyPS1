@@ -300,6 +300,7 @@ InputConfig load_input_config_or_default(
 struct SdlInputRuntime::Impl {
     InputConfig config;
     std::vector<SDL_Gamepad*> gamepads;
+    std::vector<unsigned char> keyboard_pulses;
 };
 
 SdlInputRuntime::SdlInputRuntime()
@@ -316,6 +317,8 @@ SdlInputRuntime::~SdlInputRuntime()
 bool SdlInputRuntime::initialize(const InputConfig& config, std::string& error)
 {
     impl_->config = config;
+    impl_->keyboard_pulses.assign(
+        static_cast<std::size_t>(SDL_SCANCODE_COUNT), 0u);
     if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_EVENTS)) {
         error = "cannot initialize SDL input: " + std::string(SDL_GetError());
         return false;
@@ -340,6 +343,13 @@ bool SdlInputRuntime::poll(Ps1InputState& state, std::string& error)
     bool rescan_gamepads = false;
     SDL_Event event{};
     while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_EVENT_KEY_DOWN &&
+            !event.key.repeat &&
+            event.key.scancode >= 0 &&
+            event.key.scancode < SDL_SCANCODE_COUNT) {
+            impl_->keyboard_pulses[
+                static_cast<std::size_t>(event.key.scancode)] = 3u;
+        }
         if (event.type == SDL_EVENT_GAMEPAD_ADDED ||
             event.type == SDL_EVENT_GAMEPAD_REMOVED ||
             event.type == SDL_EVENT_GAMEPAD_REMAPPED) {
@@ -384,7 +394,9 @@ bool SdlInputRuntime::poll(Ps1InputState& state, std::string& error)
                     SDL_GetScancodeFromName(binding.value.c_str());
                 if (scancode >= 0 &&
                     scancode < key_count &&
-                    keys[scancode]) {
+                    (keys[scancode] ||
+                     impl_->keyboard_pulses[
+                         static_cast<std::size_t>(scancode)] != 0u)) {
                     active = true;
                 }
             } else if (binding.source == InputBinding::Source::MouseButton) {
@@ -415,6 +427,9 @@ bool SdlInputRuntime::poll(Ps1InputState& state, std::string& error)
             }
         }
         apply_input_binding(state, button, active);
+    }
+    for (unsigned char& pulse : impl_->keyboard_pulses) {
+        if (pulse != 0u) --pulse;
     }
 
     for (const auto& binding_entry : impl_->config.analog_bindings) {

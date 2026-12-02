@@ -45,7 +45,17 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
     if (address == 0x1F801080u) return mdec.dma_address;
     if (address == 0x1F801084u) return mdec.dma_blocks;
     if (address == 0x1F801088u) return mdec.dma_control;
-    if (address == 0x1F8010F4u) return dma_interrupt_control;
+    if (address == 0x1F8010F4u) {
+        const std::uint32_t completed_and_enabled =
+            (dma_interrupt_control >> 24u) &
+            (dma_interrupt_control >> 16u) & 0x7fu;
+        const bool master =
+            (dma_interrupt_control & 0x00008000u) != 0u ||
+            ((dma_interrupt_control & 0x00800000u) != 0u &&
+             completed_and_enabled != 0u);
+        return (dma_interrupt_control & 0x7fffffffu) |
+               (master ? 0x80000000u : 0u);
+    }
     if (address >= 0x1F801080u && address < 0x1F8010F0u) {
         const std::uint32_t channel =
             (address - 0x1F801080u) / 16u;
@@ -113,16 +123,18 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
         return 0;
     }
     if (address == 0x1F8010F4u) {
-        for (std::uint32_t channel = 0u;
-             channel < dma_channel_completed.size();
-             ++channel) {
-            if (value & (1u << (24u + channel))) {
-                dma_interrupt_control &= ~(1u << (24u + channel));
-            }
-        }
         dma_interrupt_control =
-            (dma_interrupt_control & 0x7F000000u) |
-            (value & 0x807FFFFFu);
+            (dma_interrupt_control &
+             ~(value & 0x7f000000u) & 0x7f000000u) |
+            (value & 0x00ffffffu);
+        const std::uint32_t completed_and_enabled =
+            (dma_interrupt_control >> 24u) &
+            (dma_interrupt_control >> 16u) & 0x7fu;
+        if ((value & 0x00008000u) != 0u ||
+            ((value & 0x00800000u) != 0u &&
+             completed_and_enabled != 0u)) {
+            interrupt_status |= 8u;
+        }
         return 0;
     }
     if (address == 0x1F801810u || address == 0x1F801814u) {
@@ -449,10 +461,12 @@ int NativeMediaRuntime::execute_dma_channel(
     if (status == 0) {
         dma_channel_completed[channel] = true;
         dma_interrupt_control |= 1u << (24u + channel);
-        const std::uint32_t enable_mask =
-            1u << (16u + channel);
-        if ((dma_interrupt_control & (1u << 31u)) &&
-            (dma_interrupt_control & enable_mask)) {
+        const std::uint32_t completed_and_enabled =
+            (dma_interrupt_control >> 24u) &
+            (dma_interrupt_control >> 16u) & 0x7fu;
+        if ((dma_interrupt_control & 0x00008000u) != 0u ||
+            ((dma_interrupt_control & 0x00800000u) != 0u &&
+             completed_and_enabled != 0u)) {
             interrupt_status |= 8u;
         }
     }

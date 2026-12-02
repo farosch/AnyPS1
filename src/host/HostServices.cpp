@@ -726,6 +726,8 @@ struct SdlHostRuntime::Impl {
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* framebuffer = nullptr;
+    std::uint32_t framebuffer_width = 0u;
+    std::uint32_t framebuffer_height = 0u;
     SDL_AudioStream* audio = nullptr;
     bool initialized = false;
     bool closed = false;
@@ -792,6 +794,8 @@ bool SdlHostRuntime::initialize(
         SDL_TEXTUREACCESS_STREAMING,
         1024,
         512);
+    impl_->framebuffer_width = 1024u;
+    impl_->framebuffer_height = 512u;
     if (impl_->framebuffer == nullptr) {
         error = "cannot create framebuffer texture: " +
             std::string(SDL_GetError());
@@ -837,9 +841,16 @@ bool SdlHostRuntime::poll_events(std::string& error)
         error = "SDL host runtime is not initialized";
         return false;
     }
-    SDL_Event event{};
-    while (SDL_PollEvent(&event)) {
-        if (event.type == SDL_EVENT_QUIT) {
+    SDL_PumpEvents();
+    std::array<SDL_Event, 128u> events{};
+    const int count = SDL_PeepEvents(
+        events.data(),
+        static_cast<int>(events.size()),
+        SDL_PEEKEVENT,
+        SDL_EVENT_FIRST,
+        SDL_EVENT_LAST);
+    for (int index = 0; index < count; ++index) {
+        if (events[index].type == SDL_EVENT_QUIT) {
             impl_->closed = true;
         }
     }
@@ -866,6 +877,24 @@ bool SdlHostRuntime::present_framebuffer(
     if (pixels == nullptr) {
         error = "SDL framebuffer pixels are null";
         return false;
+    }
+    if (width != impl_->framebuffer_width ||
+        height != impl_->framebuffer_height) {
+        SDL_Texture* replacement = SDL_CreateTexture(
+            impl_->renderer,
+            SDL_PIXELFORMAT_ABGR8888,
+            SDL_TEXTUREACCESS_STREAMING,
+            static_cast<int>(width),
+            static_cast<int>(height));
+        if (replacement == nullptr) {
+            error = "cannot resize framebuffer texture: " +
+                std::string(SDL_GetError());
+            return false;
+        }
+        SDL_DestroyTexture(impl_->framebuffer);
+        impl_->framebuffer = replacement;
+        impl_->framebuffer_width = width;
+        impl_->framebuffer_height = height;
     }
     if (!SDL_UpdateTexture(
             impl_->framebuffer,

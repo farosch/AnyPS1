@@ -34,8 +34,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
     std::string error;
     const bool initialized = native_host_loop->initialize(
         title == nullptr ? "AnyPS1" : title,
-        640,
-        480,
+        960,
+        720,
         "",
         error);
     if (!initialized) {

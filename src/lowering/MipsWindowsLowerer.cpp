@@ -217,6 +217,7 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t lo_value;\n";
     source << "uint32_t bios_random_seed_native=1u;\n";
     source << "uint32_t native_frame_counter;\n";
+    source << "bool headless_native;\n";
     source << "uint32_t trace_jumps_native;\n";
     source << "uint32_t trace_cd_native;\n";
     source << "uint32_t trace_gpu_native;\n";
@@ -605,13 +606,14 @@ static uint32_t mix_native_spu_audio(){
     source << mdec_source << "\nstatic anyps1::MdecPort mdec;\n";
     source << gpu_renderer_source << "\nstatic anyps1::Ps1GpuRenderer gpu_renderer;\n";
     source << "static uint32_t irq_last_status;\n";
+    source << "extern \"C\" uint32_t anyps1_host_loop_controller_state(void);\n";
     source << "static uint32_t host_mmio_read(uint32_t address){\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
-    source << "if(address>=0x1F801040u&&address<=0x1F80104Cu){if(trace_input_native){write_windows_trace(\"runtime_input_read_pc=\",pc);write_windows_trace(\"runtime_input_read_address=\",address);write_windows_trace(\"runtime_input_read_value=\",controller_state_native);}return controller_state_native;}\n";
+    source << "if(address>=0x1F801040u&&address<=0x1F80104Cu){controller_state_native=anyps1_host_loop_controller_state();if(trace_input_native){write_windows_trace(\"runtime_input_read_pc=\",pc);write_windows_trace(\"runtime_input_read_address=\",address);write_windows_trace(\"runtime_input_read_value=\",controller_state_native);}return controller_state_native;}\n";
     source << "if(address==0x1F801810u){gpu_renderer.vram=gpu_vram_native;return gpu_renderer.read_gp0();}\n";
     source << "if(address==0x1F801824u)return mdec.status;\n";
     source << "if(address==0x1F801080u)return mdec.dma_address;if(address==0x1F801084u)return mdec.dma_blocks;if(address==0x1F801088u)return mdec.dma_control;\n";
-    source << "if(address==0x1F8010F4u)return dma_interrupt_control_native;\n";
+    source << "if(address==0x1F8010F4u){uint32_t completed_enabled=((dma_interrupt_control_native>>24u)&(dma_interrupt_control_native>>16u))&127u;return (dma_interrupt_control_native&0x7fffffffu)|(((dma_interrupt_control_native&0x8000u)||((dma_interrupt_control_native&0x800000u)&&completed_enabled))?0x80000000u:0u);}\n";
     source << "if(address==0x1F801814u)return 0x1C000000u|gpu_renderer.draw_status|(gpu_renderer.dma_direction<<29u)|(gpu_renderer.irq_pending?0x01000000u:0u);\n";
     source << "if(address>=0x1F801800u&&address<=0x1F801803u){uint32_t value=cd_port.read(address&3u);if(trace_cd_native){write_windows_trace(\"runtime_cd_read_address=\",address);write_windows_trace(\"runtime_cd_read_index=\",cd_port.index);write_windows_trace(\"runtime_cd_read_value=\",value);write_windows_trace(\"runtime_cd_read_flags=\",cd_port.flags);}return value;}\n";
     source << "if(address>=0x1F801C00u&&address<0x1F801D80u)return mmio_state[(offset>>2u)];\n";
@@ -676,8 +678,9 @@ static uint32_t mix_native_spu_audio(){
             dma_channel_chcr_native[3]=mmio_state[offset>>2];
             dma_channel_completed_native[3]=1u;
             dma_interrupt_control_native|=1u<<27u;
-            if((dma_interrupt_control_native&(1u<<31u))&&
-               (dma_interrupt_control_native&(1u<<19u)))mmio_state[0x70u>>2]|=8u;
+            if((dma_interrupt_control_native&0x8000u)||
+               ((dma_interrupt_control_native&0x800000u)&&
+                (dma_interrupt_control_native&(1u<<19u))))mmio_state[0x70u>>2]|=8u;
             return 0;
         }
         if(address==0x1F801080u)mdec.dma_address=value&0xfffffcu;
@@ -716,6 +719,9 @@ static uint32_t mix_native_spu_audio(){
                         else gpu_dma_block_words_native+=dma_count_native;
                         dma_channel_completed_native[channel]=1u;
                         dma_interrupt_control_native|=1u<<(24u+channel);
+                        if((dma_interrupt_control_native&0x8000u)||
+                           ((dma_interrupt_control_native&0x800000u)&&
+                            (dma_interrupt_control_native&(1u<<(16u+channel)))))mmio_state[0x70u>>2]|=8u;
                     }
                     return status;
                 }
@@ -724,6 +730,9 @@ static uint32_t mix_native_spu_audio(){
                     if(status==0){
                         dma_channel_completed_native[channel]=1u;
                         dma_interrupt_control_native|=1u<<(24u+channel);
+                        if((dma_interrupt_control_native&0x8000u)||
+                           ((dma_interrupt_control_native&0x800000u)&&
+                            (dma_interrupt_control_native&(1u<<(16u+channel)))))mmio_state[0x70u>>2]|=8u;
                     }
                     return status;
                 }
@@ -754,6 +763,9 @@ static uint32_t mix_native_spu_audio(){
                     mmio_state[offset>>2u]=dma_channel_chcr_native[channel];
                     dma_channel_completed_native[channel]=1u;
                     dma_interrupt_control_native|=1u<<(24u+channel);
+                    if((dma_interrupt_control_native&0x8000u)||
+                       ((dma_interrupt_control_native&0x800000u)&&
+                        (dma_interrupt_control_native&(1u<<(16u+channel)))))mmio_state[0x70u>>2]|=8u;
                     spu_counter_native+=transferred;
                     spu_dma_words_native+=transferred;
                     return 0;
@@ -766,7 +778,9 @@ static uint32_t mix_native_spu_audio(){
             }
         }
         if(address==0x1F8010F4u){
-            dma_interrupt_control_native=value;
+            dma_interrupt_control_native=(dma_interrupt_control_native&~(value&0x7f000000u)&0x7f000000u)|(value&0x00ffffffu);
+            uint32_t completed_enabled=((dma_interrupt_control_native>>24u)&(dma_interrupt_control_native>>16u))&127u;
+            if((value&0x8000u)||((value&0x800000u)&&completed_enabled))mmio_state[0x70u>>2]|=8u;
             return 0;
         }
         return 0;
@@ -1098,7 +1112,7 @@ static bool compare_guest_strings_unbounded(
 }
 static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     if(trace_bios_events_native&&vector==0xb0u&&
-       ((function>=0x07u&&function<=0x0du)||(function>=0x12u&&function<=0x16u))){
+       (function>=0x07u&&function<=0x16u)){
         write_windows_trace("runtime_bios_event_function=",function);
         write_windows_trace("runtime_bios_event_pc=",pc);
         write_windows_trace("runtime_bios_event_resume=",resume);
@@ -1539,6 +1553,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "extern \"C\" int anyps1_host_loop_init(const char*);\n";
     source << "extern \"C\" void anyps1_host_loop_set_external_framebuffer(int);\n";
     source << "extern \"C\" int anyps1_host_loop_poll(void);\n";
+    source << "extern \"C\" uint32_t anyps1_host_loop_controller_state(void);\n";
     source << "extern \"C\" int anyps1_host_loop_present(const uint32_t*,uint32_t,uint32_t);\n";
     source << "extern \"C\" int anyps1_host_loop_tick(uint32_t);\n";
     source << "extern \"C\" int anyps1_host_loop_audio_queue(const int16_t*,size_t);\n";
@@ -1588,7 +1603,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "char fast_headless[2];host_fast_headless_native=headless&&GetEnvironmentVariableA(\"ANYPS1_FAST_HEADLESS\",fast_headless,sizeof(fast_headless))!=0;\n";
     source << "if(SDL_Init(0x20u|0x10u|0x4000u)==0){write_windows_sdl_error(\"SDL_Init failed\");return 18;}\n";
     source << "if(!headless&&!SDL_SetHint(\"SDL_RENDER_DRIVER\",\"vulkan\")){write_windows_trace(\"SDL_SetHint failed=\",1);return 18;}\n";
-    source << "host_window_native=SDL_CreateWindow(title,640,480,headless?0ull:0x10000000ull);if(!host_window_native){write_windows_sdl_error(\"SDL_CreateWindow failed\");return 18;}\n";
+    source << "host_window_native=SDL_CreateWindow(title,960,720,headless?0ull:0x10000020ull);if(!host_window_native){write_windows_sdl_error(\"SDL_CreateWindow failed\");return 18;}\n";
     source << "host_renderer_native=SDL_CreateRenderer(host_window_native,0);if(!host_renderer_native){write_windows_sdl_error(\"SDL_CreateRenderer failed\");return 18;}\n";
     source << "const char* renderer_name=SDL_GetRendererName(host_renderer_native);if(!headless&&(!renderer_name||renderer_name[0]!='v'||renderer_name[1]!='u'||renderer_name[2]!='l'||renderer_name[3]!='k'||renderer_name[4]!='a'||renderer_name[5]!='n'||renderer_name[6]!=0)){write_windows_sdl_error(\"SDL non-Vulkan renderer\");write_windows_trace(\"SDL non-Vulkan renderer=\",1);return 18;}\n";
     source << "host_texture_native=host_renderer_native?SDL_CreateTexture(host_renderer_native,0x16762004u,1,1024,512):0;if(host_texture_native==0){write_windows_sdl_error(\"SDL_CreateTexture failed\");return 18;}\n";
@@ -1600,7 +1615,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "static int anyps1_host_fps_update(void){uint64_t now=SDL_GetTicks();if(host_fps_start_native==0u)host_fps_start_native=now;++host_fps_frames_native;if(now-host_fps_start_native<1000u)return 0;uint64_t fps=(uint64_t)host_fps_frames_native*1000u/(now-host_fps_start_native);host_fps_start_native=now;host_fps_frames_native=0u;char text[96];uint32_t position=0;while(host_title_native[position]&&position<64u){text[position]=host_title_native[position];++position;}text[position++]=' ';text[position++]='(';char digits[24];uint32_t count=0;do{digits[count++]=(char)('0'+fps%10u);fps/=10u;}while(fps!=0u&&count<sizeof(digits));while(count>0u)text[position++]=digits[--count];text[position++]=' ';text[position++]='F';text[position++]='P';text[position++]='S';text[position++]=')';text[position]=0;if(SDL_SetWindowTitle(host_window_native,text)==0){write_windows_sdl_error(\"SDL_SetWindowTitle failed\");return 18;}return 0;}\n";
     source << "extern \"C\" int anyps1_host_loop_present(const uint32_t* pixels,uint32_t width,uint32_t height){if(host_renderer_native==0||host_texture_native==0){write_windows_sdl_error(\"SDL host presentation state invalid\");return 18;}uint32_t display_width=gpu_display_width_native?gpu_display_width_native:320u;uint32_t display_height=gpu_display_height_native?gpu_display_height_native:240u;for(uint32_t y=0;y<height&&y<512u;++y){uint32_t source_y=(gpu_display_y_native+(y*display_height/height))&511u;for(uint32_t x=0;x<width&&x<1024u;++x){uint32_t source_x=(gpu_display_x_native+(x*display_width/width))&1023u;uint16_t texel=gpu_vram_native[source_y*1024u+source_x];uint32_t red=((texel&31u)*255u+15u)/31u;uint32_t green=(((texel>>5u)&31u)*255u+15u)/31u;uint32_t blue=(((texel>>10u)&31u)*255u+15u)/31u;gpu_frame_native[y*width+x]=0xFF000000u|(blue<<16u)|(green<<8u)|red;}for(uint32_t i=height;i<512u;++i)(void)i;}if(SDL_UpdateTexture(host_texture_native,0,gpu_frame_native,(int)(width*4u))==0){write_windows_sdl_error(\"SDL_UpdateTexture failed\");return 18;}if(SDL_RenderClear(host_renderer_native)==0){write_windows_sdl_error(\"SDL_RenderClear failed\");return 18;}if(SDL_RenderTexture(host_renderer_native,host_texture_native,0,0)==0){write_windows_sdl_error(\"SDL_RenderTexture failed\");return 18;}if(SDL_RenderPresent(host_renderer_native)==0){write_windows_sdl_error(\"SDL_RenderPresent failed\");return 18;} (void)pixels;(void)height;return anyps1_host_fps_update();}\n";
 #endif
-    source << "static int native_present_frame(void){gpu_renderer.vram=gpu_vram_native;gpu_renderer.render_scanout(gpu_vram_native,gpu_frame_native,1024u,512u);if(anyps1_host_loop_present(gpu_frame_native,1024u,512u)!=0)return 18;write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_gpu_dma_block_words=\",gpu_dma_block_words_native);write_windows_trace(\"runtime_gpu_dma_linked_nodes=\",gpu_dma_linked_nodes_native);write_windows_trace(\"runtime_gpu_polygons=\",gpu_renderer.gp0_polygon_count);write_windows_trace(\"runtime_gpu_rectangles=\",gpu_renderer.gp0_rectangle_count);write_windows_trace(\"runtime_gpu_transfers=\",gpu_renderer.gp0_transfer_count);write_windows_trace(\"runtime_gp1_commands=\",gpu_renderer.gp1_command_count);write_windows_trace(\"runtime_frame=\",++native_frame_counter);uint32_t checksum=(uint32_t)1469598103934665603ull;for(uint32_t pixel:gpu_frame_native)checksum=(checksum^pixel)*(uint32_t)1099511628211ull;write_windows_trace(\"runtime_viewport_checksum=\",checksum);if(native_frame_counter>1u&&checksum!=native_previous_checksum)++native_changed_frames;native_previous_checksum=checksum;write_windows_trace(\"runtime_changed_frames=\",native_changed_frames);return 0;}\n";
+    source << "static int native_present_frame(void){const uint32_t output_width=headless_native?1024u:640u;const uint32_t output_height=headless_native?512u:480u;gpu_renderer.vram=gpu_vram_native;gpu_renderer.render_scanout(gpu_vram_native,gpu_frame_native,output_width,output_height);if(anyps1_host_loop_present(gpu_frame_native,output_width,output_height)!=0)return 18;write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_gpu_dma_block_words=\",gpu_dma_block_words_native);write_windows_trace(\"runtime_gpu_dma_linked_nodes=\",gpu_dma_linked_nodes_native);write_windows_trace(\"runtime_gpu_polygons=\",gpu_renderer.gp0_polygon_count);write_windows_trace(\"runtime_gpu_rectangles=\",gpu_renderer.gp0_rectangle_count);write_windows_trace(\"runtime_gpu_transfers=\",gpu_renderer.gp0_transfer_count);write_windows_trace(\"runtime_gp1_commands=\",gpu_renderer.gp1_command_count);write_windows_trace(\"runtime_frame=\",++native_frame_counter);uint32_t checksum=(uint32_t)1469598103934665603ull;for(uint32_t index=0;index<output_width*output_height;++index){uint32_t pixel=gpu_frame_native[index];checksum=(checksum^pixel)*(uint32_t)1099511628211ull;}write_windows_trace(\"runtime_viewport_checksum=\",checksum);if(native_frame_counter>1u&&checksum!=native_previous_checksum)++native_changed_frames;native_previous_checksum=checksum;write_windows_trace(\"runtime_changed_frames=\",native_changed_frames);return 0;}\n";
     source << "#endif\n";
     source << "int main(void) {\n";
     source << "#ifdef _WIN32\n";
@@ -1628,7 +1643,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "char trace_irq_env[2];trace_irq_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_IRQ\",trace_irq_env,sizeof(trace_irq_env))!=0;\n";
     source << "char trace_spu_env[2];trace_spu_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_SPU\",trace_spu_env,sizeof(trace_spu_env))!=0;\n";
     source << "char trace_input_env[2];trace_input_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_INPUT\",trace_input_env,sizeof(trace_input_env))!=0;\n";
-    source << "char headless_env[2];char fast_headless_env[2];const bool headless_native=GetEnvironmentVariableA(\"ANYPS1_TEST_HEADLESS\",headless_env,sizeof(headless_env))!=0;host_fast_headless_native=headless_native&&GetEnvironmentVariableA(\"ANYPS1_FAST_HEADLESS\",fast_headless_env,sizeof(fast_headless_env))!=0;\n";
+    source << "char headless_env[2];char fast_headless_env[2];headless_native=GetEnvironmentVariableA(\"ANYPS1_TEST_HEADLESS\",headless_env,sizeof(headless_env))!=0;host_fast_headless_native=headless_native&&GetEnvironmentVariableA(\"ANYPS1_FAST_HEADLESS\",fast_headless_env,sizeof(fast_headless_env))!=0;\n";
     source << "cd_port.enable=anyps1::CdStatusPort::executable_entry_enable;\n";
     source << "if(trace_cd_native)write_windows_trace(\"runtime_cd_enable_init=\",cd_port.enable);\n";
     source << "cop0[12]|=0x401u;\n";
@@ -1646,6 +1661,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "if(((steps+1u)&((host_fast_headless_native||!headless_native)?0x7ffffu:1023u))==0u){\n";
     source << "if(trace_ram_address_native)write_windows_trace(\"runtime_ram_sample_value=\",ram[(trace_ram_address_native&0x1ffffcu)>>2]);\n";
     source << "runtime_vram_nonzero_native=0u;runtime_vram_checksum_native=2166136261u;for(uint32_t vram_index=0u;vram_index<524288u;++vram_index){uint16_t texel=gpu_vram_native[vram_index];if(texel!=0u){++runtime_vram_nonzero_native;runtime_vram_checksum_native^=(uint32_t)texel;runtime_vram_checksum_native*=16777619u;}}\n";
+    source << "if(trace_gpu_native){uint32_t bounds_min_x=1024u,bounds_min_y=512u,bounds_max_x=0u,bounds_max_y=0u,display_nonzero=0u,quadrants[8]={};for(uint32_t bounds_y=0;bounds_y<512u;++bounds_y)for(uint32_t bounds_x=0;bounds_x<1024u;++bounds_x)if(gpu_vram_native[bounds_y*1024u+bounds_x]){if(bounds_x<bounds_min_x)bounds_min_x=bounds_x;if(bounds_x>bounds_max_x)bounds_max_x=bounds_x;if(bounds_y<bounds_min_y)bounds_min_y=bounds_y;if(bounds_y>bounds_max_y)bounds_max_y=bounds_y;++quadrants[(bounds_y>>8)*4u+(bounds_x>>8)];if(bounds_x>=gpu_display_x_native&&bounds_x<(gpu_display_x_native+gpu_display_width_native)&&bounds_y>=gpu_display_y_native&&bounds_y<(gpu_display_y_native+gpu_display_height_native))++display_nonzero;}write_windows_trace(\"runtime_vram_bounds=\",(bounds_min_y<<20u)|(bounds_max_y<<10u)|bounds_min_x);write_windows_trace(\"runtime_vram_bounds_xmax=\",bounds_max_x);write_windows_trace(\"runtime_display_nonzero=\",display_nonzero);for(uint32_t quadrant=0;quadrant<8u;++quadrant)write_windows_trace(\"runtime_vram_quadrant=\",(quadrant<<24u)|quadrants[quadrant]);}\n";
     source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_steps=\",(uint32_t)(steps+1));write_windows_trace(\"runtime_dma=\",dma_counter_native);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_bcr=\",dma_bcr_native);write_windows_trace(\"runtime_dma_chcr=\",dma_chcr_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";
     source << "mmio_state[(0x1100u-0x1000u)>>2u]+=((host_fast_headless_native||!headless_native)?525312u:1024u);\n";
     source << "cd_port.advance(mmio_state[0x70u>>2]);\n";
