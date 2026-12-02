@@ -107,7 +107,9 @@ void MipsLinuxLowerer::lower(
             source << "movl $0, trace_target_register(%rip)\n";
             source << "movl $" << target
                    << ", trace_target_value(%rip)\n";
-            source << "movl native_call_depth(%rip), %eax\n";
+            source << "movl irq_active(%rip), %eax\n";
+            source << "shll $8, %eax\n";
+            source << "addl native_call_depth(%rip), %eax\n";
             source << "movl %eax, trace_stack_depth(%rip)\n";
             source << "jmp unsupported_jump_exit\n";
         }
@@ -353,9 +355,19 @@ void MipsLinuxLowerer::lower(
                     emit_label_jump(address + 8);
                 } else if (emittable_leaders.find(jump_target) !=
                            emittable_leaders.end()) {
+                    source << "movl irq_active(%rip), %eax\n";
+                    source << "shll $8, %eax\n";
+                    source << "addl native_call_depth(%rip), %eax\n";
+                    source << "movl $" << address + 8
+                           << ", native_call_expected_ra(,%rax,4)\n";
                     source << "incl native_call_depth(%rip)\n";
                     source << "call p" << std::hex << jump_target << std::dec << "\n";
                 } else if (leaders.find(jump_target) != leaders.end()) {
+                    source << "movl irq_active(%rip), %eax\n";
+                    source << "shll $8, %eax\n";
+                    source << "addl native_call_depth(%rip), %eax\n";
+                    source << "movl $" << address + 8
+                           << ", native_call_expected_ra(,%rax,4)\n";
                     source << "incl native_call_depth(%rip)\n";
                     source << "call p" << std::hex << jump_target << std::dec << "\n";
                 } else {
@@ -364,6 +376,11 @@ void MipsLinuxLowerer::lower(
                             plan, data, jump_target, target_instruction) &&
                         build_mips_instruction_ir(
                             jump_target, target_instruction).supported) {
+                        source << "movl irq_active(%rip), %eax\n";
+                        source << "shll $8, %eax\n";
+                        source << "addl native_call_depth(%rip), %eax\n";
+                        source << "movl $" << address + 8
+                               << ", native_call_expected_ra(,%rax,4)\n";
                         source << "incl native_call_depth(%rip)\n";
                         source << "call p" << std::hex << jump_target << std::dec << "\n";
                     } else {
@@ -396,20 +413,32 @@ void MipsLinuxLowerer::lower(
                 source << "movl %eax, trace_target_value(%rip)\n";
                 source << "movl native_call_depth(%rip), %eax\n";
                 source << "movl %eax, trace_stack_depth(%rip)\n";
+                source << "movl 124(%r12), %eax\n";
                 source << "cmpl $0, native_call_depth(%rip)\n";
                 source << "je jr_ra_dispatch_" << std::hex << address
+                       << std::dec << "\n";
+                source << "movl irq_active(%rip), %eax\n";
+                source << "shll $8, %eax\n";
+                source << "addl native_call_depth(%rip), %eax\n";
+                source << "decl %eax\n";
+                source << "movl native_call_expected_ra(,%rax,4), %eax\n";
+                source << "cmpl %eax, 124(%r12)\n";
+                source << "jne jr_ra_dispatch_" << std::hex << address
                        << std::dec << "\n";
                 source << "decl native_call_depth(%rip)\n";
                 source << "ret\n";
                 source << "jr_ra_dispatch_" << std::hex << address
                        << std::dec << ":\n";
+                source << "movl 124(%r12), %eax\n";
                 source << "jmp indirect_jump\n";
             } else {
                 source << "movl $" << address << ", trace_source_pc(%rip)\n";
                 source << "movl $" << rs << ", trace_target_register(%rip)\n";
                 source << "movl " << rs * 4 << "(%r12), %eax\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
-                source << "movl native_call_depth(%rip), %eax\n";
+                source << "movl irq_active(%rip), %eax\n";
+                source << "shll $8, %eax\n";
+                source << "addl native_call_depth(%rip), %eax\n";
                 source << "movl %eax, trace_stack_depth(%rip)\n";
                 source << "movl " << rs * 4 << "(%r12), %eax\n";
                 source << "pushq %rax\n";
@@ -1122,7 +1151,9 @@ void MipsLinuxLowerer::lower(
             source << "movl $" << address << ", trace_source_pc(%rip)\n";
             source << "movl $" << rs << ", trace_target_register(%rip)\n";
             source << "movl %eax, trace_target_value(%rip)\n";
-            source << "movl native_call_depth(%rip), %ecx\n";
+            source << "movl irq_active(%rip), %ecx\n";
+            source << "shll $8, %ecx\n";
+            source << "addl native_call_depth(%rip), %ecx\n";
             source << "movl %ecx, trace_stack_depth(%rip)\n";
             const std::uint32_t resolved_target =
                 resolve_static_indirect_target(
@@ -1133,10 +1164,20 @@ void MipsLinuxLowerer::lower(
                     rs);
             if (emittable_leaders.find(resolved_target) !=
                 emittable_leaders.end()) {
+                source << "movl irq_active(%rip), %eax\n";
+                source << "shll $8, %eax\n";
+                source << "addl native_call_depth(%rip), %eax\n";
+                source << "movl $" << address + 8
+                       << ", native_call_expected_ra(,%rax,4)\n";
                 source << "incl native_call_depth(%rip)\n";
                 source << "call p" << std::hex << resolved_target << std::dec << "\n";
                 emit_label_jump(address + 8);
             } else {
+                source << "movl irq_active(%rip), %ecx\n";
+                source << "shll $8, %ecx\n";
+                source << "addl native_call_depth(%rip), %ecx\n";
+                source << "movl $" << address + 8
+                       << ", native_call_expected_ra(,%rcx,4)\n";
                 source << "incl native_call_depth(%rip)\n";
                 source << "pushq %rax\n";
                 source << "movl $" << address << ", %edi\n";

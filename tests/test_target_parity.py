@@ -264,6 +264,11 @@ class LoweringInventoryTest(unittest.TestCase):
             linux_text,
             "Linux lowering must retain sparse indirect dispatch",
         )
+        self.assertIn(
+            "native_call_expected_ra",
+            linux_text,
+            "Linux JR $ra lowering must validate native call continuations",
+        )
         self.assertNotIn(
             "for (std::uint32_t target : leaders)",
             windows,

@@ -168,6 +168,9 @@ add_test(NAME relinker_static_jalr
 add_test(NAME relinker_dynamic_jalr
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-dynamic-jalr.ps-exe)
+add_test(NAME relinker_mismatched_ra
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-mismatched-ra.ps-exe)
 add_test(NAME relinker_physical_jalr
         COMMAND anyps1_relinker_test
             ${FIXTURE_OUTPUT_DIR}/mips/native-physical-jalr.ps-exe)

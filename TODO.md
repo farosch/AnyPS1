@@ -4,8 +4,10 @@
 
 - [ ] Verify cross-game first gameplay frames for Tekken, Tony Hawk, Spyro,
   Castlevania, FFVII, MGS, and Tomorrow Never Dies.
-  - **Tony Hawk:** exits through a memory-fault path at `0x800A3DB8` with
-    target address `0x00800008`.
+  - **Tony Hawk:** advances past the earlier callback stack corruption after
+    validating guest `$ra` against native call continuations. It now exits
+    through a later memory-fault path at `0x800AF570` with target address
+    `0x10000A23`.
   - **Tekken:** exits at `0x80085C8C` with an indirect target of zero and no
     GPU/SPU activity.
   - **Castlevania:** a fresh run reaches CD traffic and one IRQ entry, then

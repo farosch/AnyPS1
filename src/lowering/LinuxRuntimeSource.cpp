@@ -158,6 +158,7 @@ void emit_linux_runtime_prelude(
     source << "previous_load_value:\n.skip 4\n";
     source << "host_frame_counter:\n.skip 4\n";
     source << "native_call_depth:\n.skip 4\n";
+    source << "native_call_expected_ra:\n.skip 8192\n";
     source << "current_guest_pc:\n.skip 4\n";
     source << "trace_source_pc:\n.skip 4\n";
     source << "trace_target_register:\n.skip 4\n";

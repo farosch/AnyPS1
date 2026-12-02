@@ -1,0 +1,28 @@
+{
+  "kind": "psx_exe",
+  "description": "A JR $ra target that differs from the active native call continuation must use the guest target instead of blindly returning through the host call stack.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 2147549184,
+    "load_address": 2147549184,
+    "file_size": 56,
+    "initial_sp_base": 2149580800,
+    "initial_sp_offset": 4293918720
+  },
+  "instructions": [
+    1007190017,
+    889716768,
+    16840713,
+    0,
+    604242019,
+    12,
+    0,
+    0,
+    1008697345,
+    939458608,
+    65011720,
+    0,
+    604241920,
+    12
+  ]
+}
