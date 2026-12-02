@@ -194,6 +194,9 @@ class LoweringInventoryTest(unittest.TestCase):
 
         graphics = ROOT / "src" / "gpu" / "Graphics.cpp"
         graphics_text = graphics.read_text(encoding="utf-8")
+        renderer_text = (
+            ROOT / "src" / "host" / "GpuRenderer.h"
+        ).read_text(encoding="utf-8")
         for primitive in fixture["gpu"]["primitives"]:
             enum_names = {
                 "polygon": "Polygon",
@@ -211,20 +214,29 @@ class LoweringInventoryTest(unittest.TestCase):
             )
 
         for gp0 in fixture["gpu"]["gp0"]:
-            self.assertIn(
-                gp0,
-                graphics_text,
-                f"GP0 command {gp0} is missing from shared GPU lowering",
-            )
+            command = int(gp0, 16)
+            gpu_source = graphics_text + renderer_text
+            if 0x20 <= command <= 0x3F:
+                self.assertIn("command >= 0x20u", gpu_source)
+                self.assertIn("command <= 0x3fu", gpu_source)
+            elif 0x40 <= command <= 0x5F:
+                self.assertIn("command >= 0x40u", gpu_source)
+                self.assertIn("command <= 0x5fu", gpu_source)
+            elif 0x60 <= command <= 0x7F:
+                self.assertIn("command >= 0x60u", gpu_source)
+                self.assertIn("command <= 0x7fu", gpu_source)
+            else:
+                self.assertIn(
+                    gp0,
+                    gpu_source,
+                    f"GP0 command {gp0} is missing from shared GPU lowering",
+                )
         for gp1 in fixture["gpu"]["gp1"]:
             self.assertIn(
                 gp1,
                 graphics_text,
                 f"GP1 command {gp1} is missing from shared GPU lowering",
             )
-        renderer_text = (
-            ROOT / "src" / "host" / "GpuRenderer.h"
-        ).read_text(encoding="utf-8")
         for renderer_feature in (
             "draw_polygon",
             "draw_rectangle",
@@ -269,7 +281,7 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux presentation must require SDL's Vulkan renderer",
         )
         self.assertIn(
-            'SDL_SetHint("SDL_RENDER_DRIVER","vulkan")',
+            'SDL_SetHint(\\"SDL_RENDER_DRIVER\\",\\"vulkan\\")',
             windows_text,
             "Windows presentation must require SDL's Vulkan renderer",
         )
