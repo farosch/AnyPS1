@@ -63,10 +63,10 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
     if (address == 0x1F801084u) return mdec.dma_blocks;
     if (address == 0x1F801088u) return mdec.dma_control;
     if (address == 0x1F8010F4u) return dma_interrupt_control;
-    if (address >= 0x1F8010A0u && address < 0x1F8010E0u) {
+    if (address >= 0x1F801080u && address < 0x1F8010F0u) {
         const std::uint32_t channel =
-            (address - 0x1F8010A0u) / 16u;
-        if (channel < 4u) {
+            (address - 0x1F801080u) / 16u;
+        if (channel < dma_channel_source.size()) {
             const std::uint32_t register_offset =
                 (address - 0x1F8010A0u) % 16u;
             if (register_offset == 0u)
@@ -130,7 +130,9 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
         return 0;
     }
     if (address == 0x1F8010F4u) {
-        for (std::uint32_t channel = 0u; channel < 4u; ++channel) {
+        for (std::uint32_t channel = 0u;
+             channel < dma_channel_completed.size();
+             ++channel) {
             if (value & (1u << (24u + channel))) {
                 dma_interrupt_control &= ~(1u << (24u + channel));
             }
@@ -148,8 +150,8 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
         if (address == 0x1F801080u) mdec.dma_address = value & 0xfffffcu;
         if (address == 0x1F801084u) mdec.dma_blocks = value;
         if (address == 0x1F801088u) return mdec.start_dma(value, ram);
-        if (address >= 0x1F801080u && address < 0x1F8010C0u) {
-            std::uint32_t channel = 4u;
+        if (address >= 0x1F801080u && address < 0x1F8010F0u) {
+            std::uint32_t channel = 7u;
             std::uint32_t channel_base = 0u;
             if (address >= 0x1F801080u && address < 0x1F801090u) {
                 channel = 0u;
@@ -163,8 +165,17 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
             } else if (address >= 0x1F8010B0u && address < 0x1F8010C0u) {
                 channel = 3u;
                 channel_base = 0x1F8010B0u;
+            } else if (address >= 0x1F8010C0u && address < 0x1F8010D0u) {
+                channel = 4u;
+                channel_base = 0x1F8010C0u;
+            } else if (address >= 0x1F8010D0u && address < 0x1F8010E0u) {
+                channel = 5u;
+                channel_base = 0x1F8010D0u;
+            } else if (address >= 0x1F8010E0u && address < 0x1F8010F0u) {
+                channel = 6u;
+                channel_base = 0x1F8010E0u;
             }
-            if (channel >= 4u) return 17;
+            if (channel >= dma_channel_source.size()) return 17;
             const std::uint32_t register_offset =
                 (address - channel_base) & 0x0Cu;
             if (register_offset == 0u) {
@@ -334,7 +345,7 @@ int NativeMediaRuntime::execute_dma_channel(
     int status = 17;
     if (channel == 0u) {
         status = mdec.start_dma(chcr, ram);
-    } else if (channel == 1u) {
+    } else if (channel == 4u) {
         const std::uint32_t mode = (chcr >> 9u) & 3u;
         if (!ram || (mode != 0u && mode != 1u)) {
             status = 17;
@@ -414,8 +425,6 @@ int NativeMediaRuntime::execute_dma_channel(
                     spu_transfer_address =
                         (spu_transfer_address +
                          transferred_words * 4u) & 0x7FFFFu;
-                    xa_sample_frame_count +=
-                        transferred_words / 2u;
                     chcr &= ~0x11000000u;
                 }
             }

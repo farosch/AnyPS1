@@ -911,19 +911,7 @@ int main()
             }
             if (devices.dma_channel_block_value(1u) != 0x00020001u ||
                 devices.dma_channel_control_value(1u) != 0x01000201u) {
-                throw std::runtime_error("DMA1 XA setup registers mismatch");
-            }
-            std::vector<std::uint32_t> xa_ram(524288u, 0u);
-            xa_ram[0x200u >> 2u] = 0x12340001u;
-            xa_ram[0x204u >> 2u] = 0x56780002u;
-            if (devices.execute_dma_channel(1u, xa_ram.data()) != 0 ||
-                devices.dma_channel_words_value(1u) != 2u ||
-                devices.xa_sample_frame_count_value() != 1u) {
-                throw std::runtime_error(
-                    "DMA1 XA timing audit failed: words=" +
-                    std::to_string(devices.dma_channel_words_value(1u)) +
-                    ", xa_frames=" +
-                    std::to_string(devices.xa_sample_frame_count_value()));
+                throw std::runtime_error("DMA1 setup registers mismatch");
             }
             std::vector<std::uint32_t> voice_ram(524288u, 0u);
             voice_ram[0x100u >> 2u] = 0x11111200u;
@@ -937,10 +925,14 @@ int main()
                     "direct SPU RAM FIFO transfer was not counted");
             }
             devices.spu_write(0x1F801DA6u, 0u);
-            devices.write(0x1F801090u, 0x00000100u);
-            devices.write(0x1F801094u, 0x00010004u);
-            if (devices.write(0x1F801098u, 0x01000201u, voice_ram.data()) != 0) {
+            devices.write(0x1F8010C0u, 0x00000100u);
+            devices.write(0x1F8010C4u, 0x00010004u);
+            if (devices.write(0x1F8010C8u, 0x01000201u, voice_ram.data()) != 0) {
                 throw std::runtime_error("SPU DMA voice upload failed");
+            }
+            if (devices.dma_channel_words_value(4u) != 4u) {
+                throw std::runtime_error(
+                    "SPU DMA4 word count did not match upload");
             }
             devices.spu_write(0x1F801C00u, 0x4000u);
             devices.spu_write(0x1F801C02u, 0x4000u);

@@ -96,11 +96,11 @@ struct NativeMediaRuntime {
     std::uint32_t dma_count = 0u;
     std::uint32_t dma_bcr = 0u;
     std::uint32_t dma_chcr = 0u;
-    std::array<std::uint32_t, 4u> dma_channel_source{};
-    std::array<std::uint32_t, 4u> dma_channel_bcr{};
-    std::array<std::uint32_t, 4u> dma_channel_chcr{};
-    std::array<bool, 4u> dma_channel_completed{};
-    std::array<std::uint64_t, 4u> dma_channel_words{};
+    std::array<std::uint32_t, 7u> dma_channel_source{};
+    std::array<std::uint32_t, 7u> dma_channel_bcr{};
+    std::array<std::uint32_t, 7u> dma_channel_chcr{};
+    std::array<bool, 7u> dma_channel_completed{};
+    std::array<std::uint64_t, 7u> dma_channel_words{};
     std::uint32_t dma_interrupt_control = 0u;
     std::uint32_t gpu_display_x = 0u;
     std::uint32_t gpu_display_y = 0u;

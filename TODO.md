@@ -12,13 +12,6 @@
   Real-disc XA/CD-DA inventory is reproducible across repeated runs, with
   deterministic sector, peak, FNV-1a, and SHA-256 evidence. Relinked
   cross-game SDL audio output remains open until real gameplay smoke is verified.
-- [x] Correct MGS static coverage classification. The 145 reported gaps were
-  data-table words falsely reached because the Python audit treated the
-  fallthrough after an unconditional `J` as code; it now matches native CFG
-  semantics. Reserved opcode-0x34 and COP0 encoding checks also match the C++
-  payload classifier. Disc 1 and Disc 2 MGS executables now report zero
-  unsupported reachable instructions; five conservative unknown words remain
-  in a clearly data-shaped table rather than lowerable instructions.
 - [ ] Restore Tony Hawk past JR `0x800AF504`; the native runtime incorrectly
   reaches embedded data at `0x800AF510`. GPU output remains zero.
   Zero/JALR targets and low return addresses are reported explicitly; preserve
@@ -96,26 +89,6 @@
   raw track reproduces that state, and matching guest overlays can now be
   directly lowered; continue verifying the FFVII overlay mapping before
   claiming a changed first frame.
-- [x] Implement generic COP0 `LWC0` lowering. A synthetic fixture now
-  verifies Linux ELF and Windows PE lowering.
-
-- [x] Automate DMA0/DMA1/DMA2/DMA3 and linked-list audits across Linux and
-  Windows. Host state counters exist, but channel completion, blocking
-  transfers, SPU DMA, MDEC chains, and VRAM-to-RAM limits need fixture parity.
-  Verify channel completion/IRQ state and reject truncated or unbounded
-  DMA chains explicitly.
-  Started DMA3 CD-to-RAM transfers now execute on both host targets and
-  complete CHCR/completion/IRQ state; odd CD interrupt-index aliases are
-  covered by host fixtures. Raw-track/full-sector reads are auto-detected
-  independently of working directory, and PE relinking pairs each SDL import
-  library with the matching runtime DLL. The response-ready state no longer
-  blocks a subsequent command after CD interrupt acknowledgement.
-- [x] Harden ELF and PE release validation: verify clean-machine runtime
-  dependencies, entry points, section/layout invariants, and structured
-  unsupported-state exits across both targets.
-  Add clean-directory relocation tests, missing-SDL diagnostics, and
-  Windows DLL dependency validation.
-
 - [ ] Implement real game graphics through relinking: lower PS1 VRAM/framebuffer
   writes and GP0/GP1 drawing commands into native framebuffer presentation,
   preserve no emulator-style MIPS or BIOS runtime, and verify gameplay frames
@@ -136,13 +109,15 @@
   Real-disc inventory now reports deterministic XA/CD-DA sector, frame,
   peak, FNV-1a, and SHA-256 evidence in `real-audio-inventory.json`, but
   cross-game relinked SDL output peak/checksum verification remains open.
-  Native SPU DMA now fills shared SPU RAM, key-on/off voices decode PS-X
-  ADPCM with tracked ADSR envelopes, and CD-DA/XA sectors are scaled and
-  resampled to SDL's 44.1-kHz stereo output. XA Form 2 payloads are decoded
-  rather than interpreted as raw PCM. Linux and Windows emit audio frame,
-  peak, and FNV-1a checksum counters, with host and relinker fixtures covering
-  SPU DMA, ADSR/key state, XA half/full-rate decoding, and CD/peak/checksum
-  progression. A real Tomorrow Never Dies MODE2 XA audio sector now matches an
+  Native SPU DMA now uses PS1 DMA4 and fills shared SPU RAM, key-on/off voices
+  decode PS-X ADPCM with tracked ADSR envelopes, and CD-DA/XA sectors are
+  scaled and resampled to SDL's 44.1-kHz stereo output. A synthetic relinked
+  DMA4 fixture verifies four transferred words, active voices, nonzero audio
+  frames, and a nonzero peak. XA Form 2 payloads are decoded rather than
+  interpreted as raw PCM. Linux and Windows emit audio frame, peak, and
+  FNV-1a checksum counters, with host and relinker fixtures covering SPU DMA,
+  ADSR/key state, XA half/full-rate decoding, and CD/peak/checksum progression.
+  A real Tomorrow Never Dies MODE2 XA audio sector now matches an
   independent reference decoder exactly after native relinking:
   588 frames, peak `0x2000`, checksum `0xc376c6ba`. The inventory now requires
   the XA audio submode bit instead of classifying all MODE2 sectors as audio.
@@ -153,7 +128,10 @@
   output. Fresh extraction and live relinking cover the current regional
   executables; MGS renders a changed GPU frame and reaches a static
   executable overlay, while THPS reaches GPU VRAM output and Spyro initializes
-  SPU state. Those live games still report zero active SPU voices because
-  their startup paths have not yet reached a verified key-on after SPU DMA.
-  A cross-game CTest now records those counters and the next BIOS/runtime gap
-  from freshly extracted CUE images.
+  SPU state. A fresh 10-disc diagnostic run records two BIOS SPU probe
+  key-ons, eight direct transfer words, and zero DMA4 transfers in every
+  populated case. Those events use pitch `0x3fff`, start address `0x1000`,
+  zero ADSR, and SPU control `0x0707`; they are initialization probes, not
+  gameplay voices. MGS and Tekken remain before key-on entirely. Continue
+  startup/control-flow work until a reference title reaches real DMA4 upload
+  and key-on with SPU output enabled.

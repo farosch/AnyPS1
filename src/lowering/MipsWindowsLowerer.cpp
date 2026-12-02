@@ -235,10 +235,10 @@ void MipsWindowsLowerer::lower(
     source << "uint32_t dma_count_native;\n";
     source << "uint32_t dma_bcr_native;\n";
     source << "uint32_t dma_chcr_native;\n";
-    source << "uint32_t dma_channel_source_native[4];\n";
-    source << "uint32_t dma_channel_bcr_native[4];\n";
-    source << "uint32_t dma_channel_chcr_native[4];\n";
-    source << "uint32_t dma_channel_completed_native[4];\n";
+    source << "uint32_t dma_channel_source_native[7];\n";
+    source << "uint32_t dma_channel_bcr_native[7];\n";
+    source << "uint32_t dma_channel_chcr_native[7];\n";
+    source << "uint32_t dma_channel_completed_native[7];\n";
     source << "uint32_t dma_interrupt_control_native;\n";
     source << "uint32_t pc;\n";
     source << "uint32_t next_pc;\n";
@@ -664,12 +664,15 @@ static uint32_t mix_native_spu_audio(){
             if(error)write_windows_trace("unsupported_mdec_dma=",value);
             return error;
         }
-        uint32_t channel=4u,base=0u;
+        uint32_t channel=7u,base=0u;
         if(address>=0x1F801080u&&address<0x1F801090u){channel=0u;base=0x1F801080u;}
         else if(address>=0x1F801090u&&address<0x1F8010A0u){channel=1u;base=0x1F801090u;}
         else if(address>=0x1F8010A0u&&address<0x1F8010B0u){channel=2u;base=0x1F8010A0u;}
         else if(address>=0x1F8010B0u&&address<0x1F8010C0u){channel=3u;base=0x1F8010B0u;}
-        if(channel<4u){
+        else if(address>=0x1F8010C0u&&address<0x1F8010D0u){channel=4u;base=0x1F8010C0u;}
+        else if(address>=0x1F8010D0u&&address<0x1F8010E0u){channel=5u;base=0x1F8010D0u;}
+        else if(address>=0x1F8010E0u&&address<0x1F8010F0u){channel=6u;base=0x1F8010E0u;}
+        if(channel<7u){
             uint32_t register_offset=(address-base)&0xCu;
             if(register_offset==0u)dma_channel_source_native[channel]=value&0x00ffffffu;
             else if(register_offset==4u)dma_channel_bcr_native[channel]=value;
@@ -696,7 +699,7 @@ static uint32_t mix_native_spu_audio(){
                     }
                     return status;
                 }
-                if(channel==1u){
+                if(channel==4u){
                     uint32_t words=dma_channel_bcr_native[channel]&0xffffu;
                     uint32_t mode=(value>>9u)&3u;
                     uint32_t blocks=mode==1u?(dma_channel_bcr_native[channel]>>16u):1u;
@@ -778,6 +781,14 @@ static uint32_t mix_native_spu_audio(){
                 uint32_t voice=first+bit;if(voice>=24u)continue;
                 if(key_on){spu_voice_active_native[voice]=1;spu_voice_env_native[voice]=0;spu_voice_stage_native[voice]=0;spu_voice_phase_native[voice]=0;spu_voice_block_native[voice]=spu_voice_start_native[voice];spu_voice_old_native[voice]=spu_voice_older_native[voice]=0;spu_voice_loaded_native[voice]=0;}
                 else spu_voice_stage_native[voice]=3;
+                if(key_on){
+                    write_windows_trace("runtime_spu_key_voice=",voice);
+                    write_windows_trace("runtime_spu_key_pitch=",spu_voice_pitch_native[voice]);
+                    write_windows_trace("runtime_spu_key_start=",spu_voice_start_native[voice]);
+                    write_windows_trace("runtime_spu_key_adsr_lo=",spu_voice_adsr_lo_native[voice]);
+                    write_windows_trace("runtime_spu_key_adsr_hi=",spu_voice_adsr_hi_native[voice]);
+                    write_windows_trace("runtime_spu_key_control=",spu_control_native);
+                }
             }
         }
         return 0;

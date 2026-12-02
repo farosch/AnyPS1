@@ -27,6 +27,12 @@ MEDIA_COUNTERS = (
     "spu_key_off",
     "spu_dma_words",
     "spu_direct_words",
+    "spu_key_voice",
+    "spu_key_pitch",
+    "spu_key_start",
+    "spu_key_adsr_lo",
+    "spu_key_adsr_hi",
+    "spu_key_control",
 )
 
 TRACE_PATTERNS = {

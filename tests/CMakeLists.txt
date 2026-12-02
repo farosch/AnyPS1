@@ -26,6 +26,12 @@ add_test(NAME relinked_cd_status_viewport COMMAND "${CMAKE_COMMAND}"
     "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/graphics/cd-status-before-frame.ps-exe"
     -DCHECKSUM=f47b2657 -DEND_PC=80010098
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_gpu_viewport.cmake")
+add_test(NAME relinked_spu_dma_audio COMMAND "${CMAKE_COMMAND}"
+    "-DRELINKER=$<TARGET_FILE:anyps1>"
+    "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/mips/native-spu-dma4-frame.ps-exe"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_spu_dma_viewport.cmake")
+set_tests_properties(relinked_spu_dma_audio PROPERTIES ENVIRONMENT
+    "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 set_tests_properties(relinked_gpu_viewport relinked_cd_status_viewport PROPERTIES ENVIRONMENT
     "ANYPS1_TEST_HEADLESS=1;ANYPS1_TRACE_VIEWPORT=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 add_test(NAME relinked_irq_hook_viewport COMMAND "${CMAKE_COMMAND}"
