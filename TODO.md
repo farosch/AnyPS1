@@ -14,11 +14,11 @@
   - **FFVII discs 1–3:** all accept the initial GPU queries, then exit at
     `0x8003D138` with an indirect target of zero. Resolve the common startup
     function/table initialization path before adding title-specific work.
-  - **Spyro:** reaches 19 GPU commands, two linked-list transfers, and a
-    full 262,144-texel VRAM clear, but the clear remains all-zero. The guest
-    installs `HookEntryInt` and waits around `0x8006316C` for a software
-    counter that no delivered VBlank callback updates; trace the missing IRQ
-    dispatch/acknowledgement transition.
+  - **Spyro:** now advances through VBlank callbacks after correct branch
+    closure/load-delay lowering and materialized BIOS vector tables. A 30-second
+    run produces three changed frames, 0x43839 GPU commands, and 0x15F1
+    nonzero VRAM texels. Verify the resulting scanout content and continue to
+    the next runtime blocker.
   - **Tomorrow Never Dies:** remains in a timer-poll loop around
     `0x80016DD8` with GP1 setup only, no CD or input activity, and no GPU/SPU
     payload writes.
@@ -26,8 +26,8 @@
     from `0x8009AECC`; implement the shared BIOS semantic state needed by this
     startup path.
   - Fresh 8- and 15-second headless sweeps, including scripted Cross input,
-    produced no changed nonempty gameplay scanout and no nonzero mixed-audio
-    peak on any available disc.
+    produced no nonzero mixed-audio peak. Spyro is now the first available
+    reference with fresh nonzero VRAM and changed framebuffer evidence.
 - [ ] Use an original-layout raw disc for FFVII overlay/startup verification.
   Rebuilt-track reads entered movie payload ranges and must not be lowered as
   executable code. Discs 2–3 remain unverified.

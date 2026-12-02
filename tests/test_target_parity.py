@@ -427,6 +427,16 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux IRQ state must preserve MIPS load-delay scheduling",
         )
         self.assertIn(
+            "anyps1_host_loop_bios_table",
+            linux_text,
+            "Linux must consume the shared BIOS table runtime",
+        )
+        self.assertIn(
+            "bios_table_runtime_source",
+            windows_text,
+            "Windows must embed the shared BIOS table runtime",
+        )
+        self.assertIn(
             'else if (access_size == 2u) source << "andl $0xffff, %esi',
             linux_text,
             "Linux halfword MMIO stores must not retain upper register bits",

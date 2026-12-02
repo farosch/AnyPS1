@@ -253,6 +253,8 @@ void MipsWindowsLowerer::lower(
     source << dma_runtime_source
            << "\nstatic anyps1::DmaRuntime dma_runtime;\n";
     source << interrupt_runtime_source << "\n";
+    source << bios_table_runtime_source
+           << "\nstatic anyps1::BiosTableRuntime bios_tables;\n";
     source << R"(static bool module_disc_path(char* path,unsigned capacity,const char* package_prefix,const char* relative_file){
         unsigned n=GetModuleFileNameA(0,path,capacity);
         if(!n||n>=capacity)return false;
@@ -1038,6 +1040,9 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         if(close_guest_file(regs[4],regs[2])){
             next_pc=resume;delay_remaining=0;return;
         }
+    }else if(vector==0xb0u&&(function==0x56u||function==0x57u)){
+        regs[2]=bios_tables.initialize(
+            function==0x56u?0xc0u:0xb0u,ram,sizeof(ram)/sizeof(ram[0]));
     }else if(vector==0xb0u&&function==0x12u){
         if(pad_runtime.initialize(regs[4],regs[5],regs[6],regs[7]))ExitProcess(17u);
     }else if(vector==0xb0u&&function==0x13u){

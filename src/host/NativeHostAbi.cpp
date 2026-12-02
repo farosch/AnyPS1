@@ -1,5 +1,6 @@
 #include "host/HostServices.h"
 #include "host/NativeHostAbi.h"
+#include "host/BiosTableRuntime.h"
 #include "host/InterruptRuntime.h"
 
 #include <cstddef>
@@ -15,8 +16,8 @@
 #endif
 
 namespace {
-
 anyps1::NativeHostLoopRuntime* native_host_loop = nullptr;
+anyps1::BiosTableRuntime native_bios_tables;
 
 int host_runtime_error()
 {
@@ -81,6 +82,21 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_controller_state()
     return native_host_loop == nullptr
         ? 0xFFFFu
         : native_host_loop->controller_state();
+}
+
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_bios_table(
+    std::uint32_t vector,
+    std::uint32_t* ram)
+{
+    const std::uint32_t address =
+        native_bios_tables.initialize(vector, ram, 0x200000u / 4u);
+    if (address == 0u) {
+        std::fprintf(
+            stderr,
+            "host_runtime_error=cannot initialize BIOS table 0x%02x\n",
+            static_cast<unsigned>(vector));
+    }
+    return address;
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_init(

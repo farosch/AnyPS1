@@ -11,3 +11,4 @@ constexpr char pad_runtime_source[] = R"pad(@PAD_RUNTIME_SOURCE@)pad";
 constexpr char cd_status_source[] = R"cd(@CD_STATUS_SOURCE@)cd";
 constexpr char mdec_source[] = R"mdec(@MDEC_SOURCE@)mdec";
 constexpr char interrupt_runtime_source[] = R"irq(@INTERRUPT_RUNTIME_SOURCE@)irq";
+constexpr char bios_table_runtime_source[] = R"bios_table(@BIOS_TABLE_RUNTIME_SOURCE@)bios_table";

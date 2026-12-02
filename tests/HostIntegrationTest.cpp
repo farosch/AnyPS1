@@ -1,5 +1,6 @@
 #include "gpu/Graphics.h"
 #include "host/HostServices.h"
+#include "host/BiosTableRuntime.h"
 #include "host/NativeMediaRuntime.h"
 #include "host/NativeHostAbi.h"
 #include "host/InterruptRuntime.h"
@@ -76,6 +77,25 @@ int main()
             anyps1::map_ps1_bios_call(0xB0u, 0x57u);
         if (b0_b0_table.kind != anyps1::Ps1BiosCallKind::B0GetB0Table) {
             throw std::runtime_error("B0 GetB0Table BIOS call mapping failed");
+        }
+        std::vector<std::uint32_t> bios_table_ram(0x200000u / 4u);
+        anyps1::BiosTableRuntime bios_tables;
+        const std::uint32_t c0_table =
+            bios_tables.initialize(0xC0u, bios_table_ram.data(),
+                                    bios_table_ram.size());
+        const std::uint32_t b0_table =
+            bios_tables.initialize(0xB0u, bios_table_ram.data(),
+                                    bios_table_ram.size());
+        if (c0_table != anyps1::BiosTableRuntime::c0_table_address ||
+            b0_table != anyps1::BiosTableRuntime::b0_table_address ||
+            bios_table_ram[
+                (c0_table & 0x1FFFFFFFu) >> 2u] != 0xC0000000u ||
+            bios_table_ram[
+                ((c0_table & 0x1FFFFFFFu) >> 2u) + 6u] !=
+                0xC0000006u ||
+            bios_table_ram[
+                (b0_table & 0x1FFFFFFFu) >> 2u] != 0xB0000000u) {
+            throw std::runtime_error("BIOS vector tables were not materialized");
         }
         const anyps1::Ps1BiosCallPlan b0_bu_init =
             anyps1::map_ps1_bios_call(0xB0u, 0x70u);

@@ -2346,7 +2346,25 @@ void MipsLinuxLowerer::lower(
                             });
                     }
                     source << "1:\n";
-                    source << "movl $0, 8(%r12)\n";
+                    if ((jump_target & 0xFF000000u) == 0xB0000000u) {
+                        source << "cmpl $0x56, %eax\n";
+                        source << "jne 2f\n";
+                        source << "movl $0xC0, %edi\n";
+                        source << "leaq ram(%rip), %rsi\n";
+                        source << "call anyps1_host_loop_bios_table\n";
+                        source << "movl %eax, 8(%r12)\n";
+                        source << "jmp 3f\n2:\n";
+                        source << "cmpl $0x57, %eax\n";
+                        source << "jne 4f\n";
+                        source << "movl $0xB0, %edi\n";
+                        source << "leaq ram(%rip), %rsi\n";
+                        source << "call anyps1_host_loop_bios_table\n";
+                        source << "movl %eax, 8(%r12)\n";
+                        source << "jmp 3f\n4:\n";
+                        source << "movl $0, 8(%r12)\n3:\n";
+                    } else {
+                        source << "movl $0, 8(%r12)\n";
+                    }
                     emit_label_jump(address + 8);
                 } else if (emittable_leaders.find(jump_target) !=
                            emittable_leaders.end()) {
@@ -2484,6 +2502,17 @@ void MipsLinuxLowerer::lower(
                             output << "call anyps1_host_loop_pad_stop\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n72:\n";
+                        } else if (function == 0x56u ||
+                                   function == 0x57u) {
+                            output << "jne 73f\n";
+                            output << "movl $0x"
+                                   << std::hex
+                                   << (function == 0x56u ? 0xC0u : 0xB0u)
+                                   << std::dec << ", %edi\n";
+                            output << "leaq ram(%rip), %rsi\n";
+                            output << "call anyps1_host_loop_bios_table\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n73:\n";
                         } else if (function == 0x32u) {
                             output << "jne 2f\n";
                             output << "leaq ram(%rip), %rdi\n";
@@ -2855,6 +2884,18 @@ void MipsLinuxLowerer::lower(
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label
                                << "\n64:\n";
+                    } else if (function == 0x56u ||
+                               function == 0x57u) {
+                        output << "jne 65f\n";
+                        output << "movl $0x"
+                               << std::hex
+                               << (function == 0x56u ? 0xC0u : 0xB0u)
+                               << std::dec << ", %edi\n";
+                        output << "leaq ram(%rip), %rsi\n";
+                        output << "call anyps1_host_loop_bios_table\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label
+                               << "\n65:\n";
                     } else if (function == 0x32u) {
                         output << "jne 12f\n";
                         output << "leaq ram(%rip), %rdi\n";
