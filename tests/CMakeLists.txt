@@ -81,6 +81,10 @@ add_test(NAME layout COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tests/ch
 add_test(NAME psx_exe_header COMMAND "${PYTHON_EXECUTABLE}" -m unittest discover -s ${CMAKE_SOURCE_DIR}/tests -p "test_*.py")
 set_tests_properties(psx_exe_header PROPERTIES ENVIRONMENT
     "ANYPS1_BUILD_DIR=${CMAKE_BINARY_DIR}")
+add_executable(anyps1_psx_exe_test PsExeTest.cpp)
+target_include_directories(anyps1_psx_exe_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(anyps1_psx_exe_test PRIVATE anyps1_format)
+add_test(NAME psx_exe_offset_bounds COMMAND anyps1_psx_exe_test)
 add_test(NAME lowering_inventory
     COMMAND "${PYTHON_EXECUTABLE}"
         ${CMAKE_SOURCE_DIR}/tests/test_target_parity.py)
@@ -146,6 +150,10 @@ add_test(NAME relinker_native_bios_return_leader
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-return-leader.ps-exe)
 add_test(NAME relinker_native_bios_overlay
     COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-bios-overlay.ps-exe)
+add_test(NAME relinker_overlay_provenance
+    COMMAND anyps1_relinker_test
+        --overlay-provenance
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-overlay.ps-exe)
 add_test(NAME relinker_native_bios_rfe_noirq
     COMMAND anyps1_relinker_test
@@ -350,6 +358,14 @@ if(WIN32)
     set_tests_properties(relinked_kseg1_indirect_exit PROPERTIES ENVIRONMENT
         "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 endif()
+add_test(NAME pe_bios_event_result
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-bios-event-result.ps-exe)
+add_test(NAME pe_kseg1_indirect_exit
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-kseg1-indirect-exit.ps-exe)
 add_test(NAME relinker_native_bios_execution_parity
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-bios-execution-parity.ps-exe)
@@ -398,6 +414,12 @@ add_test(NAME relinker_static_jalr
 add_test(NAME relinker_dynamic_jalr
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/native-dynamic-jalr.ps-exe)
+add_test(NAME relinker_physical_jalr
+        COMMAND anyps1_relinker_test
+            ${FIXTURE_OUTPUT_DIR}/mips/native-physical-jalr.ps-exe)
+set_tests_properties(relinker_physical_jalr PROPERTIES
+        ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
+        TIMEOUT 15)
 add_test(NAME pe_dynamic_jalr
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
@@ -514,4 +536,13 @@ add_executable(anyps1_gte_runtime_test GteRuntimeTest.cpp)
 target_include_directories(anyps1_gte_runtime_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(anyps1_gte_runtime_test PRIVATE anyps1_gte)
 add_test(NAME gte_runtime COMMAND anyps1_gte_runtime_test)
+
+get_property(anyps1_tests DIRECTORY PROPERTY TESTS)
+foreach(anyps1_test IN LISTS anyps1_tests)
+    if(anyps1_test MATCHES "^pe_")
+        set_tests_properties(
+            ${anyps1_test}
+            PROPERTIES LABELS windows-target)
+    endif()
+endforeach()
 

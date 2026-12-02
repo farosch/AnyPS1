@@ -71,6 +71,11 @@
   },
   "host": [
     "anyps1_host_loop_controller_state",
+    "anyps1_host_loop_pad_init",
+    "anyps1_host_loop_pad_start",
+    "anyps1_host_loop_pad_stop",
+    "anyps1_host_loop_pad_update",
+    "anyps1_host_loop_trace_irq_hook",
     "anyps1_host_loop_spu_read",
     "anyps1_host_loop_gpu_write",
     "anyps1_host_loop_vulkan_present",

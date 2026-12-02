@@ -201,7 +201,7 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
     if (cycles) cd_port.advance(interrupt_status);
-    TimerRuntime::tick(cycles);
+    TimerRuntime::tick(cycles, interrupt_status);
     frame_cycles += cycles;
     while (frame_cycles >= 1024u) {
         frame_cycles -= 1024u;

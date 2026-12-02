@@ -31,6 +31,17 @@ def version_text(command: str) -> str:
         raise RuntimeError(f"cannot determine {command} version")
     return match.group(1)
 
+def package_version(command: str) -> str:
+    completed = subprocess.run(
+        ["dpkg-query", "-W", "-f=${Version}", command],
+        capture_output=True,
+        text=True,
+        check=False)
+    if completed.returncode != 0:
+        return ""
+    match = re.search(r"(\d+\.\d+(?:\.\d+)?)", completed.stdout)
+    return match.group(1) if match else ""
+
 
 def run_git(arguments: list[str], cwd: Path) -> str:
     completed = subprocess.run(
@@ -77,25 +88,46 @@ def main() -> int:
             raise RuntimeError(
                 "toolchain verification must run inside the Linux container")
         checks = (
-            ("cmake", "cmake"),
-            ("ninja", "ninja"),
-            ("clang", "clang"),
-            ("python", sys.executable),
+            ("cmake", "cmake", "cmake"),
+            ("ninja", "ninja", "ninja"),
+            ("clang", "clang", "clang"),
+            ("clang++", "clang++", "clang"),
+            ("python", sys.executable, "python"),
+            ("ld.lld", "ld.lld", "lld"),
+            ("lld-link", "lld-link", "lld"),
+            ("llvm-ar", "llvm-ar", "llvm"),
+            ("llvm-ranlib", "llvm-ranlib", "llvm"),
         )
-        for component, command in checks:
+        for component, command, lock_component in checks:
             actual = version_text(command)
-            expected = lock[component]
+            expected = lock[lock_component]
             if actual == expected:
                 continue
             raise RuntimeError(
                 f"{component} version mismatch: expected {expected}, "
                 f"found {actual}")
-        for command in ("clang++", "ld.lld", "llvm-ar", "llvm-ranlib"):
-            if shutil.which(command) is None:
-                raise RuntimeError(f"missing required tool: {command}")
-        for command in ("llvm-dlltool", "lld-link"):
-            if shutil.which(command) is None:
-                raise RuntimeError(f"missing required tool: {command}")
+        dlltool = shutil.which("llvm-dlltool")
+        if dlltool is None:
+            raise RuntimeError("missing required tool: llvm-dlltool")
+        expected_llvm_major = lock["llvm"].split(".", 1)[0]
+        dlltool_path = Path(dlltool)
+        dlltool_name = (
+            Path(os.readlink(dlltool_path)).name
+            if dlltool_path.is_symlink()
+            else dlltool_path.name
+        )
+        if not dlltool_name.endswith("-" + expected_llvm_major):
+            raise RuntimeError(
+                "llvm-dlltool version mismatch: "
+                f"expected LLVM {expected_llvm_major}, "
+                f"found {dlltool_name}")
+        actual_llvm_package = package_version(
+            "llvm-" + expected_llvm_major)
+        if actual_llvm_package != lock["llvm"]:
+            raise RuntimeError(
+                "llvm-dlltool version mismatch: "
+                f"expected {lock['llvm']}, "
+                f"found {actual_llvm_package or 'unknown'}")
         verify_submodules(manifest)
     except RuntimeError as error:
         print(f"toolchain validation failed: {error}", file=sys.stderr)

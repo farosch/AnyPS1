@@ -7,6 +7,7 @@ constexpr char spu_runtime_source[] = R"spu(@SPU_RUNTIME_SOURCE@)spu";
 constexpr char xa_adpcm_source[] = R"xa(@XA_ADPCM_SOURCE@)xa";
 constexpr char dma_runtime_source[] = R"dma_runtime(@DMA_RUNTIME_SOURCE@)dma_runtime";
 constexpr char timer_runtime_source[] = R"timer(@TIMER_RUNTIME_SOURCE@)timer";
+constexpr char pad_runtime_source[] = R"pad(@PAD_RUNTIME_SOURCE@)pad";
 constexpr char cd_status_source[] = R"cd(@CD_STATUS_SOURCE@)cd";
 constexpr char mdec_source[] = R"mdec(@MDEC_SOURCE@)mdec";
 constexpr char interrupt_runtime_source[] = R"irq(@INTERRUPT_RUNTIME_SOURCE@)irq";

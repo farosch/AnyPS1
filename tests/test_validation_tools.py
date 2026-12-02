@@ -65,13 +65,19 @@ class MalformedHeaderFuzzTest(unittest.TestCase):
             self.fail("required relinker artifact is not available")
 
         samples = [
-            b"",
-            b"PS-X EXE",
-            b"PS-X EXE" + bytes(2040),
-            b"BAD! EXE" + bytes(2040),
-            b"PS-X EXE" + bytes(0x1000),
+            (b"", b"shorter than its header"),
+            (b"PS-X EXE", b"shorter than its header"),
+            (
+                b"PS-X EXE" + bytes(2040),
+                b"load address is outside ps1 kseg0",
+            ),
+            (b"BAD! EXE" + bytes(2040), b"input is not a ps-x exe"),
+            (
+                b"PS-X EXE" + bytes(0x1000),
+                b"load address is outside ps1 kseg0",
+            ),
         ]
-        for sample in samples:
+        for sample, diagnostic in samples:
             with tempfile.TemporaryDirectory(prefix="anyps1-fuzz-") as temp:
                 folder = Path(temp)
                 (folder / "SCUS_941.63").write_bytes(sample)
@@ -90,8 +96,9 @@ class MalformedHeaderFuzzTest(unittest.TestCase):
                     check=False,
                     timeout=10,
                 )
-                self.assertEqual(completed.stderr[:0], b"")
-                self.assertNotEqual(completed.returncode, -11)
+                self.assertEqual(completed.returncode, 1)
+                self.assertTrue(completed.stderr.startswith(b"Error:"))
+                self.assertIn(diagnostic, completed.stderr.lower())
 
 
 class UnsupportedInstructionInventoryTest(unittest.TestCase):

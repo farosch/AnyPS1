@@ -998,6 +998,9 @@ struct NativeHostLoopRuntime::Impl {
     std::string window_title;
     std::chrono::steady_clock::time_point fps_window_start{};
     std::uint32_t fps_window_frames = 0;
+    std::uint32_t last_rendered_gpu_command_count = 0u;
+    std::uint32_t last_rendered_gpu_write_count = 0u;
+    bool rendered_initial_frame = false;
 
     bool record_presented_frame(std::string& error)
     {
@@ -1680,6 +1683,34 @@ void NativeHostLoopRuntime::set_controller_state(std::uint32_t buttons)
         static_cast<std::uint16_t>(buttons);
 }
 
+int NativeHostLoopRuntime::initialize_pad(
+    std::uint32_t buffer1,
+    std::uint32_t size1,
+    std::uint32_t buffer2,
+    std::uint32_t size2)
+{
+    return impl_->devices.pad_runtime.initialize(
+        buffer1, size1, buffer2, size2);
+}
+
+void NativeHostLoopRuntime::start_pad()
+{
+    impl_->devices.pad_runtime.start();
+}
+
+void NativeHostLoopRuntime::stop_pad()
+{
+    impl_->devices.pad_runtime.stop();
+}
+
+int NativeHostLoopRuntime::update_pad(std::uint32_t* ram)
+{
+    if (ram == nullptr) return 17;
+    return impl_->devices.pad_runtime.update(
+        reinterpret_cast<std::uint8_t*>(ram),
+        impl_->devices.controller_buttons);
+}
+
 std::uint32_t NativeHostLoopRuntime::read(std::uint32_t address)
 {
     return address >= 0x1F801C00u && address < 0x1F801E00u
@@ -1751,6 +1782,15 @@ int NativeHostLoopRuntime::mmio_write(
 int NativeHostLoopRuntime::tick(std::uint32_t cycles)
 {
     if (!impl_->initialized) return 18;
+    if (impl_->headless &&
+        !environment_value("ANYPS1_TEST_PRESS_CROSS").empty()) {
+        ++impl_->headless_frames;
+        if (impl_->headless_frames < 300u) {
+            impl_->input_state.buttons &= ~(1u << 14u);
+        } else {
+            impl_->input_state.buttons |= 1u << 14u;
+        }
+    }
     impl_->devices.set_controller_state(
         static_cast<std::uint32_t>(impl_->input_state.buttons));
     impl_->devices.tick(cycles);
@@ -1882,9 +1922,24 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         impl_->vblank_count += cycles / 1024u;
         return should_close() ? 1 : 0;
     }
+    const std::uint32_t gpu_command_count =
+        impl_->devices.gpu_command_count_value();
+    const std::uint32_t gpu_write_count =
+        impl_->devices.gpu_vram_write_count_value();
+    const bool gpu_frame_dirty =
+        !impl_->rendered_initial_frame ||
+        gpu_command_count != impl_->last_rendered_gpu_command_count ||
+        gpu_write_count != impl_->last_rendered_gpu_write_count;
+    if (!gpu_frame_dirty && impl_->headless) {
+        impl_->vblank_count += cycles / 1024u;
+        return should_close() ? 1 : 0;
+    }
     impl_->gpu_vram.assign(1024u * 512u, 0u);
     impl_->devices.render_framebuffer(
         impl_->gpu_vram.data(), 1024u, 512u);
+    impl_->last_rendered_gpu_command_count = gpu_command_count;
+    impl_->last_rendered_gpu_write_count = gpu_write_count;
+    impl_->rendered_initial_frame = true;
     if (impl_->headless) {
         ++impl_->frame_count;
         ++impl_->presented_frames;

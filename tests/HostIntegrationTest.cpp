@@ -427,6 +427,9 @@ int main()
                 anyps1::Ps1InterruptDispatchAction::Dispatch ||
             anyps1::plan_ps1_interrupt_dispatch(
                 1u, 5u, 4u, 0x400u, 0x80010000u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::None ||
+            anyps1::plan_ps1_interrupt_dispatch(
+                1u, 5u, 4u, 0x401u, 0x80010000u, 0u) !=
                 anyps1::Ps1InterruptDispatchAction::Dispatch ||
             anyps1::plan_ps1_interrupt_dispatch(
                 0u, 5u, 0u, 0x401u, 0x80010000u, 0u) !=
@@ -561,6 +564,25 @@ int main()
                 }
             }
             devices.set_controller_state(0x5F7Fu);
+            std::array<std::uint8_t, 264u> pad_ram{};
+            anyps1::PadRuntime pad_runtime;
+            if (pad_runtime.initialize(
+                    0x100u, 4u, 0x104u, 4u) != 0) {
+                throw std::runtime_error(
+                    "native BIOS pad runtime rejected valid buffers");
+            }
+            pad_runtime.start();
+            if (pad_runtime.update(
+                    pad_ram.data(), 0x5F7Fu) != 0 ||
+                pad_ram[0x100u] != 0u ||
+                pad_ram[0x101u] != 0x41u ||
+                pad_ram[0x102u] != 0x7Fu ||
+                pad_ram[0x103u] != 0x5Fu ||
+                pad_ram[0x106u] != 0x7Fu ||
+                pad_ram[0x107u] != 0x5Fu) {
+                throw std::runtime_error(
+                    "native BIOS pad buffers did not receive controller state");
+            }
             if (devices.write(0x1F801048u, 0x000du) != 0 ||
                 devices.write(0x1F80104au, 0x1403u) != 0 ||
                 devices.write(0x1F801040u, 0x01u) != 0 ||
@@ -1086,6 +1108,25 @@ int main()
                 throw std::runtime_error(
                     "started DMA3 did not complete CD-to-RAM delivery");
             }
+            devices.cd_port.data_requested = true;
+            devices.cd_port.sector_size = 8u;
+            devices.cd_port.cursor = 0u;
+            for (std::size_t byte = 0u; byte < 8u; ++byte) {
+                devices.cd_port.fifo[byte] =
+                    static_cast<unsigned char>(0x20u + byte);
+            }
+            devices.write(0x1F8010B0u, 0x00000420u);
+            devices.write(0x1F8010B4u, 0x00020001u);
+            if (devices.write(
+                    0x1F8010B8u,
+                    0x11000200u,
+                    cd_dma_ram.data()) != 0 ||
+                devices.dma_channel_words_value(3u) != 2u ||
+                cd_dma_ram[0x420u >> 2u] != 0x23222120u ||
+                cd_dma_ram[0x424u >> 2u] != 0x27262524u) {
+                throw std::runtime_error(
+                    "DMA3 block mode did not use the BCR block count");
+            }
             {
                 std::vector<std::uint32_t> cycle_ram(524288u, 0u);
                 cycle_ram[0x100u >> 2u] = 0x01000000u | 0x100u;
@@ -1129,6 +1170,31 @@ int main()
                     std::to_string(devices.timer_target_value(0u)) +
                     ", current=" +
                     std::to_string(devices.timer_current_value(0u)));
+            }
+            anyps1::TimerRuntime timer_irq;
+            std::uint32_t timer_interrupts = 0u;
+            timer_irq.write(0x1F801104u, 0x10u);
+            timer_irq.write(0x1F801108u, 4u);
+            timer_irq.tick(3u, timer_interrupts);
+            if (timer_interrupts != 0u) {
+                throw std::runtime_error(
+                    "timer target IRQ asserted before the match");
+            }
+            timer_irq.tick(1u, timer_interrupts);
+            if (timer_irq.timer_current[0] != 4u ||
+                (timer_irq.timer_mode[0] & 0x800u) == 0u ||
+                (timer_interrupts & 0x10u) == 0u) {
+                throw std::runtime_error(
+                    "timer target did not set its match flag and IRQ");
+            }
+            timer_irq.write(0x1F801114u, 0x20u);
+            timer_irq.write(0x1F801110u, 0u);
+            timer_interrupts = 0u;
+            timer_irq.tick(0x10000u, timer_interrupts);
+            if ((timer_irq.timer_mode[1] & 0x1000u) == 0u ||
+                (timer_interrupts & 0x20u) == 0u) {
+                throw std::runtime_error(
+                    "timer overflow did not set its flag and IRQ");
             }
             devices.write(0x1F801110u, 0u);
             devices.write(0x1F801114u, 0x107u);

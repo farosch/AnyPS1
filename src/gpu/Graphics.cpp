@@ -15,6 +15,25 @@ namespace {
 
 constexpr std::uint32_t SPIRV_MAGIC = 0x07230203u;
 
+bool select_composite_alpha(
+    VkCompositeAlphaFlagsKHR supported,
+    VkCompositeAlphaFlagBitsKHR& selected)
+{
+    const VkCompositeAlphaFlagBitsKHR candidates[] = {
+        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
+        VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+    };
+    for (const VkCompositeAlphaFlagBitsKHR candidate : candidates) {
+        if ((supported & candidate) != 0u) {
+            selected = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
 void require_payload(const std::vector<std::uint32_t>& words,
                      std::size_t index,
                      std::size_t count,
@@ -968,6 +987,15 @@ bool VulkanSwapchainRuntime::initialize(
         image_count > capabilities.maxImageCount) {
         image_count = capabilities.maxImageCount;
     }
+    VkCompositeAlphaFlagBitsKHR composite_alpha =
+        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if (!select_composite_alpha(
+            capabilities.supportedCompositeAlpha,
+            composite_alpha)) {
+        error = "Vulkan surface supports no composite alpha mode";
+        shutdown();
+        return false;
+    }
     VkSwapchainCreateInfoKHR swapchain_info{};
     swapchain_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     swapchain_info.surface = impl_->surface;
@@ -979,7 +1007,7 @@ bool VulkanSwapchainRuntime::initialize(
     swapchain_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     swapchain_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     swapchain_info.preTransform = capabilities.currentTransform;
-    swapchain_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    swapchain_info.compositeAlpha = composite_alpha;
     swapchain_info.presentMode = present_mode;
     swapchain_info.clipped = VK_TRUE;
     if (impl_->create_swapchain(

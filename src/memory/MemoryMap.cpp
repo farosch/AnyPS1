@@ -77,6 +77,12 @@ Ps1MmioInfo map_ps1_mmio(std::uint32_t address)
                 0x1F801100u,
                 "native host memory copy or explicit unsupported exit"};
     }
+    if (address >= 0x1F801070u && address < 0x1F801078u) {
+        return {Ps1MmioKind::Interrupt,
+                0x1F801070u,
+                0x1F801078u,
+                "native interrupt status and mask registers"};
+    }
     if (address >= 0x1F801100u && address < 0x1F801130u) {
         return {Ps1MmioKind::Timers,
                 0x1F801100u,

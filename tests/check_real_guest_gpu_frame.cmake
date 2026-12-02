@@ -26,6 +26,10 @@ execute_process(
     OUTPUT_VARIABLE trace
     ERROR_VARIABLE trace
     TIMEOUT 10)
+if(NOT run_status STREQUAL "0")
+    message(FATAL_ERROR
+        "Real guest GPU execution failed (${run_status}): ${trace}")
+endif()
 if(NOT trace MATCHES "runtime_frame=0x0*[2-9a-f]"
     OR NOT trace MATCHES "runtime_changed_frames=0x0*[1-9a-f]"
     OR NOT trace MATCHES "runtime_viewport_checksum=0x[1-9a-f]"

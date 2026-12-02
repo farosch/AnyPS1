@@ -240,6 +240,16 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows lowering must not retain a parallel DMA channel state",
         )
         self.assertIn(
+            "pad_runtime_source",
+            windows_text,
+            "Windows PAD buffers must embed the shared PAD runtime",
+        )
+        self.assertIn(
+            "pad_runtime.update(",
+            windows_text,
+            "Windows BIOS PAD buffers must use shared update semantics",
+        )
+        self.assertIn(
             "indirect_jump",
             linux_text,
             "Linux lowering must retain sparse indirect dispatch",

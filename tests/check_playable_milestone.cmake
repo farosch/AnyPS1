@@ -25,6 +25,9 @@ execute_process(
     WORKING_DIRECTORY "${work}/graphics"
     RESULT_VARIABLE status OUTPUT_VARIABLE graphics_trace ERROR_VARIABLE graphics_trace
     TIMEOUT 10)
+if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "milestone graphics execution failed (${status}): ${graphics_trace}")
+endif()
 if(NOT graphics_trace MATCHES "runtime_frame=0x0*[1-9a-f]"
     OR NOT graphics_trace MATCHES "runtime_viewport_checksum=0x${GRAPHICS_CHECKSUM}"
     OR NOT graphics_trace MATCHES "runtime_gpu_vram=0x0*[1-9a-f]")
@@ -42,6 +45,9 @@ execute_process(
     WORKING_DIRECTORY "${work}/audio"
     RESULT_VARIABLE status OUTPUT_VARIABLE audio_trace ERROR_VARIABLE audio_trace
     TIMEOUT 10)
+if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "milestone audio execution failed (${status}): ${audio_trace}")
+endif()
 if(NOT audio_trace MATCHES "runtime_spu_dma_words=0x00000004"
     OR NOT audio_trace MATCHES "runtime_audio_frames=0x0*[1-9a-f]"
     OR NOT audio_trace MATCHES "runtime_audio_peak=0x0*[1-9a-f]"

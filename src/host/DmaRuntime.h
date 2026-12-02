@@ -190,19 +190,29 @@ struct DmaRuntime {
         if (channel != 3u) return 17;
         const uint32_t mode =
             (dma_channel_chcr[channel] >> 9u) & 3u;
-        const uint32_t words =
+        const uint32_t block_word_count =
             (dma_channel_bcr[channel] & 0xFFFFu) == 0u
                 ? 65536u
                 : dma_channel_bcr[channel] & 0xFFFFu;
+        const uint32_t block_count =
+            mode == 1u
+                ? ((dma_channel_bcr[channel] >> 16u) == 0u
+                    ? 65536u
+                    : dma_channel_bcr[channel] >> 16u)
+                : 1u;
         if (ram == 0 ||
             (mode != 0u && mode != 1u) ||
-            words > cd.sector_size / 4u ||
+            block_word_count == 0u ||
+            block_count > cd.sector_size / 4u / block_word_count ||
             !cd.data_requested)
             return 17;
 
+        const uint32_t words = block_word_count * block_count;
         uint32_t address = dma_channel_source[channel];
+        if (address > 0x00200000u ||
+            words > (0x00200000u - address) / 4u)
+            return 17;
         for (uint32_t word = 0u; word < words; ++word) {
-            if (address >= 0x00200000u) return 17;
             uint32_t packed = 0u;
             for (uint32_t byte = 0u; byte < 4u; ++byte)
                 packed |=

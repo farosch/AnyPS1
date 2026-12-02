@@ -12,6 +12,14 @@ int anyps1_host_loop_present(
     std::uint32_t width,
     std::uint32_t height);
 std::uint32_t anyps1_host_loop_controller_state();
+int anyps1_host_loop_pad_init(
+    std::uint32_t buffer1,
+    std::uint32_t size1,
+    std::uint32_t buffer2,
+    std::uint32_t size2);
+int anyps1_host_loop_pad_start();
+int anyps1_host_loop_pad_stop();
+int anyps1_host_loop_pad_update(std::uint32_t* ram);
 int anyps1_host_loop_spu_write(
     std::uint32_t address,
     std::uint32_t value);
@@ -42,6 +50,12 @@ void anyps1_host_loop_trace_runtime_gap(
     std::uint32_t target_register,
     std::uint32_t target_value,
     std::uint32_t stack_depth);
+void anyps1_host_loop_trace_irq_hook(
+    std::uint32_t phase,
+    std::uint32_t buffer,
+    std::uint32_t target,
+    std::uint32_t stack,
+    std::uint32_t global);
 void anyps1_host_loop_trace_bios_gap(
     std::uint32_t status,
     std::uint32_t source_pc,

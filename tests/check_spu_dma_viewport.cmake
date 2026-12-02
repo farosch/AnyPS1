@@ -25,6 +25,9 @@ execute_process(
     OUTPUT_VARIABLE trace
     ERROR_VARIABLE trace
     TIMEOUT 2)
+if(NOT run_status STREQUAL "0")
+    message(FATAL_ERROR "SPU DMA4 execution failed (${run_status}): ${trace}")
+endif()
 if(NOT trace MATCHES "runtime_spu_dma_words=0x00000004" OR
    NOT trace MATCHES "runtime_audio_frames=0x0*[1-9a-f]" OR
    NOT trace MATCHES "runtime_audio_peak=0x0*[1-9a-f]" OR

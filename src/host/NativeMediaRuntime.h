@@ -7,6 +7,7 @@
 #include "host/SpuRuntime.h"
 #include "host/DmaRuntime.h"
 #include "host/TimerRuntime.h"
+#include "input/PadRuntime.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -89,6 +90,7 @@ struct NativeMediaRuntime
       NativeDeviceSchedulerState {
     std::uint32_t controller_buttons = 0xFFFFu;
     JoyPort joy_port;
+    PadRuntime pad_runtime;
     std::array<std::uint32_t, 9u> memory_control{};
     std::uint32_t ram_size_config = 0;
     MdecPort mdec;

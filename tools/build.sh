@@ -34,7 +34,7 @@ fi
 command="python3 tools/verify_toolchain.py && cmake --preset $preset && cmake --build --preset $preset --parallel"
 if [[ "$skip_tests" != "1" ]]; then
    if [[ "$target" == "windows" ]]; then
-       command+=" && ctest --preset $preset -R '^pe_'"
+       command+=" && ctest --preset $preset -L windows-target"
    else
        command+=" && ctest --preset $preset"
    fi

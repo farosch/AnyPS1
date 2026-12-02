@@ -37,5 +37,11 @@
     Castlevania (`129184` words), native overlay execution, GP0/VRAM activity,
     and changing frames. Both remain at title/menu state without gameplay
     key-ons, nonzero ADSR, or a nonzero mixed audio peak.
+  - [x] Route digital JOY/SIO input and BIOS PAD buffers through shared
+    Linux/Windows runtime state, including scripted headless input.
+  - [x] Snapshot HookEntryInt contexts, isolate IRQ native call depth, and
+    canonicalize physical-RAM JALR/JR targets without title-specific paths.
+  - [x] Skip unchanged headless framebuffer rasterization while continuing
+    timer, CD, IRQ, and audio progression.
   - Continue menu/input/control-flow work until a guest performs a gameplay
     key-on with SPU output enabled, then verify audio frames, peak, and checksum.

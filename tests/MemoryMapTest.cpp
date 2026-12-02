@@ -70,6 +70,15 @@ int main()
             dma.base != 0x1F801080u) {
             throw std::runtime_error("DMA MMIO classification failed");
         }
+        const anyps1::Ps1MmioInfo irq_status =
+            anyps1::map_ps1_mmio(0x1F801070u);
+        const anyps1::Ps1MmioInfo irq_mask =
+            anyps1::map_ps1_mmio(0x1F801074u);
+        if (irq_status.kind != anyps1::Ps1MmioKind::Interrupt ||
+            irq_mask.kind != anyps1::Ps1MmioKind::Interrupt) {
+            throw std::runtime_error(
+                "interrupt MMIO classification failed");
+        }
         const anyps1::Ps1MmioInfo common_delay =
             anyps1::map_ps1_mmio(0x1F801020u);
         if (common_delay.kind != anyps1::Ps1MmioKind::MemoryControl) {

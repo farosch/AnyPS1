@@ -1,4 +1,5 @@
 #include "relinker/Relinker.h"
+#include "lowering/MipsLowerer.h"
 
 #include <array>
 #include <cstdint>
@@ -21,11 +22,16 @@
 
 int main(int argc, char** argv)
 {
-    if (argc != 2) {
-        std::cerr << "Usage: anyps1_relinker_test <generated-fixture.ps-exe>\n";
+    const bool overlay_provenance_only =
+        argc == 3 &&
+        std::string(argv[1]) == "--overlay-provenance";
+    if (!overlay_provenance_only && argc != 2) {
+        std::cerr << "Usage: anyps1_relinker_test "
+                     "[--overlay-provenance] <generated-fixture.ps-exe>\n";
         return 1;
     }
-    const char* fixture_path = argv[1];
+    const char* fixture_path =
+        overlay_provenance_only ? argv[2] : argv[1];
     const std::filesystem::path fixture(fixture_path);
 #ifdef _WIN32
     const long process_id = _getpid();
@@ -67,6 +73,35 @@ int main(int argc, char** argv)
                 overlay,
                 std::filesystem::path(game_root) / "OVERLAY.BIN",
                 std::filesystem::copy_options::overwrite_existing);
+            std::filesystem::copy_file(
+                overlay,
+                std::filesystem::path(game_root) / "UNRELATED.X",
+                std::filesystem::copy_options::overwrite_existing);
+            anyps1::RelinkOptions overlay_options;
+            overlay_options.input = game_root_path;
+            overlay_options.target = anyps1::TargetPlatform::Linux;
+            std::ifstream primary(input_path, std::ios::binary);
+            const std::vector<unsigned char> primary_data{
+                std::istreambuf_iterator<char>(primary),
+                std::istreambuf_iterator<char>()
+            };
+            const anyps1::MipsExecutablePlan overlay_plan =
+                anyps1::build_mips_executable_plan(
+                    overlay_options, primary_data);
+            if (overlay_plan.overlays.size() != 1u ||
+                std::filesystem::path(
+                    overlay_plan.overlays.front().source_path).filename() !=
+                    "OVERLAY.BIN") {
+                throw std::runtime_error(
+                    "unreferenced executable-shaped file was discovered as an overlay");
+            }
+            if (overlay_provenance_only) {
+                std::filesystem::remove_all(game_root, remove_error);
+                return 0;
+            }
+        } else if (overlay_provenance_only) {
+            throw std::runtime_error(
+                "overlay provenance test requires an overlay fixture");
         }
 
         {

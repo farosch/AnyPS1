@@ -130,22 +130,27 @@ def main() -> int:
             if lookup_rva == 0 or name_rva == 0 or iat_rva == 0:
                 raise ValueError("KERNEL32 import descriptor is invalid")
 
-        inspector = shutil.which("llvm-readobj") or shutil.which("objdump")
-        if inspector:
-            if Path(inspector).name.startswith("llvm"):
-                result = subprocess.run(
-                    [inspector, "-h", str(pe_path)],
-                    capture_output=True,
-                    check=False,
-                )
-            else:
-                result = subprocess.run(
-                    [inspector, "-f", str(pe_path)],
-                    capture_output=True,
-                    check=False,
-                )
-            if result.returncode != 0:
-                raise RuntimeError("PE format inspector rejected generated output")
+        inspector = (
+            shutil.which("llvm-readobj") or
+            shutil.which("llvm-readobj-18") or
+            shutil.which("objdump")
+        )
+        if inspector is None:
+            raise RuntimeError("required PE format inspector is unavailable")
+        if Path(inspector).name.startswith("llvm"):
+            result = subprocess.run(
+                [inspector, "-h", str(pe_path)],
+                capture_output=True,
+                check=False,
+            )
+        else:
+            result = subprocess.run(
+                [inspector, "-f", str(pe_path)],
+                capture_output=True,
+                check=False,
+            )
+        if result.returncode != 0:
+            raise RuntimeError("PE format inspector rejected generated output")
         if hasattr(__import__("os"), "name") and __import__("os").name == "nt":
             try:
                 try:

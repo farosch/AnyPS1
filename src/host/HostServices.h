@@ -456,6 +456,14 @@ public:
     std::string structured_exit_log(HostExitCode code) const;
     std::uint32_t controller_state() const;
     void set_controller_state(std::uint32_t buttons);
+    int initialize_pad(
+        std::uint32_t buffer1,
+        std::uint32_t size1,
+        std::uint32_t buffer2,
+        std::uint32_t size2);
+    void start_pad();
+    void stop_pad();
+    int update_pad(std::uint32_t* ram);
     std::uint32_t read(std::uint32_t address);
     int write(std::uint32_t address, std::uint32_t value);
     int spu_write(std::uint32_t address, std::uint32_t value);

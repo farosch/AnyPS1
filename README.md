@@ -5,7 +5,9 @@
 AnyPS1 converts extracted PlayStation 1 executables into native Linux or Windows
 programs. It is a relinker and executable-conversion project, not a PS1 emulator.
 
-GitHub Actions runs the Linux and Windows CTest suites on pushes and pull requests.
+GitHub Actions runs the Linux CTest suite and generated Windows PE checks on
+pushes and pull requests. Both run in the pinned Linux container; they do not
+claim native Windows-host execution coverage.
 
 ## Reproducible toolchain and build matrix
 

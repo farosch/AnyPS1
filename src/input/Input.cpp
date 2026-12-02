@@ -217,6 +217,25 @@ void apply_input_binding(Ps1InputState& state, Ps1Button button, bool active)
     else release_ps1_button(state, button);
 }
 
+void apply_analog_binding(
+    Ps1InputState& state,
+    Ps1Analog analog,
+    std::int16_t value,
+    bool negative)
+{
+    std::int32_t mapped =
+        negative
+            ? -static_cast<std::int32_t>(value)
+            : static_cast<std::int32_t>(value);
+    mapped = std::max<std::int32_t>(
+        -32768, std::min<std::int32_t>(32767, mapped));
+    const std::int16_t result = static_cast<std::int16_t>(mapped);
+    if (analog == Ps1Analog::LeftX) state.left_x = result;
+    if (analog == Ps1Analog::LeftY) state.left_y = result;
+    if (analog == Ps1Analog::RightX) state.right_x = result;
+    if (analog == Ps1Analog::RightY) state.right_y = result;
+}
+
 bool load_input_config(
     const std::string& path,
     InputConfig& config,
@@ -445,14 +464,11 @@ bool SdlInputRuntime::poll(Ps1InputState& state, std::string& error)
                 static_cast<std::int64_t>(movement * 128.0f);
             if (scaled > 32767) scaled = 32767;
             if (scaled < -32768) scaled = -32768;
-            const std::int16_t value =
-                binding.negative
-                    ? static_cast<std::int16_t>(-scaled)
-                    : static_cast<std::int16_t>(scaled);
-            if (analog == Ps1Analog::LeftX) state.left_x = value;
-            if (analog == Ps1Analog::LeftY) state.left_y = value;
-            if (analog == Ps1Analog::RightX) state.right_x = value;
-            if (analog == Ps1Analog::RightY) state.right_y = value;
+            apply_analog_binding(
+                state,
+                analog,
+                static_cast<std::int16_t>(scaled),
+                binding.negative);
         }
     }
 
@@ -468,10 +484,8 @@ bool SdlInputRuntime::poll(Ps1InputState& state, std::string& error)
                 if (axis == SDL_GAMEPAD_AXIS_INVALID) continue;
                 const std::int16_t value =
                     SDL_GetGamepadAxis(gamepad, axis);
-                if (analog == Ps1Analog::LeftX) state.left_x = value;
-                if (analog == Ps1Analog::LeftY) state.left_y = binding.negative ? -value : value;
-                if (analog == Ps1Analog::RightX) state.right_x = value;
-                if (analog == Ps1Analog::RightY) state.right_y = binding.negative ? -value : value;
+                apply_analog_binding(
+                    state, analog, value, binding.negative);
             }
         }
 

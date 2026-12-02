@@ -47,10 +47,11 @@ bool is_bios_table_target(std::uint32_t target)
 
 std::uint32_t canonical_mips_code_address(std::uint32_t target)
 {
-    if (target >= 0xA0000000u && target < 0xC0000000u &&
-        (target & 0x1FFFFFFFu) < 0x00200000u &&
+    const std::uint32_t physical = target & 0x1FFFFFFFu;
+    if (physical >= 0x100u &&
+        physical < 0x00200000u &&
         !is_bios_table_target(target)) {
-        return 0x80000000u | (target & 0x1FFFFFFFu);
+        return 0x80000000u | physical;
     }
     return target;
 }
@@ -261,10 +262,7 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
         if (!regular_file) continue;
         const std::string filename =
             lower_ascii(entry.path().filename().string());
-        const bool executable_overlay =
-            filename.size() >= 2u &&
-            filename.compare(filename.size() - 2u, 2u, ".x") == 0;
-        if (names.find(filename) == names.end() && !executable_overlay) {
+        if (names.find(filename) == names.end()) {
             continue;
         }
         const std::uintmax_t size = entry.file_size(file_error);
@@ -315,7 +313,7 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
             const std::uint32_t psx_sp =
                 read_u32(overlay_data, 0x30u) +
                 read_u32(overlay_data, 0x34u);
-            const std::uint32_t physical_load =
+            const std::uint64_t physical_load =
                 psx_load & 0x1FFFFFFFu;
             if (payload_size == 0u ||
                 payload_size % 4u != 0u ||

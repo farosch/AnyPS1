@@ -81,6 +81,11 @@ void apply_input_binding(
     Ps1InputState& state,
     Ps1Button button,
     bool active);
+void apply_analog_binding(
+    Ps1InputState& state,
+    Ps1Analog analog,
+    std::int16_t value,
+    bool negative = false);
 
 class SdlInputRuntime {
 public:

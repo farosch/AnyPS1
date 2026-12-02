@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -34,6 +35,18 @@ int main(int argc, char** argv)
             false);
         if (state.is_pressed(anyps1::Ps1Button::Cross)) {
             throw std::runtime_error("cross button binding was not released");
+        }
+        anyps1::Ps1InputState analog_state;
+        anyps1::apply_analog_binding(
+            analog_state, anyps1::Ps1Analog::LeftX, 12345, true);
+        anyps1::apply_analog_binding(
+            analog_state, anyps1::Ps1Analog::RightX,
+            std::numeric_limits<std::int16_t>::min(), true);
+        if (analog_state.left_x != -12345 ||
+            analog_state.right_x !=
+                std::numeric_limits<std::int16_t>::max()) {
+            throw std::runtime_error(
+                "negative analog axis binding was not applied safely");
         }
 
         if (config.button_bindings.count(

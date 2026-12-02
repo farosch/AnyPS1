@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
@@ -77,9 +78,56 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_present(
 
 ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_controller_state()
 {
+    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr) {
+        std::fprintf(
+            stderr,
+            "runtime_pad_init buffer1=0x%08x size1=%u "
+            "buffer2=0x%08x size2=%u\n",
+            static_cast<unsigned>(buffer1),
+            static_cast<unsigned>(size1),
+            static_cast<unsigned>(buffer2),
+            static_cast<unsigned>(size2));
+    }
     return native_host_loop == nullptr
         ? 0xFFFFu
         : native_host_loop->controller_state();
+}
+
+ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_init(
+    std::uint32_t buffer1,
+    std::uint32_t size1,
+    std::uint32_t buffer2,
+    std::uint32_t size2)
+{
+    return native_host_loop == nullptr
+        ? host_runtime_error()
+        : native_host_loop->initialize_pad(
+            buffer1, size1, buffer2, size2);
+}
+
+ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_start()
+{
+    if (native_host_loop == nullptr) return host_runtime_error();
+    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr)
+        std::fprintf(stderr, "runtime_pad_start\n");
+    native_host_loop->start_pad();
+    return 0;
+}
+
+ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_stop()
+{
+    if (native_host_loop == nullptr) return host_runtime_error();
+    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr)
+        std::fprintf(stderr, "runtime_pad_stop\n");
+    native_host_loop->stop_pad();
+    return 0;
+}
+
+ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_update(std::uint32_t* ram)
+{
+    return native_host_loop == nullptr
+        ? host_runtime_error()
+        : native_host_loop->update_pad(ram);
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_spu_write(
@@ -122,7 +170,29 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_gpu_write(
 ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address)
 {
     if (native_host_loop == nullptr) return 0u;
-    return native_host_loop->mmio_read(address);
+    const std::uint32_t value = native_host_loop->mmio_read(address);
+    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr &&
+        address >= 0x1F801040u &&
+        address < 0x1F801050u) {
+        std::fprintf(
+            stderr,
+            "runtime_input_read address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
+    if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+        address >= 0x1F801800u &&
+        address <= 0x1F801803u) {
+        std::fprintf(
+            stderr,
+            "runtime_cd_read address=0x%08x value=0x%08x "
+            "status=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value),
+            static_cast<unsigned>(
+                native_host_loop->mmio_read(0x1F801800u)));
+    }
+    return value;
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write(
@@ -131,6 +201,24 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write(
     const std::uint32_t* ram)
 {
     if (!native_host_loop) return host_runtime_error();
+    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr &&
+        address >= 0x1F801040u &&
+        address < 0x1F801050u) {
+        std::fprintf(
+            stderr,
+            "runtime_input_write address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
+    if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+        address >= 0x1F801800u &&
+        address <= 0x1F801803u) {
+        std::fprintf(
+            stderr,
+            "runtime_cd_write address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
     if (address == 0x1F8010A0u ||
         address == 0x1F8010A4u ||
         address == 0x1F8010A8u) {
@@ -204,6 +292,26 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_runtime_gap(
         static_cast<unsigned>(target_register),
         static_cast<unsigned>(target_value),
         static_cast<unsigned>(stack_depth));
+}
+
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_hook(
+    std::uint32_t phase,
+    std::uint32_t buffer,
+    std::uint32_t target,
+    std::uint32_t stack,
+    std::uint32_t global)
+{
+    if (std::getenv("ANYPS1_TRACE_IRQ") != nullptr) {
+        std::fprintf(
+            stderr,
+            "runtime_irq_hook phase=%u buffer=0x%08x target=0x%08x "
+            "stack=0x%08x gp=0x%08x\n",
+            static_cast<unsigned>(phase),
+            static_cast<unsigned>(buffer),
+            static_cast<unsigned>(target),
+            static_cast<unsigned>(stack),
+            static_cast<unsigned>(global));
+    }
 }
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_bios_gap(
