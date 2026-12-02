@@ -33,11 +33,12 @@ add_library(anyps1_lowering
     lowering/UnsupportedInstructions.cpp
     lowering/PayloadRegion.cpp
 )
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS host/GpuDma.h host/GpuUpload.h host/CdStatusPort.h host/MdecPort.h)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS host/GpuDma.h host/GpuUpload.h host/CdStatusPort.h host/MdecPort.h host/InterruptRuntime.h)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/GpuUpload.h" GPU_UPLOAD_SOURCE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/MdecPort.h" MDEC_SOURCE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/CdStatusPort.h" CD_STATUS_SOURCE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/GpuDma.h" GPU_DMA_SOURCE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/InterruptRuntime.h" INTERRUPT_RUNTIME_SOURCE)
 configure_file(lowering/NativeDeviceSources.h.in
     "${CMAKE_BINARY_DIR}/generated/NativeDeviceSources.h" @ONLY)
 target_compile_definitions(anyps1_lowering PRIVATE

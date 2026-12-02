@@ -265,6 +265,7 @@ void MipsWindowsLowerer::lower(
     source << "extern \"C\" void write_windows_trace(const char* prefix,uint32_t value){\n";
     source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
     source << cd_status_source << "\nstatic anyps1::CdStatusPort cd_port;\n";
+    source << interrupt_runtime_source << "\n";
     source << R"(static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
         static void* image;
         static uint64_t image_size;
@@ -827,8 +828,13 @@ static uint32_t* jump_buffer(uint32_t address){
     return ram+(physical>>2);
 }
 static void dispatch_pending_irq(){
-    if(!irq_buffer||irq_active||delay_remaining||(cop0[12]&0x401u)!=0x401u||
-       !(mmio_state[0x70u>>2]&mmio_state[0x74u>>2]))return;
+    const auto action=anyps1::plan_ps1_interrupt_dispatch(
+        irq_active,mmio_state[0x70u>>2],mmio_state[0x74u>>2],
+        cop0[12],irq_buffer,delay_remaining);
+    if(action==anyps1::Ps1InterruptDispatchAction::None)return;
+    if(action==anyps1::Ps1InterruptDispatchAction::InvalidBuffer){
+        write_windows_trace("invalid_irq_buffer=",irq_buffer);ExitProcess(17u);
+    }
     uint32_t* context=jump_buffer(irq_buffer);
     irq_saved_pc=pc;
     memcpy(irq_saved_regs,regs,sizeof(regs));

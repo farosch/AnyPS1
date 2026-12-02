@@ -185,6 +185,24 @@ int anyps1_host_loop_tick(std::uint32_t cycles)
     return native_host_loop->tick(cycles);
 }
 
+int anyps1_host_loop_plan_interrupt_dispatch(
+    std::uint32_t active,
+    std::uint32_t interrupt_status,
+    std::uint32_t interrupt_mask,
+    std::uint32_t cop0_status,
+    std::uint32_t irq_buffer,
+    std::uint32_t delay_remaining)
+{
+    return static_cast<int>(
+        anyps1::plan_ps1_interrupt_dispatch(
+            active,
+            interrupt_status,
+            interrupt_mask,
+            cop0_status,
+            irq_buffer,
+            delay_remaining));
+}
+
 void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
 {
     std::fprintf(stderr, "runtime_irq_entries=0x%08x\n", count);

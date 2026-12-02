@@ -100,7 +100,10 @@ bool is_shared_runtime_symbol(const std::string& line)
         "trace_target_value:", "trace_stack_depth:",
         "irq_buffer:", "irq_active:", "irq_count:",
         "irq_saved_pc:", "irq_dispatch_pc:", "irq_saved_regs:", "irq_saved_hi:",
-        "irq_saved_lo:", "irq_saved_status:",
+        "irq_saved_lo:", "irq_saved_status:", "irq_saved_rsp:",
+        "irq_saved_pending_load_valid:", "irq_saved_pending_load_register:",
+        "irq_saved_pending_load_value:", "irq_saved_previous_load_valid:",
+        "irq_saved_previous_load_register:", "irq_saved_previous_load_value:",
         "overflow_exit:", "divide_zero_exit:", "memory_fault_exit:",
         "mmio_exit:", "unsupported_jump_exit:",
         "unsupported_bios_exit:", "unsupported_instruction_exit:",
@@ -113,6 +116,7 @@ bool is_shared_runtime_symbol(const std::string& line)
         "bios_save_regs:",
         "bios_b0_dynamic:", "bios_a0_dynamic:", "bios_c0_dynamic:",
         "bios_dynamic_return:", "bios_dynamic_preserve_return:",
+        "load_exec_state:",
         "native_completion_exit:"
     };
     for (const char* symbol : symbols) {
@@ -514,6 +518,13 @@ void MipsLinuxLowerer::lower(
     source << "irq_dispatch_pc:\n.skip 4\n";
     source << "irq_saved_regs:\n.skip 136\n";
     source << "irq_saved_hi:\n.skip 4\nirq_saved_lo:\n.skip 4\nirq_saved_status:\n.skip 4\n";
+    source << ".p2align 3\nirq_saved_rsp:\n.skip 8\n";
+    source << "irq_saved_pending_load_valid:\n.skip 1\n";
+    source << "irq_saved_pending_load_register:\n.skip 1\n";
+    source << "irq_saved_pending_load_value:\n.skip 4\n";
+    source << "irq_saved_previous_load_valid:\n.skip 1\n";
+    source << "irq_saved_previous_load_register:\n.skip 1\n";
+    source << "irq_saved_previous_load_value:\n.skip 4\n";
     source << ".section .rodata\n";
     source << "diag_banner:.asciz \"" << escape_assembly_string(banner) << "\"\n";
     source << "diag_target:.asciz \"" << escape_assembly_string(target) << "\"\n";
@@ -649,23 +660,21 @@ void MipsLinuxLowerer::lower(
     }
     source << "jmp unsupported_jump_exit\n";
     source << "dispatch_pending_irq:\n";
-    source << "movl cop0+48(%rip), %eax\n";
-    source << "andl $0x401, %eax\n";
-    source << "cmpl $0x401, %eax\n";
-    source << "jne dispatch_pending_irq_done\n";
     source << "movl $0x1F801070, %edi\n";
     source << "call anyps1_host_loop_mmio_read\n";
-    source << "movl %eax, %ebx\n";
+    source << "movl %eax, %esi\n";
     source << "movl $0x1F801074, %edi\n";
     source << "call anyps1_host_loop_mmio_read\n";
-    source << "testl %ebx, %eax\n";
+    source << "movl %eax, %edx\n";
+    source << "movl irq_active(%rip), %edi\n";
+    source << "movl cop0+48(%rip), %ecx\n";
+    source << "movl irq_buffer(%rip), %r8d\n";
+    source << "xorl %r9d, %r9d\n";
+    source << "call anyps1_host_loop_plan_interrupt_dispatch\n";
+    source << "testl %eax, %eax\n";
     source << "jz dispatch_pending_irq_done\n";
-    source << "movl irq_buffer(%rip), %eax\n";
-    source << "andl $0x1FFFFFFF, %eax\n";
-    source << "testl $3, %eax\n";
-    source << "jne unsupported_jump_exit\n";
-    source << "cmpl $2097104, %eax\n";
-    source << "ja unsupported_jump_exit\n";
+    source << "cmpl $2, %eax\n";
+    source << "je unsupported_jump_exit\n";
     source << "leaq irq_saved_regs(%rip), %rdi\n";
     source << "leaq regs(%rip), %rsi\n";
     source << "mov $32, %ecx\n";
@@ -678,6 +687,18 @@ void MipsLinuxLowerer::lower(
     source << "movl %eax, irq_saved_pc(%rip)\n";
     source << "movl cop0+48(%rip), %eax\n";
     source << "movl %eax, irq_saved_status(%rip)\n";
+    source << "movzbl pending_load_valid(%rip), %eax\n";
+    source << "movb %al, irq_saved_pending_load_valid(%rip)\n";
+    source << "movzbl pending_load_register(%rip), %eax\n";
+    source << "movb %al, irq_saved_pending_load_register(%rip)\n";
+    source << "movl pending_load_value(%rip), %eax\n";
+    source << "movl %eax, irq_saved_pending_load_value(%rip)\n";
+    source << "movzbl previous_load_valid(%rip), %eax\n";
+    source << "movb %al, irq_saved_previous_load_valid(%rip)\n";
+    source << "movzbl previous_load_register(%rip), %eax\n";
+    source << "movb %al, irq_saved_previous_load_register(%rip)\n";
+    source << "movl previous_load_value(%rip), %eax\n";
+    source << "movl %eax, irq_saved_previous_load_value(%rip)\n";
     source << "movl irq_buffer(%rip), %eax\n";
     source << "andl $0x1FFFFFFF, %eax\n";
     source << "shrl $2, %eax\n";
@@ -706,12 +727,15 @@ void MipsLinuxLowerer::lower(
     source << "movl %ecx, 92(%r12)\n";
     source << "movl 44(%rbx,%rax,4), %ecx\n";
     source << "movl %ecx, 112(%r12)\n";
+    source << "movl $1, irq_active(%rip)\n";
     source << "movl $1, 8(%r12)\n";
     source << "incl irq_count(%rip)\n";
     source << "movl irq_count(%rip), %edi\n";
     source << "call anyps1_host_loop_trace_irq_entry\n";
     source << "andl $-2, cop0+48(%rip)\n";
     source << "movl 124(%r12), %eax\n";
+    source << "addq $8, %rsp\n";
+    source << "movq %rsp, irq_saved_rsp(%rip)\n";
     source << "jmp indirect_jump\n";
     source << "dispatch_pending_irq_done:\n";
     source << "ret\n";
@@ -721,18 +745,28 @@ void MipsLinuxLowerer::lower(
     source << "movl 124(%r12), %eax\n";
     source << "jmp indirect_jump\n";
     source << "bios_irq_return_saved:\n";
-    static const std::uint32_t jump_registers[] =
-        {31u,29u,30u,16u,17u,18u,19u,20u,21u,22u,23u,28u};
-    for (std::size_t index = 0u; index < 12u; ++index) {
-        source << "movl irq_saved_regs+" << jump_registers[index] * 4u
+    for (std::uint32_t index = 0u; index < 32u; ++index) {
+        source << "movl irq_saved_regs+" << index * 4u
                << "(%rip), %eax\nmovl %eax, "
-               << jump_registers[index] * 4u << "(%r12)\n";
+               << index * 4u << "(%r12)\n";
     }
     source << "movl irq_saved_hi(%rip), %eax\nmovl %eax, 128(%r12)\n";
     source << "movl irq_saved_lo(%rip), %eax\nmovl %eax, 132(%r12)\n";
     source << "movl irq_saved_status(%rip), %eax\nmovl %eax, cop0+48(%rip)\n";
+    source << "movzbl irq_saved_pending_load_valid(%rip), %eax\n";
+    source << "movb %al, pending_load_valid(%rip)\n";
+    source << "movzbl irq_saved_pending_load_register(%rip), %eax\n";
+    source << "movb %al, pending_load_register(%rip)\n";
+    source << "movl irq_saved_pending_load_value(%rip), %eax\n";
+    source << "movl %eax, pending_load_value(%rip)\n";
+    source << "movzbl irq_saved_previous_load_valid(%rip), %eax\n";
+    source << "movb %al, previous_load_valid(%rip)\n";
+    source << "movzbl irq_saved_previous_load_register(%rip), %eax\n";
+    source << "movb %al, previous_load_register(%rip)\n";
+    source << "movl irq_saved_previous_load_value(%rip), %eax\n";
+    source << "movl %eax, previous_load_value(%rip)\n";
     source << "movl $0, irq_active(%rip)\n";
-    source << "movl $0, 8(%r12)\n";
+    source << "movq irq_saved_rsp(%rip), %rsp\n";
     source << "movl irq_saved_pc(%rip), %eax\n";
     source << "jmp indirect_jump\n";
     source << "ret\n";
@@ -1930,21 +1964,6 @@ void MipsLinuxLowerer::lower(
             source << "call anyps1_host_loop_trace_audio_state\n";
             source << "movl $" << address << ", irq_dispatch_pc(%rip)\n";
             source << "call dispatch_pending_irq\n";
-            source << "movl $0x1F801070, %edi\n";
-            source << "call anyps1_host_loop_mmio_read\n";
-            source << "movl %eax, %ebx\n";
-            source << "movl $0x1F801074, %edi\n";
-            source << "call anyps1_host_loop_mmio_read\n";
-            source << "testl %ebx, %eax\n";
-            source << "jz host_frame_tick_done_" << std::hex << address << std::dec << "\n";
-            source << "cmpl $0, irq_buffer(%rip)\n";
-            source << "je host_frame_tick_done_" << std::hex << address << std::dec << "\n";
-            source << "cmpl $0, irq_active(%rip)\n";
-            source << "jne host_frame_tick_done_" << std::hex << address << std::dec << "\n";
-            source << "movl $1, irq_active(%rip)\n";
-            source << "incl irq_count(%rip)\n";
-            source << "movl irq_count(%rip), %edi\n";
-            source << "call anyps1_host_loop_trace_irq_entry\n";
             source << "host_frame_tick_done_" << std::hex << address << std::dec << ":\n";
         }
 

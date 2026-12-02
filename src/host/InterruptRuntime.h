@@ -1,0 +1,39 @@
+#ifndef ANYPS1_INTERRUPT_RUNTIME_H
+#define ANYPS1_INTERRUPT_RUNTIME_H
+
+#include <stdint.h>
+
+namespace anyps1 {
+
+enum class Ps1InterruptDispatchAction : uint8_t {
+    None,
+    Dispatch,
+    InvalidBuffer,
+};
+
+inline Ps1InterruptDispatchAction plan_ps1_interrupt_dispatch(
+    uint32_t active,
+    uint32_t interrupt_status,
+    uint32_t interrupt_mask,
+    uint32_t cop0_status,
+    uint32_t irq_buffer,
+    uint32_t delay_remaining)
+{
+    if (active != 0u ||
+        delay_remaining != 0u ||
+        (cop0_status & 0x401u) != 0x401u ||
+        (interrupt_status & interrupt_mask) == 0u) {
+        return Ps1InterruptDispatchAction::None;
+    }
+    const uint32_t physical = irq_buffer & 0x1FFFFFFFu;
+    if (irq_buffer == 0u ||
+        (physical & 3u) != 0u ||
+        physical > 0x00200000u - 48u) {
+        return Ps1InterruptDispatchAction::InvalidBuffer;
+    }
+    return Ps1InterruptDispatchAction::Dispatch;
+}
+
+}
+
+#endif

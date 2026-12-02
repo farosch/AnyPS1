@@ -407,6 +407,27 @@ int main()
             cd_remove_port.staged_size || cd_remove_port.flags) {
             throw std::runtime_error("A0 CdRemove did not clear CD state");
         }
+        if (anyps1::plan_ps1_interrupt_dispatch(
+                0u, 5u, 4u, 0x401u, 0x80010000u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::Dispatch ||
+            anyps1::plan_ps1_interrupt_dispatch(
+                1u, 5u, 4u, 0x401u, 0x80010000u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::None ||
+            anyps1::plan_ps1_interrupt_dispatch(
+                0u, 5u, 0u, 0x401u, 0x80010000u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::None ||
+            anyps1::plan_ps1_interrupt_dispatch(
+                0u, 5u, 4u, 0x400u, 0x80010000u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::None ||
+            anyps1::plan_ps1_interrupt_dispatch(
+                0u, 5u, 4u, 0x401u, 0x80010002u, 0u) !=
+                anyps1::Ps1InterruptDispatchAction::InvalidBuffer ||
+            anyps1::plan_ps1_interrupt_dispatch(
+                0u, 5u, 4u, 0x401u, 0x80010000u, 1u) !=
+                anyps1::Ps1InterruptDispatchAction::None) {
+            throw std::runtime_error(
+                "shared interrupt dispatch plan diverged");
+        }
         anyps1::NativeFileRuntime files;
         std::string host_error;
         const std::filesystem::path temp =

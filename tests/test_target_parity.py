@@ -261,6 +261,55 @@ class LoweringInventoryTest(unittest.TestCase):
             "Reusable BIOS dispatch must emit a complete block with fallback",
         )
         self.assertIn(
+            "interrupt_runtime_source",
+            windows_text,
+            "Windows must embed the shared interrupt runtime source",
+        )
+        self.assertIn(
+            "anyps1_host_loop_plan_interrupt_dispatch",
+            linux_text,
+            "Linux must consume the shared interrupt dispatch plan",
+        )
+        self.assertIn(
+            "for (std::uint32_t index = 0u; index < 32u; ++index)",
+            linux_text,
+            "Linux RFE must restore the complete saved register context",
+        )
+        self.assertIn(
+            'source << "addq $8, %rsp\\n";',
+            linux_text,
+            "Linux IRQ dispatch must remove its non-returning trampoline frame",
+        )
+        self.assertIn(
+            "irq_saved_pending_load_valid",
+            linux_text,
+            "Linux IRQ state must preserve MIPS load-delay scheduling",
+        )
+        self.assertIn(
+            'movl $0, irq_active(%rip)\\n";\n'
+            '    source << "movl irq_saved_pc(%rip), %eax\\n";',
+            linux_text,
+            "Linux RFE must not clobber the restored v0 register",
+        )
+        self.assertIn(
+            "movq irq_saved_rsp(%rip), %rsp",
+            linux_text,
+            "Linux RFE must restore the interrupted native call stack",
+        )
+        interrupt_runtime = (
+            ROOT / "src" / "host" / "InterruptRuntime.h"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "plan_ps1_interrupt_dispatch",
+            interrupt_runtime,
+            "Interrupt dispatch semantics must have one shared model",
+        )
+        self.assertNotIn(
+            "(cop0[12]&0x401u)!=0x401u",
+            windows_text,
+            "Windows must not duplicate interrupt eligibility semantics",
+        )
+        self.assertIn(
             "build_ps1_bios_execution_plan",
             host_text,
             "Shared BIOS execution effects must be defined",

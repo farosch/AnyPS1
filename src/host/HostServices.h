@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include "host/NativeMediaRuntime.h"
+#include "host/InterruptRuntime.h"
 #include "input/Input.h"
 
 namespace anyps1 {
@@ -513,6 +514,13 @@ int anyps1_host_loop_mmio_write(
     std::uint32_t value,
     const std::uint32_t* ram);
 int anyps1_host_loop_tick(std::uint32_t cycles);
+int anyps1_host_loop_plan_interrupt_dispatch(
+    std::uint32_t active,
+    std::uint32_t interrupt_status,
+    std::uint32_t interrupt_mask,
+    std::uint32_t cop0_status,
+    std::uint32_t irq_buffer,
+    std::uint32_t delay_remaining);
 void anyps1_host_loop_trace_irq_entry(std::uint32_t count);
 void anyps1_host_loop_trace_runtime_gap(
     std::uint32_t status,
