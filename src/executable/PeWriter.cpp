@@ -6,8 +6,12 @@
 
 #include <cstdlib>
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <future>
+#include <mutex>
+#include <thread>
 #include <chrono>
 #include <stdexcept>
 #include <string>
@@ -146,49 +150,52 @@ void write_pe_ir(
         if (std::filesystem::is_regular_file(llvm_lld)) lld = llvm_lld;
     }
 
-    const std::filesystem::path combined_source =
-        std::filesystem::path(options.output + ".native-pe.cpp");
-    const std::filesystem::path combined_object =
-        std::filesystem::path(options.output + ".native-pe.obj");
-    {
-        std::ofstream combined(combined_source, std::ios::trunc);
-        if (!combined) {
-            throw std::runtime_error(
-                "cannot create combined native Windows lowering source");
-        }
-        for (const std::filesystem::path& source : sources) {
-            std::ifstream source_input(source);
-            if (!source_input) {
-                throw std::runtime_error(
-                    "cannot read native Windows lowering source");
-            }
-            combined << source_input.rdbuf();
-            combined << "\n";
-        }
-    }
-    std::vector<std::wstring> compile_arguments{
-        L"/nologo",
-        L"/c",
-        L"/Od",
-        L"/GS-",
-        L"/GR-",
-        L"/EHs-c-",
-        L"/Brepro",
+    const std::size_t concurrency = std::max<std::size_t>(
+        1u,
+        std::min<std::size_t>(
+            8u,
+            std::max<unsigned>(1u, std::thread::hardware_concurrency())));
+    std::atomic_size_t next_source{0u};
+    std::mutex error_mutex;
+    std::string compilation_error;
+    const auto compile = [&]() {
+        for (;;) {
+            const std::size_t index = next_source.fetch_add(1u);
+            if (index >= sources.size()) return;
+            std::vector<std::wstring> compile_arguments{
+                L"/nologo",
+                L"/c",
+                L"/Od",
+                L"/GS-",
+                L"/GR-",
+                L"/EHs-c-",
+                L"/Brepro",
 #ifdef ANYPS1_DEBUG_CRT
-        L"/MDd",
+                L"/MDd",
 #else
-        L"/MD",
+                L"/MD",
 #endif
-        L"/Fo:" + combined_object.wstring(),
-        combined_source.wstring(),
+                L"/Fo:" + objects[index].wstring(),
+                sources[index].wstring(),
+            };
+            std::string error;
+            if (run_windows_tool(clang, compile_arguments, error)) continue;
+            const std::lock_guard<std::mutex> lock(error_mutex);
+            if (compilation_error.empty()) compilation_error = error;
+            return;
+        }
     };
-    std::string tool_error;
-    if (!run_windows_tool(clang, compile_arguments, tool_error)) {
+    std::vector<std::future<void>> workers;
+    for (std::size_t index = 0;
+         index < (std::min)(concurrency, sources.size());
+         ++index) {
+        workers.push_back(std::async(std::launch::async, compile));
+    }
+    for (auto& worker : workers) worker.get();
+    if (!compilation_error.empty()) {
         throw std::runtime_error(
-            "native Windows lowering Clang compilation failed" +
-                (tool_error.empty()
-                     ? std::string{}
-                     : std::string(": ") + tool_error));
+            "native Windows lowering Clang compilation failed: " +
+            compilation_error);
     }
 
     std::vector<std::wstring> link_arguments{
@@ -199,7 +206,9 @@ void write_pe_ir(
         L"/TIMESTAMP:0",
         L"/OUT:" + std::filesystem::path(options.output).wstring(),
     };
-    link_arguments.push_back(combined_object.wstring());
+    for (const auto& object : objects) {
+        link_arguments.push_back(object.wstring());
+    }
     link_arguments.push_back(L"kernel32.lib");
     link_arguments.push_back(
         (std::filesystem::path(ANYPS1_BUILD_DIR) /
@@ -241,6 +250,7 @@ void write_pe_ir(
             "missing SDL3 linker dependency: SDL3.lib "
             "(build 3rdparty/SDL or SDL3 search path)");
     }
+    std::string tool_error;
     if (!run_windows_tool(lld, link_arguments, tool_error)) {
         throw std::runtime_error(
             "native Windows lowering LLD link failed" +
@@ -443,10 +453,6 @@ void write_pe_ir(
             std::filesystem::path(options.output + ".sdl3.def"));
         remove_temporary_file(
             std::filesystem::path(options.output + ".sdl3.lib"));
-#ifdef _WIN32
-        remove_temporary_file(combined_source);
-        remove_temporary_file(combined_object);
-#endif
     }
 }
 

@@ -4,7 +4,6 @@ import json
 import re
 import shutil
 import sys
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -89,21 +88,6 @@ def find_data_track(cue_path: Path) -> tuple[CueTrack, Path]:
     raise ValueError("CUE sheet contains no MODE1/2352 or MODE2/2352 data track")
 
 
-def convert_data_track(track: CueTrack, bin_path: Path, disc_iso: Path) -> None:
-    payload_offset = 24 if track.mode == "MODE2/2352" else 16
-    sector_size = 2352
-    with bin_path.open("rb") as source, disc_iso.open("wb") as output:
-        while True:
-            sector = source.read(sector_size)
-            if not sector:
-                break
-            if len(sector) != sector_size:
-                raise ValueError(f"truncated 2352-byte sector in {bin_path}")
-            payload = sector[payload_offset:payload_offset + PAYLOAD_SIZE]
-            if len(payload) != PAYLOAD_SIZE:
-                raise ValueError(f"invalid payload sector in {bin_path}")
-            output.write(payload)
-
 def materialize_raw_disc(cue_path: Path, output: Path) -> dict:
     tracks = parse_cue(cue_path)
     sector_size = 2352
@@ -118,14 +102,19 @@ def materialize_raw_disc(cue_path: Path, output: Path) -> dict:
             track.file_start_lba + size // sector_size,
         )
     output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("wb") as image:
-        image.truncate(sector_count * sector_size)
-        for track in tracks:
-            source = cue_path.parent / track.bin_file
-            image.seek(track.file_start_lba * sector_size)
-            with source.open("rb") as stream:
-                while chunk := stream.read(1024 * 1024):
-                    image.write(chunk)
+    if (len(tracks) == 1 and tracks[0].file_start_lba == 0 and
+            tracks[0].bin_file):
+        source = cue_path.parent / tracks[0].bin_file
+        shutil.copyfile(source, output)
+    else:
+        with output.open("wb") as image:
+            image.truncate(sector_count * sector_size)
+            for track in tracks:
+                source = cue_path.parent / track.bin_file
+                image.seek(track.file_start_lba * sector_size)
+                with source.open("rb") as stream:
+                    while chunk := stream.read(1024 * 1024):
+                        image.write(chunk)
     digest = hashlib.sha256()
     with output.open("rb") as image:
         while chunk := image.read(1024 * 1024):
@@ -216,12 +205,10 @@ def extract_game(cue_path: Path, output: Path) -> dict:
             }
         )
 
-    temporary_directory = tempfile.TemporaryDirectory(prefix="anyps1-")
-    disc_iso = Path(temporary_directory.name) / "disc.iso"
-    convert_data_track(track, bin_path, disc_iso)
-
-    volume_id, entries = inspect_psx_disc.inspect_disc(disc_iso)
-    disc_sector_count = disc_iso.stat().st_size // PAYLOAD_SIZE
+    raw_disc_path = output / "disc.bin"
+    raw_disc = materialize_raw_disc(cue_path, raw_disc_path)
+    volume_id, entries = inspect_psx_disc.inspect_disc(raw_disc_path)
+    disc_sector_count = raw_disc["sector_count"]
     extracted_files = 0
     file_manifest = []
     for entry in entries:
@@ -230,7 +217,7 @@ def extract_game(cue_path: Path, output: Path) -> dict:
         destination = safe_output_path(output, entry.path)
         destination.parent.mkdir(parents=True, exist_ok=True)
         if entry.lba < disc_sector_count:
-            data = inspect_psx_disc.read_entry(disc_iso, entry)
+            data = inspect_psx_disc.read_entry(raw_disc_path, entry)
         else:
             data = read_external_entry(
                 cue_path,
@@ -246,10 +233,9 @@ def extract_game(cue_path: Path, output: Path) -> dict:
             "size": entry.size,
         })
 
-    boot_entry, boot_exe = inspect_psx_disc.find_boot_entry(disc_iso)
+    boot_entry, boot_exe = inspect_psx_disc.find_boot_entry(raw_disc_path)
 
     header = inspect_psx_disc.parse_psx_exe_header(boot_exe)
-    raw_disc = materialize_raw_disc(cue_path, output / "disc.bin")
     manifest = {
         "format": "AnyPS1 extracted disc",
         "version": 1,

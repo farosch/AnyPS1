@@ -4,10 +4,12 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import hashlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -91,6 +93,11 @@ def main() -> int:
             "ANYPS1_TEMP_ROOT",
             str(args.relinker.resolve().parent / "anyps1-tmp")))
     temp_root.mkdir(parents=True, exist_ok=True)
+    package_cache = Path(
+        os.environ.get(
+            "ANYPS1_PACKAGE_CACHE",
+            str(args.relinker.resolve().parent / "reference-packages")))
+    package_cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
             prefix="live-audio-", dir=temp_root) as directory:
         root = Path(directory)
@@ -98,8 +105,20 @@ def main() -> int:
             print(
                 f"[{index + 1}/{len(cues)}] extracting {cue.name}",
                 flush=True)
-            work = root / f"disc-{index}"
-            manifest = extract_game(cue, work)
+            source_stat = cue.stat()
+            key_source = (
+                f"{cue.resolve()}:{source_stat.st_size}:{source_stat.st_mtime_ns}")
+            key = hashlib.sha256(
+                key_source.encode("utf-8")).hexdigest()[:16]
+            work = package_cache / key
+            manifest_path = work / "manifest.json"
+            if not manifest_path.is_file():
+                if work.exists():
+                    shutil.rmtree(work)
+                extract_game(cue, work)
+            manifest_path = work / "manifest.json"
+            manifest = json.loads(
+                manifest_path.read_text(encoding="utf-8"))
             print(f"[{index + 1}/{len(cues)}] relinking", flush=True)
             relink, relink_trace, _ = run_process(
                 [str(args.relinker), "--target", target, str(work)],
