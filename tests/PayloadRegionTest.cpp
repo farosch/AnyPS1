@@ -124,6 +124,13 @@ int main()
                 "64-bit coprocessor table word was classified as code");
         }
         if (anyps1::classify_payload_region(
+                0x8008F8C8u,
+                0x02202821u,
+                true) != anyps1::PayloadRegionKind::Instruction) {
+            throw std::runtime_error(
+                "ASCII-looking valid SPECIAL instruction was classified as data");
+        }
+        if (anyps1::classify_payload_region(
                 0x8001002Cu,
                 0xF8000000u,
                 true) != anyps1::PayloadRegionKind::Instruction) {

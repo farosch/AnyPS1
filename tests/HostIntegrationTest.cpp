@@ -1706,7 +1706,67 @@ int main()
                 throw std::runtime_error(
                     "CD 0x13 acknowledged command failed");
             }
-            (void)port.read(1);
+            if (port.read(1) != 0u ||
+                port.read(1) != 1u ||
+                port.read(1) != 1u ||
+                port.response_pending) {
+                throw std::runtime_error(
+                    "CD GetTN did not return drive/track range");
+            }
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            port.write(2, 1, irq);
+            constexpr std::uint32_t track_starts[] = {0u, 22500u};
+            port.configure_tracks(
+                1u, 2u, track_starts, 2u, 45000u);
+            if (port.write(1, 0x14u, irq) ||
+                port.read(1) != 0u ||
+                port.read(1) != 0x00u ||
+                port.read(1) != 0x02u ||
+                port.response_pending) {
+                throw std::runtime_error(
+                    "CD GetTD did not return the track start in BCD");
+            }
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            port.write(2, 2, irq);
+            if (port.write(1, 0x14u, irq) ||
+                port.read(1) != 0u ||
+                port.read(1) != 0x05u ||
+                port.read(1) != 0x02u) {
+                throw std::runtime_error(
+                    "CD GetTD did not use the requested track");
+            }
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            port.write(2, 3, irq);
+            if (port.write(1, 0x14u, irq) ||
+                port.read(1) != 0u ||
+                port.read(1) != 0x10u ||
+                port.read(1) != 0x02u) {
+                throw std::runtime_error(
+                    "CD GetTD leadout timing was invalid");
+            }
+            const char manifest[] =
+                "{\"raw_disc\":{\"sector_count\":60000},"
+                "\"tracks\":[{\"number\":1,\"start_lba\":0},"
+                "{\"number\":2,\"start_lba\":30000}]}";
+            port.configure_tracks_from_manifest(
+                manifest, static_cast<unsigned>(sizeof(manifest) - 1u));
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            port.write(2, 0x02, irq);
+            if (port.write(1, 0x14u, irq) ||
+                port.read(1) != 0u ||
+                port.read(1) != 0x06u ||
+                port.read(1) != 0x42u) {
+                throw std::runtime_error(
+                    "CD manifest TOC did not configure GetTD");
+            }
             port.write(0, 1, irq);
             port.write(3, 7, irq);
             port.write(0, 0, irq);

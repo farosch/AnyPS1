@@ -129,17 +129,32 @@ struct NativeHostLoopRuntime::Impl {
 
 static bool open_configured_disc(
     DiscImageRuntime& disc,
+    CdStatusPort& cd_port,
     std::string& error)
 {
+    const auto configure = [&]() {
+        std::array<std::uint32_t, 100u> starts{};
+        const std::uint32_t first = disc.first_track();
+        const std::uint32_t last = disc.last_track();
+        for (std::uint32_t track = first; track <= last; ++track) {
+            starts[track - first] = disc.track_sector(track);
+        }
+        cd_port.configure_tracks(
+            first, last, starts.data(), last - first + 1u,
+            disc.sector_count());
+        return true;
+    };
     const std::string raw_track =
         environment_value("ANYPS1_CD_RAW_TRACK");
     if (!raw_track.empty()) {
-        return disc.open_disc(raw_track, true, error);
+        if (!disc.open_disc(raw_track, true, error)) return false;
+        return configure();
     }
     const std::string disc_image =
         environment_value("ANYPS1_DISC_IMAGE");
     if (!disc_image.empty()) {
-        return disc.open_disc(disc_image, false, error);
+        if (!disc.open_disc(disc_image, false, error)) return false;
+        return configure();
     }
     unsigned disc_number = 1u;
     const std::string selected =
@@ -179,7 +194,11 @@ static bool open_configured_disc(
     }
     for (const auto& candidate : candidates) {
         if (std::filesystem::exists(candidate.first)) {
-            return disc.open_disc(candidate.first.string(), candidate.second, error);
+            if (!disc.open_disc(
+                    candidate.first.string(), candidate.second, error)) {
+                return false;
+            }
+            return configure();
         }
     }
     error.clear();
@@ -216,7 +235,8 @@ bool NativeHostLoopRuntime::initialize(
             headless_frame_width * headless_frame_height, 0u);
         impl_->last_frame_time = std::chrono::steady_clock::now();
         std::string storage_error;
-        if (!open_configured_disc(impl_->disc, storage_error)) {
+        if (!open_configured_disc(
+                impl_->disc, impl_->devices.cd_port, storage_error)) {
             error = storage_error;
             return false;
         }
@@ -231,7 +251,8 @@ bool NativeHostLoopRuntime::initialize(
             headless_frame_width * headless_frame_height, 0u);
         impl_->last_frame_time = std::chrono::steady_clock::now();
         std::string storage_error;
-        if (!open_configured_disc(impl_->disc, storage_error)) {
+        if (!open_configured_disc(
+                impl_->disc, impl_->devices.cd_port, storage_error)) {
             error = storage_error;
             return false;
         }
@@ -257,7 +278,8 @@ bool NativeHostLoopRuntime::initialize(
     std::string storage_error;
     impl_->memory_card.open_slot(0, card1_path, storage_error);
     impl_->memory_card.open_slot(1, card2_path, storage_error);
-    if (!open_configured_disc(impl_->disc, storage_error)) {
+    if (!open_configured_disc(
+            impl_->disc, impl_->devices.cd_port, storage_error)) {
         impl_->host.shutdown();
         impl_->input.shutdown();
         error = storage_error;
@@ -754,7 +776,18 @@ bool NativeHostLoopRuntime::open_disc(
     bool mode2,
     std::string& error)
 {
-    return impl_->disc.open_disc(bin_path, mode2, error);
+    if (!impl_->disc.open_disc(bin_path, mode2, error)) return false;
+    std::array<std::uint32_t, 100u> starts{};
+    const std::uint32_t first = impl_->disc.first_track();
+    const std::uint32_t last = impl_->disc.last_track();
+    for (std::uint32_t track = first; track <= last; ++track) {
+        starts[track - first] =
+            impl_->disc.track_sector(track);
+    }
+    impl_->devices.cd_port.configure_tracks(
+        first, last, starts.data(), last - first + 1u,
+        impl_->disc.sector_count());
+    return true;
 }
 
 bool NativeHostLoopRuntime::read_disc(
@@ -769,6 +802,27 @@ bool NativeHostLoopRuntime::read_disc(
 void NativeHostLoopRuntime::close_disc()
 {
     impl_->disc.close_disc();
+}
+
+std::uint32_t NativeHostLoopRuntime::disc_first_track() const
+{
+    return impl_->disc.first_track();
+}
+
+std::uint32_t NativeHostLoopRuntime::disc_last_track() const
+{
+    return impl_->disc.last_track();
+}
+
+std::uint32_t NativeHostLoopRuntime::disc_track_sector(
+    std::uint32_t track) const
+{
+    return impl_->disc.track_sector(track);
+}
+
+std::uint32_t NativeHostLoopRuntime::disc_sector_count() const
+{
+    return impl_->disc.sector_count();
 }
 
 std::string NativeHostLoopRuntime::structured_exit_log(

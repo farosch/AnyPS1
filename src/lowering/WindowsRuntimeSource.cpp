@@ -230,7 +230,36 @@ void emit_windows_runtime_source(
         return true;
     }
 )";
-    source << R"(static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
+    source << R"(static char cd_manifest_native[262144];
+    static void load_cd_manifest_toc(){
+        static bool attempted=false;
+        if(attempted)return;
+        attempted=true;
+        char path[1024];
+        unsigned length=GetModuleFileNameA(0,path,sizeof(path));
+        if(!length||length>=sizeof(path))return;
+        unsigned leaf=length;
+        while(leaf&&path[leaf-1]!='\\'&&path[leaf-1]!='/')--leaf;
+        const char* name="manifest.json";
+        unsigned index=0u;
+        while(name[index]&&leaf+index+1u<sizeof(path))path[leaf+index]=name[index++];
+        path[leaf+index]=0;
+        void* file=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+        if(file==(void*)-1)return;
+        uint32_t high=0;
+        uint32_t low=GetFileSize(file,&high);
+        if(low!=0xffffffffu||GetLastError()==0u){
+            uint64_t file_size=((uint64_t)high<<32u)|low;
+            uint32_t requested=(uint32_t)(file_size<sizeof(cd_manifest_native)-1u?file_size:sizeof(cd_manifest_native)-1u);
+            uint32_t read=0u;
+            if(ReadFile(file,cd_manifest_native,requested,&read,0)&&read==requested){
+                cd_port.configure_tracks_from_manifest(
+                    cd_manifest_native,read);
+            }
+        }
+        CloseHandle(file);
+    }
+    static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
         static void* image;
         static uint64_t image_size;
         static unsigned sector_stride;
@@ -303,6 +332,10 @@ void emit_windows_runtime_source(
                 write_windows_trace("cd_track_sector_size_invalid_lba=",lba);
                 return false;
             }
+            uint32_t default_track_start=0u;
+            cd_port.configure_tracks(
+                1u,1u,&default_track_start,1u,
+                (uint32_t)(image_size/sector_stride));
         }
         unsigned data_offset=sector_stride==2352u?(size==2340u?12u:24u):0u;
         unsigned read_size=size;
@@ -1363,6 +1396,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                << std::hex << initializer.second << std::dec << "u;\n";
     }
     source << "if(anyps1_host_loop_init(\"AnyPS1\")!=0)ExitProcess(18u);\n";
+    source << "load_cd_manifest_toc();\n";
     source << "char force_audio_env[2];force_cd_audio_native=GetEnvironmentVariableA(\"ANYPS1_FORCE_CD_AUDIO\",force_audio_env,sizeof(force_audio_env))!=0;\n";
     source << "char trace_jumps_env[2];trace_jumps_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_JUMPS\",trace_jumps_env,sizeof(trace_jumps_env))!=0;\n";
     source << "char trace_cd_env[2];trace_cd_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_CD\",trace_cd_env,sizeof(trace_cd_env))!=0;\n";

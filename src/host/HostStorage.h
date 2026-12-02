@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include <array>
 #include <string>
 
 namespace anyps1 {
@@ -71,12 +72,19 @@ public:
     bool is_open() const;
     std::size_t sector_size() const;
     bool is_mode2() const;
+    std::uint32_t first_track() const;
+    std::uint32_t last_track() const;
+    std::uint32_t track_sector(std::uint32_t track) const;
+    std::uint32_t sector_count() const;
     void close_disc();
 
 private:
     std::string bin_path_;
     bool mode2_ = false;
     std::uint64_t image_size_ = 0;
+    std::uint32_t first_track_ = 1u;
+    std::uint32_t last_track_ = 1u;
+    std::array<std::uint32_t, 100u> track_starts_{};
 };
 
 }

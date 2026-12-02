@@ -1,0 +1,17 @@
+{
+  "kind": "psx_exe",
+  "description": "Jump to an ASCII-looking but valid SPECIAL instruction at 0x8001000c, then exit. Regression for CFG code/data classification at Tekken 0x8008F8C8.",
+  "header": {
+    "initial_pc": 2147549184,
+    "load_address": 2147549184,
+    "file_size": 24
+  },
+  "instructions": [
+    134234115,
+    0,
+    1640168385,
+    35661857,
+    604241920,
+    12
+  ]
+}

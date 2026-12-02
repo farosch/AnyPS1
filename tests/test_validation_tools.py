@@ -132,6 +132,8 @@ class UnsupportedInstructionInventoryTest(unittest.TestCase):
             module.classify_payload_region(0xD0FF0000), "unknown")
         self.assertEqual(
             module.classify_payload_region(0x42060130), "unknown")
+        self.assertEqual(
+            module.classify_payload_region(0x02202821), "instruction")
 
 class RelinkGapReportTest(unittest.TestCase):
     def test_target_selection_is_extension_aware(self):

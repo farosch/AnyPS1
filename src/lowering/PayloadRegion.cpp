@@ -66,13 +66,7 @@ PayloadRegionKind classify_payload_region(
             ? PayloadRegionKind::Instruction
             : PayloadRegionKind::Unknown;
     }
-    if (is_repeated_filler_word(word) || is_ascii_text_word(word)) {
-        return PayloadRegionKind::EmbeddedData;
-    }
     if (opcode == 0x00) {
-        if (is_repeated_filler_word(word) || is_ascii_text_word(word)) {
-            return PayloadRegionKind::EmbeddedData;
-        }
         const std::uint32_t special = word & 63u;
         switch (special) {
         case 0x00u: case 0x02u: case 0x03u: case 0x04u:
@@ -90,6 +84,9 @@ PayloadRegionKind classify_payload_region(
         default:
             return PayloadRegionKind::Unknown;
         }
+    }
+    if (is_repeated_filler_word(word) || is_ascii_text_word(word)) {
+        return PayloadRegionKind::EmbeddedData;
     }
     if (opcode == 0x01) {
         const std::uint32_t rt = (word >> 16) & 31u;

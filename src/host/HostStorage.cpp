@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <fstream>
+#include <cstdlib>
+#include <sstream>
 #include <limits>
 #include <map>
 #include <string>
@@ -253,6 +256,67 @@ bool DiscImageRuntime::open_disc(
     bin_path_ = bin_path;
     mode2_ = mode2;
     image_size_ = static_cast<std::uint64_t>(image_size);
+    first_track_ = last_track_ = 1u;
+    track_starts_.fill(0u);
+    const std::filesystem::path manifest_path =
+        std::filesystem::path(bin_path).parent_path() / "manifest.json";
+    std::ifstream manifest(manifest_path);
+    if (manifest) {
+        std::ostringstream manifest_text;
+        manifest_text << manifest.rdbuf();
+        const std::string text = manifest_text.str();
+        std::size_t position = 0u;
+        while (true) {
+            const std::size_t number_key =
+                text.find("\"number\"", position);
+            if (number_key == std::string::npos) break;
+            const std::size_t number_colon =
+                text.find(':', number_key);
+            const std::size_t number_end =
+                number_colon == std::string::npos
+                    ? std::string::npos
+                    : text.find_first_of(",}", number_colon + 1u);
+            if (number_end == std::string::npos) break;
+            const std::string number_text =
+                text.substr(number_colon + 1u, number_end - number_colon - 1u);
+            const std::uint32_t number =
+                static_cast<std::uint32_t>(
+                    std::strtoul(number_text.c_str(), nullptr, 10));
+            const std::size_t lba_key =
+                text.find("\"start_lba\"", number_end);
+            const std::size_t next_number =
+                text.find("\"number\"", number_end);
+            if (lba_key == std::string::npos ||
+                (next_number != std::string::npos &&
+                 next_number < lba_key)) {
+                position = number_end;
+                continue;
+            }
+            const std::size_t lba_colon =
+                text.find(':', lba_key);
+            const std::size_t lba_end =
+                lba_colon == std::string::npos
+                    ? std::string::npos
+                    : text.find_first_of(",}", lba_colon + 1u);
+            if (lba_end == std::string::npos) break;
+            const std::uint32_t lba =
+                static_cast<std::uint32_t>(
+                    std::strtoul(
+                        text.substr(
+                            lba_colon + 1u,
+                            lba_end - lba_colon - 1u).c_str(),
+                        nullptr,
+                        10));
+            if (number != 0u &&
+                number <= track_starts_.size()) {
+                if (last_track_ == 1u) first_track_ = number;
+                first_track_ = std::min(first_track_, number);
+                last_track_ = std::max(last_track_, number);
+                track_starts_[number - 1u] = lba;
+            }
+            position = lba_end;
+        }
+    }
     error.clear();
     return true;
 }
@@ -345,6 +409,30 @@ bool DiscImageRuntime::is_open() const
 bool DiscImageRuntime::is_mode2() const
 {
     return mode2_;
+}
+
+std::uint32_t DiscImageRuntime::first_track() const
+{
+    return first_track_;
+}
+
+std::uint32_t DiscImageRuntime::last_track() const
+{
+    return last_track_;
+}
+
+std::uint32_t DiscImageRuntime::track_sector(std::uint32_t track) const
+{
+    return track != 0u && track <= track_starts_.size()
+        ? track_starts_[track - 1u]
+        : 0u;
+}
+
+std::uint32_t DiscImageRuntime::sector_count() const
+{
+    const std::uint64_t sector_size = mode2_ ? 2352u : 2048u;
+    return static_cast<std::uint32_t>(
+        image_size_ / sector_size);
 }
 
 std::size_t DiscImageRuntime::sector_size() const

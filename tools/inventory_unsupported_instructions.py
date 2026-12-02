@@ -86,16 +86,16 @@ def classify_payload_region(word: int) -> str:
         if 0x20 <= ((word >> (index * 8)) & 0xFF) <= 0x7E
     )
     bytes_ = [(word >> (index * 8)) & 0xFF for index in range(4)]
-    if printable >= 3:
-        return "embedded-data"
-    if len(set(bytes_)) == 1 or word in (0x77777777, 0x77770700):
-        return "embedded-data"
     opcode = word >> 26
     if opcode == 0:
         special = word & 0x3F
         if special in SUPPORTED_SPECIAL or word == 0x004236AD:
             return "instruction"
         return "unknown"
+    if printable >= 3:
+        return "embedded-data"
+    if len(set(bytes_)) == 1 or word in (0x77777777, 0x77770700):
+        return "embedded-data"
     if opcode == 0x01:
         rt = (word >> 16) & 0x1F
         return "instruction" if rt in (0x00, 0x01, 0x10, 0x11) else "unknown"

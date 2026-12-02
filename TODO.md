@@ -8,8 +8,11 @@
     BIOS-table dereferences. It now remains in its VBlank work loop around
     `0x8004E8AC` after issuing one black rectangle and GPU linked-list
     traffic, with zero nonzero VRAM output.
-  - **Tekken:** exits at `0x80085C8C` with an indirect target of zero and no
-    GPU/SPU activity.
+  - **Tekken:** now executes the ASCII-looking `addu` target at `0x8008F8C8`,
+    accepts `GetTD` command `0x14` with manifest-backed multi-track timing, and
+    advances through repeated CD DMA3, GP1 setup, 62K SPU-DMA words, linked-list
+    GPU DMA, and 5K+ IRQ entries. It remains in active startup/device polling
+    before nonzero VRAM or audio gameplay output.
   - **Castlevania:** a fresh run reaches CD traffic and one IRQ entry, then
     remains in a timer-read loop around `0x8001532C` with no GPU/SPU writes or
     PAD initialization.

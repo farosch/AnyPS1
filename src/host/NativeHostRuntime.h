@@ -108,6 +108,10 @@ public:
         std::size_t size,
         std::string& error);
     void close_disc();
+    std::uint32_t disc_first_track() const;
+    std::uint32_t disc_last_track() const;
+    std::uint32_t disc_track_sector(std::uint32_t track) const;
+    std::uint32_t disc_sector_count() const;
     std::string structured_exit_log(HostExitCode code) const;
     std::uint32_t controller_state() const;
     void set_controller_state(std::uint32_t buttons);
