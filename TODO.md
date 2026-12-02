@@ -4,10 +4,10 @@
 
 - [ ] Verify cross-game first gameplay frames for Tekken, Tony Hawk, Spyro,
   Castlevania, FFVII, MGS, and Tomorrow Never Dies.
-  - **Tony Hawk:** advances past the earlier callback stack corruption after
-    validating guest `$ra` against native call continuations. It now exits
-    through a later memory-fault path at `0x800AF570` with target address
-    `0x10000A23`.
+  - **Tony Hawk:** advances past callback stack corruption and materialized
+    BIOS-table dereferences. It now remains in its VBlank work loop around
+    `0x8004E8AC` after issuing one black rectangle and GPU linked-list
+    traffic, with zero nonzero VRAM output.
   - **Tekken:** exits at `0x80085C8C` with an indirect target of zero and no
     GPU/SPU activity.
   - **Castlevania:** a fresh run reaches CD traffic and one IRQ entry, then
