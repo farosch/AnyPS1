@@ -27,6 +27,26 @@ namespace anyps1 {
 
 namespace {
 
+std::string hex32(std::uint32_t value)
+{
+    char output[11];
+    std::snprintf(output, sizeof(output), "0x%08X",
+                 static_cast<unsigned>(value));
+    return output;
+}
+
+std::string escape_assembly_string(const std::string& value)
+{
+    std::string escaped;
+    for (char character : value) {
+        if (character == '\n') escaped += "\\n";
+        else if (character == '\\') escaped += "\\\\";
+        else if (character == '"') escaped += "\\\"";
+        else escaped += character;
+    }
+    return escaped;
+}
+
 std::uint32_t watched_ram_address()
 {
 #ifdef _WIN32
