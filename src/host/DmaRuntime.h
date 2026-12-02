@@ -221,6 +221,8 @@ struct DmaRuntime {
             ram[address >> 2u] = packed;
             address += 4u;
         }
+        dma_channel_source[channel] =
+            dma_channel_source[channel] + words * 4u;
         dma_channel_words[channel] = words;
         dma_channel_chcr[channel] &= ~0x11000000u;
         complete(channel, interrupt_status);

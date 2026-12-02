@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace anyps1 {
@@ -155,9 +156,29 @@ int NativeMediaRuntime::execute_dma_channel(
             }
         }
     } else if (channel == 3u) {
+        const std::uint32_t destination = source;
+        const std::size_t word_count =
+            (bcr & 0xFFFFu) == 0u ? 65536u : bcr & 0xFFFFu;
         status = DmaRuntime::transfer_cd(
             channel, const_cast<std::uint32_t*>(ram), cd_port,
             interrupt_status);
+        if (status == 0 && std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+            destination <= 0x00200000u &&
+            word_count <= (0x00200000u - destination) / 4u) {
+            const auto* bytes =
+                reinterpret_cast<const std::uint8_t*>(ram) + destination;
+            std::fprintf(
+                stderr,
+                "runtime_cd_dma destination=0x%08x words=%zu header=",
+                destination,
+                word_count);
+            const std::size_t prefix_size =
+                std::min<std::size_t>(word_count * 4u, 12u);
+            for (std::size_t index = 0u; index < prefix_size; ++index) {
+                std::fprintf(stderr, "%02x", bytes[index]);
+            }
+            std::fputc('\n', stderr);
+        }
     } else {
         status = 17;
     }

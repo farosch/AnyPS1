@@ -239,6 +239,22 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address
             static_cast<unsigned>(
                 native_host_loop->mmio_read(0x1F801800u)));
     }
+    if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+        address >= 0x1F8010B0u &&
+        address <= 0x1F8010B8u) {
+        std::fprintf(
+            stderr,
+            "runtime_cd_dma_read address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
+    if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+        address == 0x1F8010F4u) {
+        std::fprintf(
+            stderr,
+            "runtime_cd_dma_interrupt value=0x%08x\n",
+            static_cast<unsigned>(value));
+    }
     return value;
 }
 

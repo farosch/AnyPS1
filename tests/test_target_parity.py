@@ -478,6 +478,11 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux native calls must preserve the guest stack pointer",
         )
         self.assertIn(
+            "bios_dynamic_preserve_indirect",
+            linux_text,
+            "Linux BIOS tail calls must unwind matching native continuations",
+        )
+        self.assertIn(
             'source << "#include \\"host/GuestFileRuntime.h\\"\\n";',
             windows_text,
             "Windows must use the shared guest file runtime",

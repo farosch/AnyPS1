@@ -39,7 +39,8 @@ struct CdStatusPort {
     template<class ReadSector>
     int advance_read(unsigned& irq, ReadSector read_sector)
     {
-        if (!reading || flags || response_pending || staged_size) return 0;
+        if (!reading || flags || response_pending || staged_size ||
+            sector_size) return 0;
         const unsigned size = (mode & 0x20u) ? 2340u : 2048u;
         if (!read_sector(next_lba, sector, size)) return 17;
         ++next_lba;

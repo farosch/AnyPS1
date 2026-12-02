@@ -858,12 +858,34 @@ void MipsLinuxLowerer::lower(
                 source << "movl 124(%r12), %eax\n";
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
+                source << "cmpl $0, native_call_depth(%rip)\n";
+                source << "je bios_dynamic_preserve_indirect\n";
+                source << "movl irq_active(%rip), %ecx\n";
+                source << "shll $8, %ecx\n";
+                source << "addl native_call_depth(%rip), %ecx\n";
+                source << "decl %ecx\n";
+                source << "cmpl native_call_expected_ra(,%rcx,4), %eax\n";
+                source << "jne bios_dynamic_preserve_indirect\n";
+                source << "decl native_call_depth(%rip)\n";
+                source << "ret\n";
+                source << "bios_dynamic_preserve_indirect:\n";
                 source << "jmp indirect_jump\n";
                 source << "bios_dynamic_return:\n";
                 source << "movl $0, 8(%r12)\n";
                 source << "movl 124(%r12), %eax\n";
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
+                source << "cmpl $0, native_call_depth(%rip)\n";
+                source << "je bios_dynamic_indirect\n";
+                source << "movl irq_active(%rip), %ecx\n";
+                source << "shll $8, %ecx\n";
+                source << "addl native_call_depth(%rip), %ecx\n";
+                source << "decl %ecx\n";
+                source << "cmpl native_call_expected_ra(,%rcx,4), %eax\n";
+                source << "jne bios_dynamic_indirect\n";
+                source << "decl native_call_depth(%rip)\n";
+                source << "ret\n";
+                source << "bios_dynamic_indirect:\n";
                 source << "jmp indirect_jump\n";
                 }
             }

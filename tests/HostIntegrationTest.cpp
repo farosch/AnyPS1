@@ -23,6 +23,35 @@
 int main()
 {
     try {
+        {
+            anyps1::CdStatusPort cd;
+            cd.reading = true;
+            cd.sector_size = 280u;
+            unsigned irq = 0u;
+            std::size_t reads = 0u;
+            if (cd.advance_read(
+                    irq,
+                    [&](std::uint32_t, std::uint8_t*, unsigned) {
+                        ++reads;
+                        return true;
+                    }) != 0 ||
+                reads != 0u) {
+                throw std::runtime_error(
+                    "CD read advanced before the current sector was drained");
+            }
+            cd.sector_size = 0u;
+            if (cd.advance_read(
+                    irq,
+                    [&](std::uint32_t, std::uint8_t*, unsigned) {
+                        ++reads;
+                        return true;
+                    }) != 0 ||
+                reads != 1u ||
+                cd.staged_size != 2048u) {
+                throw std::runtime_error(
+                    "CD read did not resume after the sector FIFO drained");
+            }
+        }
         std::uint32_t normalized_guest_buffer = 0u;
         if (!anyps1::GuestFileRuntime::is_standard_output(1u) ||
             !anyps1::GuestFileRuntime::is_standard_output(2u) ||
@@ -1173,6 +1202,7 @@ int main()
                     cd_dma_ram.data()) != 0 ||
                 !devices.dma_channel_completed_value(3u) ||
                 cd_dma_ram[0x400u >> 2u] != 0x12345678u ||
+                devices.dma_channel_source_value(3u) != 0x404u ||
                 devices.cd_port.data_requested ||
                 (devices.dma_channel_control_value(3u) &
                     0x11000000u) != 0u) {
@@ -1193,6 +1223,7 @@ int main()
                     0x11000200u,
                     cd_dma_ram.data()) != 0 ||
                 devices.dma_channel_words_value(3u) != 2u ||
+                devices.dma_channel_source_value(3u) != 0x428u ||
                 cd_dma_ram[0x420u >> 2u] != 0x23222120u ||
                 cd_dma_ram[0x424u >> 2u] != 0x27262524u) {
                 throw std::runtime_error(
@@ -1689,10 +1720,18 @@ int main()
             port.write(3, 128, irq);
             (void)port.read(2);
             acknowledge();
-            if (port.advance_read(irq, read_sector) || port.next_lba != 2u ||
-                port.flags != 1u || port.cursor != 1u || !(port.read(0) & 64u))
-                throw std::runtime_error("unread FIFO bytes blocked the next sector");
+            if (port.advance_read(irq, read_sector) || port.next_lba != 1u ||
+                port.flags != 0u || port.cursor != 1u ||
+                !(port.read(0) & 64u))
+                throw std::runtime_error(
+                    "unread FIFO bytes did not prevent the next sector");
             port.write(3, 0, irq);
+            if (port.advance_read(irq, read_sector) ||
+                port.next_lba != 2u || port.flags != 1u ||
+                !port.staged_size)
+                throw std::runtime_error(
+                    "discarded FIFO did not allow the next sector");
+            acknowledge();
             port.write(3, 128, irq);
             if (port.cursor || port.sector_size != 2340u || port.staged_size)
                 throw std::runtime_error("second sector did not replace the discarded FIFO");
