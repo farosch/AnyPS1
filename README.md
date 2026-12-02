@@ -112,8 +112,10 @@ Relink a Linux executable:
 
 The relinker reads `SYSTEM.CNF`, locates the boot PS-X executable, and writes
 `game.elf` in the supplied directory.
-Linux output is an ELF64, statically linked, non-PIE x86-64 executable with
-native `_start`, ELF program/section headers, and no dynamic library dependencies.
+Linux output is an ELF64, non-PIE x86-64 executable with native `_start` and
+ELF program/section headers. Generated executables include the AnyPS1 runtime
+and keep native runtime dependencies such as SDL3; SDL3 is staged beside the
+output when required.
 
 Windows conversion emits a PE32+ console artifact with native Windows host
 diagnostics:
@@ -149,7 +151,11 @@ slot are lowered as additional native code regions.
 - Windows PE lowering is implemented for the tested native subset; unsupported
   instructions and host-device states fail explicitly.
 - Generic GP0/GP1 graphics IR and SPIR-V conversion structures are implemented;
-  a complete Vulkan runtime and window backend remains under development.
+  live framebuffer presentation uses SDL's Vulkan renderer on Linux and Windows.
+- A shared, target-neutral instruction/block IR feeds both native backends, and
+  reusable host-device behavior is linked through the native host ABI.
+- The `native_playable_milestone` CTest verifies a synthetic relinked graphics
+  frame and a synthetic SPU DMA4 audio frame with measurable checksums/counters.
 
 ## Testing
 
@@ -159,6 +165,10 @@ ANYPS1_ALLOW_SYSTEM_TOOLCHAIN=1 bash tools/build.sh linux Release
 
 Tests use generated executables materialized from JSON fixtures under
 `tests/fixtures/json/`. Generated binaries remain build artifacts.
+
+The `native_playable_milestone` test is the minimum end-to-end acceptance
+milestone: relink, execute guest GPU writes, present a nonempty deterministic
+frame, and execute SPU DMA4 output with nonzero frames, voices, and peak audio.
 
 ## Reference conversion validation
 

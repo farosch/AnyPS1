@@ -166,7 +166,8 @@ std::vector<std::uint32_t> discover_post_return_targets(
 std::vector<MipsExecutableOverlay> discover_guest_overlays(
     const RelinkOptions& options,
     const std::vector<unsigned char>& data,
-    std::uint32_t file_size)
+    std::uint32_t file_size,
+    std::vector<std::string>& diagnostics)
 {
     std::vector<MipsExecutableOverlay> overlays;
     const std::set<std::string> names =
@@ -181,22 +182,53 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
     std::error_code error;
     std::filesystem::recursive_directory_iterator iterator(root, error);
     const std::filesystem::recursive_directory_iterator end;
-    if (error) return overlays;
+    if (error) {
+        diagnostics.push_back(
+            "overlay_discovery_failed=" + root.string() + ": " +
+            error.message());
+        return overlays;
+    }
     for (; iterator != end; iterator.increment(error)) {
-        if (error) break;
+        if (error) {
+            diagnostics.push_back(
+                "overlay_discovery_iteration_failed=" +
+                root.string() + ": " + error.message());
+            error.clear();
+            continue;
+        }
         const auto& entry = *iterator;
         std::error_code file_error;
-        if (!entry.is_regular_file(file_error) || file_error) continue;
+        const bool regular_file = entry.is_regular_file(file_error);
+        if (file_error) {
+            diagnostics.push_back(
+                "overlay_candidate_stat_failed=" +
+                entry.path().string() + ": " + file_error.message());
+            continue;
+        }
+        if (!regular_file) continue;
         const std::string filename =
             lower_ascii(entry.path().filename().string());
         if (names.find(filename) == names.end()) continue;
         const std::uintmax_t size = entry.file_size(file_error);
-        if (file_error || size < 16u || size % 4u != 0u ||
+        if (file_error) {
+            diagnostics.push_back(
+                "overlay_size_failed=" + entry.path().string() + ": " +
+                file_error.message());
+            continue;
+        }
+        if (size < 16u || size % 4u != 0u ||
             size > 0x00200000u) {
+            diagnostics.push_back(
+                "overlay_rejected=" + entry.path().string() +
+                " reason=invalid-size");
             continue;
         }
         std::ifstream stream(entry.path(), std::ios::binary);
-        if (!stream) continue;
+        if (!stream) {
+            diagnostics.push_back(
+                "overlay_open_failed=" + entry.path().string());
+            continue;
+        }
         std::vector<unsigned char> overlay_data(
             static_cast<std::size_t>(size));
         stream.read(
@@ -204,6 +236,8 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
             static_cast<std::streamsize>(overlay_data.size()));
         if (stream.gcount() !=
             static_cast<std::streamsize>(overlay_data.size())) {
+            diagnostics.push_back(
+                "overlay_read_failed=" + entry.path().string());
             continue;
         }
         const std::uint32_t entry_point = read_u32(overlay_data, 0u);
@@ -233,6 +267,9 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
                 psx_entry < psx_load ||
                 psx_entry >= psx_load + payload_size ||
                 (psx_entry & 3u) != 0u) {
+                diagnostics.push_back(
+                    "overlay_rejected=" + entry.path().string() +
+                    " reason=invalid-psx-executable");
                 continue;
             }
             std::vector<unsigned char> payload(
@@ -260,6 +297,10 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
                 {selected_base, entry_point, 0u, 0u,
                  std::move(overlay_data),
                  entry.path().string()});
+        } else {
+            diagnostics.push_back(
+                "overlay_ignored=" + entry.path().string() +
+                " reason=no-matching-indirect-entry");
         }
     }
     return overlays;
@@ -670,7 +711,8 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
     }
     if (discover_overlays) {
         for (const MipsExecutableOverlay& overlay :
-             discover_guest_overlays(options, data, plan.file_size)) {
+             discover_guest_overlays(
+                 options, data, plan.file_size, plan.diagnostics)) {
             const std::uint32_t entry = overlay.entry_point;
             std::vector<unsigned char> synthetic(
                 PSX_HEADER_SIZE + overlay.data.size(), 0u);
@@ -698,6 +740,10 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 build_mips_executable_plan_impl(
                     options, synthetic, false);
             plan.overlays.push_back(overlay);
+            plan.diagnostics.insert(
+                plan.diagnostics.end(),
+                overlay_plan.diagnostics.begin(),
+                overlay_plan.diagnostics.end());
             plan.leaders.insert(
                 overlay_plan.leaders.begin(),
                 overlay_plan.leaders.end());

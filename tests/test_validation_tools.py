@@ -15,7 +15,8 @@ def build_directory(root: Path) -> Path:
     cwd = Path.cwd()
     if (cwd / "CMakeCache.txt").is_file():
         return cwd
-    return root / "build" / "linux-x64" / "debug"
+    return root / "build" / (
+        "windows-x64" if os.name == "nt" else "linux-x64") / "debug"
 
 
 class ReproducibilityTest(unittest.TestCase):
@@ -23,9 +24,9 @@ class ReproducibilityTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         build = build_directory(root)
         fixture = build / "tests" / "fixtures" / "valid.ps-exe"
-        relinker = build / "anyps1"
+        relinker = build / ("anyps1.exe" if os.name == "nt" else "anyps1")
         if not fixture.is_file() or not relinker.is_file():
-            self.skipTest("build artifacts are not available")
+            self.fail("required build artifacts are not available")
 
         hashes = []
         for run in range(2):
@@ -37,23 +38,31 @@ class ReproducibilityTest(unittest.TestCase):
                     encoding="utf-8",
                 )
                 completed = subprocess.run(
-                    [str(relinker), "--target", "linux", str(folder)],
+                    [
+                        str(relinker),
+                        "--target",
+                        "windows" if os.name == "nt" else "linux",
+                        str(folder),
+                    ],
                     capture_output=True,
                     check=False,
                 )
                 self.assertEqual(completed.returncode, 0)
-                elf = folder / "game.elf"
-                self.assertTrue(elf.is_file())
-                hashes.append(hashlib.sha256(elf.read_bytes()).hexdigest())
+                artifact = folder / (
+                    "game.exe" if os.name == "nt" else "game.elf")
+                self.assertTrue(artifact.is_file())
+                hashes.append(
+                    hashlib.sha256(artifact.read_bytes()).hexdigest())
         self.assertEqual(hashes[0], hashes[1])
 
 
 class MalformedHeaderFuzzTest(unittest.TestCase):
     def test_malformed_headers_fail_without_crash(self):
         root = Path(__file__).resolve().parents[1]
-        relinker = build_directory(root) / "anyps1"
+        relinker = build_directory(root) / (
+            "anyps1.exe" if os.name == "nt" else "anyps1")
         if not relinker.is_file():
-            self.skipTest("build artifact is not available")
+            self.fail("required relinker artifact is not available")
 
         samples = [
             b"",
@@ -71,7 +80,12 @@ class MalformedHeaderFuzzTest(unittest.TestCase):
                     encoding="utf-8",
                 )
                 completed = subprocess.run(
-                    [str(relinker), "--target", "linux", str(folder)],
+                    [
+                        str(relinker),
+                        "--target",
+                        "windows" if os.name == "nt" else "linux",
+                        str(folder),
+                    ],
                     capture_output=True,
                     check=False,
                     timeout=10,
@@ -93,7 +107,7 @@ class UnsupportedInstructionInventoryTest(unittest.TestCase):
             "mips" / "mgs-j-data.ps-exe"
         )
         if not fixture.is_file():
-            self.skipTest("generated MGS data fixture is not available")
+            self.fail("required MGS data fixture is not available")
         report = module.inventory(fixture)
         self.assertNotIn(
             0x80010008,
@@ -279,7 +293,7 @@ class LinkerFailureTest(unittest.TestCase):
     def test_output_path_without_write_permission_fails_deterministically(self):
         root = Path(__file__).resolve().parents[1]
         build = build_directory(root)
-        relinker = build / "anyps1"
+        relinker = build / ("anyps1.exe" if os.name == "nt" else "anyps1")
         fixture = build / "tests" / "fixtures" / "valid.ps-exe"
         if not relinker.is_file() or not fixture.is_file():
             self.skipTest("build artifacts are not available")
@@ -291,14 +305,17 @@ class LinkerFailureTest(unittest.TestCase):
                 "BOOT=cdrom:\\SCUS_941.63;1\n",
                 encoding="utf-8",
             )
+            output = folder / ("game.elf" if os.name != "nt" else "game.exe")
+            output.mkdir()
+            target = "linux" if os.name != "nt" else "windows"
             completed = subprocess.run(
-                [str(relinker), "--target", "linux", str(folder)],
+                [str(relinker), "--target", target, str(folder)],
                 capture_output=True,
                 check=False,
                 timeout=10,
-                cwd="/dev",
             )
-            self.assertIn(completed.returncode, (0, 1))
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertTrue(completed.stderr)
 
 
 if __name__ == "__main__":

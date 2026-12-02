@@ -32,12 +32,16 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
         native_host_loop = new anyps1::NativeHostLoopRuntime();
     }
     std::string error;
-    return native_host_loop->initialize(
+    const bool initialized = native_host_loop->initialize(
         title == nullptr ? "AnyPS1" : title,
         640,
         480,
         "",
-        error) ? 0 : host_runtime_error();
+        error);
+    if (!initialized) {
+        std::fprintf(stderr, "host_runtime_error=%s\n", error.c_str());
+    }
+    return initialized ? 0 : host_runtime_error();
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_poll()

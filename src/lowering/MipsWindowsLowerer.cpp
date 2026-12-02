@@ -55,6 +55,8 @@ void MipsWindowsLowerer::lower(
     const std::vector<unsigned char>& data)
 {
     const MipsExecutablePlan plan = build_mips_executable_plan(options, data);
+    NativeLoweringIr lowering_ir =
+        build_native_lowering_ir(TargetPlatform::Windows, plan, data);
     const std::uint32_t trace_ram_address = watched_ram_address();
     if (plan.leader_chunks.size() > 512u) {
         throw std::runtime_error(
@@ -107,6 +109,9 @@ void MipsWindowsLowerer::lower(
         plan.native_host_loop_required,
     };
     diagnostics << "\n" << format_diagnostic_report(report, mode);
+    for (const std::string& diagnostic : plan.diagnostics) {
+        diagnostics << diagnostic << "\n";
+    }
     for (const MipsExecutableOverlay& overlay : plan.overlays) {
         diagnostics << "guest_overlay=0x" << std::hex
                     << overlay.load_address << " size="
@@ -129,6 +134,9 @@ void MipsWindowsLowerer::lower(
     source << "extern \"C\" __declspec(dllimport) int __stdcall CloseHandle(void*);\n";
     source << "extern \"C\" __declspec(dllimport) void __stdcall ExitProcess(unsigned int);\n";
     source << "#endif\n";
+    source << "extern \"C\" void* memcpy(void*,const void*,size_t);\n";
+    source << "extern \"C\" void* memset(void*,int,size_t);\n";
+    source << "#ifndef _DLL\n";
     source << "extern \"C\" void* memcpy(void* destination, const void* source, size_t size) {\n";
     source << "unsigned char* dst=(unsigned char*)destination;\n";
     source << "const unsigned char* src=(const unsigned char*)source;\n";
@@ -138,6 +146,7 @@ void MipsWindowsLowerer::lower(
     source << "unsigned char* dst=(unsigned char*)destination;\n";
     source << "for(size_t i=0;i<size;++i) dst[i]=(unsigned char)value;\n";
     source << "return destination;\n}\n";
+    source << "#endif\n";
     source << "static const char diagnostics[] = {";
     for (unsigned char byte : diagnostics.str()) {
         source << static_cast<unsigned int>(byte) << ",";
@@ -1315,8 +1324,12 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             !emitted_delay_slot_switches.insert(slot_address).second) {
             return;
         }
-        const auto jump =
-            build_mips_instruction_ir(control_address, jump_word);
+        const MipsInstructionIr* planned_jump =
+            find_native_instruction(lowering_ir, control_address);
+        const MipsInstructionIr jump =
+            planned_jump == nullptr
+                ? build_mips_instruction_ir(control_address, jump_word)
+                : *planned_jump;
         if (jump.kind != MipsInstructionKind::Jr &&
             jump.kind != MipsInstructionKind::Jalr &&
             !(jump.kind == MipsInstructionKind::Jump &&
@@ -1325,8 +1338,12 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                (jump.target >> 24) == 0xc0u))) {
             return;
         }
-        const auto slot =
-            build_mips_instruction_ir(slot_address, slot_word);
+        const MipsInstructionIr* planned_slot =
+            find_native_instruction(lowering_ir, slot_address);
+        const MipsInstructionIr slot =
+            planned_slot == nullptr
+                ? build_mips_instruction_ir(slot_address, slot_word)
+                : *planned_slot;
         if (!slot.supported || (slot.kind >= MipsInstructionKind::Branch &&
             slot.kind <= MipsInstructionKind::Jalr)) {
             return;
@@ -1356,6 +1373,14 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         source << "extern \"C\" bool native_chunk_" << chunk_index << "(void);\n";
     }
     source << "#ifdef _WIN32\n";
+#ifdef _WIN32
+    source << "extern \"C\" int anyps1_host_loop_init(const char*);\n";
+    source << "extern \"C\" int anyps1_host_loop_poll(void);\n";
+    source << "extern \"C\" int anyps1_host_loop_present(const uint32_t*,uint32_t,uint32_t);\n";
+    source << "extern \"C\" int anyps1_host_loop_tick(uint32_t);\n";
+    source << "extern \"C\" int anyps1_host_loop_audio_queue(const int16_t*,size_t);\n";
+    source << "static uint32_t host_fast_headless_native;\n";
+#else
     source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_Init(unsigned int);\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_SetHint(const char*,const char*);\n";
     source << "extern \"C\" __declspec(dllimport) void* __stdcall SDL_CreateWindow(const char*,int,int,unsigned long long);\n";
@@ -1411,7 +1436,8 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "extern \"C\" int anyps1_host_loop_tick(uint32_t){if(!host_headless_native)SDL_Delay(16u);return 0;}\n";
     source << "static int anyps1_host_fps_update(void){uint64_t now=SDL_GetTicks();if(host_fps_start_native==0u)host_fps_start_native=now;++host_fps_frames_native;if(now-host_fps_start_native<1000u)return 0;uint64_t fps=(uint64_t)host_fps_frames_native*1000u/(now-host_fps_start_native);host_fps_start_native=now;host_fps_frames_native=0u;char text[96];uint32_t position=0;while(host_title_native[position]&&position<64u){text[position]=host_title_native[position];++position;}text[position++]=' ';text[position++]='(';char digits[24];uint32_t count=0;do{digits[count++]=(char)('0'+fps%10u);fps/=10u;}while(fps!=0u&&count<sizeof(digits));while(count>0u)text[position++]=digits[--count];text[position++]=' ';text[position++]='F';text[position++]='P';text[position++]='S';text[position++]=')';text[position]=0;if(SDL_SetWindowTitle(host_window_native,text)==0){write_windows_sdl_error(\"SDL_SetWindowTitle failed\");return 18;}return 0;}\n";
     source << "extern \"C\" int anyps1_host_loop_present(const uint32_t* pixels,uint32_t width,uint32_t height){if(host_renderer_native==0||host_texture_native==0){write_windows_sdl_error(\"SDL host presentation state invalid\");return 18;}uint32_t display_width=gpu_display_width_native?gpu_display_width_native:320u;uint32_t display_height=gpu_display_height_native?gpu_display_height_native:240u;for(uint32_t y=0;y<height&&y<512u;++y){uint32_t source_y=(gpu_display_y_native+(y*display_height/height))&511u;for(uint32_t x=0;x<width&&x<1024u;++x){uint32_t source_x=(gpu_display_x_native+(x*display_width/width))&1023u;uint16_t texel=gpu_vram_native[source_y*1024u+source_x];uint32_t red=((texel&31u)*255u+15u)/31u;uint32_t green=(((texel>>5u)&31u)*255u+15u)/31u;uint32_t blue=(((texel>>10u)&31u)*255u+15u)/31u;gpu_frame_native[y*width+x]=0xFF000000u|(blue<<16u)|(green<<8u)|red;}for(uint32_t i=height;i<512u;++i)(void)i;}if(SDL_UpdateTexture(host_texture_native,0,gpu_frame_native,(int)(width*4u))==0){write_windows_sdl_error(\"SDL_UpdateTexture failed\");return 18;}if(SDL_RenderClear(host_renderer_native)==0){write_windows_sdl_error(\"SDL_RenderClear failed\");return 18;}if(SDL_RenderTexture(host_renderer_native,host_texture_native,0,0)==0){write_windows_sdl_error(\"SDL_RenderTexture failed\");return 18;}if(SDL_RenderPresent(host_renderer_native)==0){write_windows_sdl_error(\"SDL_RenderPresent failed\");return 18;} (void)pixels;(void)height;return anyps1_host_fps_update();}\n";
-    source << "static int native_present_frame(void){if(anyps1_host_loop_present(gpu_frame_native,1024u,512u)!=0)return 18;write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_frame=\",++native_frame_counter);uint32_t checksum=(uint32_t)1469598103934665603ull;for(uint32_t pixel:gpu_frame_native)checksum=(checksum^pixel)*(uint32_t)1099511628211ull;write_windows_trace(\"runtime_viewport_checksum=\",checksum);if(native_frame_counter>1u&&checksum!=native_previous_checksum)++native_changed_frames;native_previous_checksum=checksum;write_windows_trace(\"runtime_changed_frames=\",native_changed_frames);return 0;}\n";
+#endif
+    source << "static int native_present_frame(void){const uint32_t display_width=gpu_display_width_native?gpu_display_width_native:320u;const uint32_t display_height=gpu_display_height_native?gpu_display_height_native:240u;for(uint32_t y=0;y<512u;++y){const uint32_t source_y=(gpu_display_y_native+(y*display_height/512u))&511u;for(uint32_t x=0;x<1024u;++x){const uint32_t source_x=(gpu_display_x_native+(x*display_width/1024u))&1023u;const uint16_t texel=gpu_vram_native[source_y*1024u+source_x];const uint32_t red=((texel&31u)*255u+15u)/31u;const uint32_t green=(((texel>>5u)&31u)*255u+15u)/31u;const uint32_t blue=(((texel>>10u)&31u)*255u+15u)/31u;gpu_frame_native[y*1024u+x]=0xFF000000u|(blue<<16u)|(green<<8u)|red;}}if(anyps1_host_loop_present(gpu_frame_native,1024u,512u)!=0)return 18;write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_frame=\",++native_frame_counter);uint32_t checksum=(uint32_t)1469598103934665603ull;for(uint32_t pixel:gpu_frame_native)checksum=(checksum^pixel)*(uint32_t)1099511628211ull;write_windows_trace(\"runtime_viewport_checksum=\",checksum);if(native_frame_counter>1u&&checksum!=native_previous_checksum)++native_changed_frames;native_previous_checksum=checksum;write_windows_trace(\"runtime_changed_frames=\",native_changed_frames);return 0;}\n";
     source << "#endif\n";
     source << "int main(void) {\n";
     source << "#ifdef _WIN32\n";
@@ -1429,6 +1455,11 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                << std::hex << initializer.second << std::dec << "u;\n";
     }
     source << "if(anyps1_host_loop_init(\"AnyPS1\")!=0)ExitProcess(18u);\n";
+    source << "char force_audio_env[2];force_cd_audio_native=GetEnvironmentVariableA(\"ANYPS1_FORCE_CD_AUDIO\",force_audio_env,sizeof(force_audio_env))!=0;\n";
+    source << "char trace_jumps_env[2];trace_jumps_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_JUMPS\",trace_jumps_env,sizeof(trace_jumps_env))!=0;\n";
+    source << "char trace_cd_env[2];trace_cd_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_CD\",trace_cd_env,sizeof(trace_cd_env))!=0;\n";
+    source << "char trace_gpu_env[2];trace_gpu_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_GPU\",trace_gpu_env,sizeof(trace_gpu_env))!=0;\n";
+    source << "char headless_env[2];char fast_headless_env[2];const bool headless_native=GetEnvironmentVariableA(\"ANYPS1_TEST_HEADLESS\",headless_env,sizeof(headless_env))!=0;host_fast_headless_native=headless_native&&GetEnvironmentVariableA(\"ANYPS1_FAST_HEADLESS\",fast_headless_env,sizeof(fast_headless_env))!=0;\n";
     source << "cd_port.enable=anyps1::CdStatusPort::executable_entry_enable;\n";
     source << "if(trace_cd_native)write_windows_trace(\"runtime_cd_enable_init=\",cd_port.enable);\n";
     source << "cop0[12]|=0x401u;\n";
@@ -1451,15 +1482,25 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "cd_port.advance(mmio_state[0x70u>>2]);\n";
     source << "if(cd_port.advance_read(mmio_state[0x70u>>2],read_cd_sector))ExitProcess(17u);\n";
     source << "if(cd_last_audio_track_native&&cd_port.staged_size)cd_port.staged_size=2340u;\n";
-    source << "uint32_t audio_frames_native=queue_native_cd_audio();if(audio_frames_native&&host_audio_native&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(audio_frames_native*4u))==0)ExitProcess(18u);\n";
-    source << "uint32_t voice_frames_native=mix_native_spu_audio();if(voice_frames_native&&host_audio_native&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(voice_frames_native*4u))==0)ExitProcess(18u);\n";
+    source << "uint32_t audio_frames_native=queue_native_cd_audio();";
+#ifdef _WIN32
+    source << "if(audio_frames_native&&anyps1_host_loop_audio_queue(runtime_audio_interleaved_native,audio_frames_native*2u)!=0)ExitProcess(18u);\n";
+#else
+    source << "if(audio_frames_native&&host_audio_native&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(audio_frames_native*4u))==0)ExitProcess(18u);\n";
+#endif
+    source << "uint32_t voice_frames_native=mix_native_spu_audio();";
+#ifdef _WIN32
+    source << "if(voice_frames_native&&anyps1_host_loop_audio_queue(runtime_audio_interleaved_native,voice_frames_native*2u)!=0)ExitProcess(18u);\n";
+#else
+    source << "if(voice_frames_native&&host_audio_native&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(voice_frames_native*4u))==0)ExitProcess(18u);\n";
+#endif
     source << "write_windows_trace(\"runtime_audio_frames=\",(uint32_t)runtime_audio_frames_native);write_windows_trace(\"runtime_audio_peak=\",runtime_audio_peak_native);write_windows_trace(\"runtime_audio_checksum=\",(uint32_t)runtime_audio_checksum_native);write_windows_trace(\"runtime_spu_key_on=\",spu_key_on_events_native);write_windows_trace(\"runtime_spu_key_off=\",spu_key_off_events_native);write_windows_trace(\"runtime_spu_dma_words=\",spu_dma_words_native);write_windows_trace(\"runtime_spu_direct_words=\",spu_direct_words_native);\n";
     source << "write_windows_trace(\"runtime_cd_command=\",cd_port.last_command);write_windows_trace(\"runtime_cd_flags=\",cd_port.flags);write_windows_trace(\"runtime_cd_enable=\",cd_port.enable);write_windows_trace(\"runtime_irq_status=\",mmio_state[0x70u>>2]);write_windows_trace(\"runtime_irq_mask=\",mmio_state[0x74u>>2]);\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
     source << "write_windows_trace(\"runtime_irq_entries=\",irq_count);\n";
-    source << "if(anyps1_host_loop_poll()!=0)ExitProcess(0u);\n";
     source << "if(anyps1_host_loop_tick(host_fast_headless_native?524288u:1024u)!=0)ExitProcess(18u);\n";
     source << "if(native_present_frame()!=0)ExitProcess(18u);\n";
+    source << "if(!headless_native&&anyps1_host_loop_poll()!=0)ExitProcess(0u);\n";
     source << "}\n";
     source << "#endif\n";
     source << "if(delay_remaining==1u){pc=pending_target;delay_remaining=0u;}\n";
@@ -1483,10 +1524,8 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         unsupported_count != 0 ? 16 :
         plan.supported_count != 0 ? 17 : 17;
 
-    NativeLoweringIr ir;
-    ir.target = TargetPlatform::Windows;
-    ir.entry_symbol = "main";
-    ir.chunks.push_back(source.str());
+    lowering_ir.entry_symbol = "main";
+    lowering_ir.chunks.push_back(source.str());
     for (std::size_t chunk_index = 0;
          chunk_index < plan.leader_chunks.size();
          ++chunk_index) {
@@ -1572,8 +1611,12 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                         plan, data, block_address, word)) {
                     break;
                 }
+                const MipsInstructionIr* planned_instruction =
+                    find_native_instruction(lowering_ir, block_address);
                 const MipsInstructionIr instruction_ir =
-                    build_mips_instruction_ir(block_address, word);
+                    planned_instruction == nullptr
+                        ? build_mips_instruction_ir(block_address, word)
+                        : *planned_instruction;
                 if (block_address != address) {
                     chunk << "case 0x" << std::hex << std::setfill('0')
                           << std::setw(8) << block_address << std::dec
@@ -1659,11 +1702,11 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         chunk << "default:return false;\n";
         chunk << "}\n";
         chunk << "return true;\n}\n";
-        ir.chunks.push_back(chunk.str());
+        lowering_ir.chunks.push_back(chunk.str());
     }
-    ir.diagnostics = diagnostics.str();
-    ir.exit_status = exit_status;
-    write_pe_ir(options, ir);
+    lowering_ir.diagnostics = diagnostics.str();
+    lowering_ir.exit_status = exit_status;
+    write_pe_ir(options, lowering_ir);
 }
 
 }

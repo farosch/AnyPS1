@@ -27,9 +27,11 @@ add_library(anyps1_executable
 )
 
 target_compile_definitions(anyps1_executable PRIVATE
-    ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}")
+    ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}"
+    $<$<CONFIG:Debug>:ANYPS1_DEBUG_CRT>)
 
 add_library(anyps1_lowering
+    lowering/NativeLoweringIr.cpp
     lowering/MipsLowerer.cpp
     lowering/MipsLinuxLowerer.cpp
     lowering/MipsWindowsLowerer.cpp

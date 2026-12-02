@@ -9,6 +9,7 @@
 #include "host/HostServices.h"
 #include "host/NativeHostAbi.h"
 #include "MipsLoweringSupport.h"
+#include "NativeLoweringIr.h"
 #include "diagnostics/DiagnosticReport.h"
 
 #include <algorithm>
@@ -397,6 +398,8 @@ void MipsLinuxLowerer::lower(
 )
 {
     const MipsExecutablePlan plan = build_mips_executable_plan(options, data);
+    const NativeLoweringIr lowering_ir =
+        build_native_lowering_ir(TargetPlatform::Linux, plan, data);
     const std::uint32_t file_size = plan.file_size;
     const std::uint32_t load_address = plan.load_address;
     const std::uint32_t initial_pc = plan.initial_pc;
@@ -493,8 +496,11 @@ void MipsLinuxLowerer::lower(
         {},
         plan.native_host_loop_required,
     };
-    const std::string formatted_report =
+    std::string formatted_report =
         format_diagnostic_report(report, mode);
+    for (const std::string& diagnostic : plan.diagnostics) {
+        formatted_report += diagnostic + "\n";
+    }
     const std::string completed = "native lowering complete\n";
     const std::string host_title = "AnyPS1";
     source << ".text\n.section .bss\n.p2align 4\n";
@@ -973,8 +979,13 @@ void MipsLinuxLowerer::lower(
     };
 
     auto emit_normal_body = [&](std::uint32_t address, std::uint32_t instruction) {
-        const MipsInstructionIr ir =
-            build_mips_instruction_ir(address, instruction);
+        const MipsInstructionIr* planned_instruction =
+            find_native_instruction(lowering_ir, address);
+        const MipsInstructionIr parsed_instruction =
+            planned_instruction == nullptr
+                ? build_mips_instruction_ir(address, instruction)
+                : *planned_instruction;
+        const MipsInstructionIr& ir = parsed_instruction;
         if (ir.kind == MipsInstructionKind::Nop) return;
         const std::uint32_t opcode = instruction >> 26;
         const std::uint32_t rs = (instruction >> 21) & 31u;

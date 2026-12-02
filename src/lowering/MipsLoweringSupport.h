@@ -50,6 +50,11 @@ struct MipsInstructionIr {
     bool supported = false;
 };
 
+struct MipsNativeBlockIr {
+    std::uint32_t address = 0;
+    std::vector<MipsInstructionIr> instructions;
+};
+
 MipsInstructionIr build_mips_instruction_ir(
     std::uint32_t address,
     std::uint32_t instruction);

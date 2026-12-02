@@ -51,7 +51,10 @@ if(DEFINED SHORT_TRACK)
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env "ANYPS1_CD_RAW_TRACK=${SHORT_TRACK}" "${work}/${binary}"
         WORKING_DIRECTORY "${work}" RESULT_VARIABLE short_status
         OUTPUT_VARIABLE short_trace ERROR_VARIABLE short_trace TIMEOUT 10)
-    if(NOT short_status STREQUAL "17" OR NOT short_trace MATCHES "cd_track_sector_size_invalid_lba=0x00000001"
+    if(NOT ((short_status STREQUAL "17"
+            AND short_trace MATCHES "cd_track_sector_size_invalid_lba=0x00000001")
+            OR (short_status STREQUAL "18"
+            AND short_trace MATCHES "host_runtime_error=.*disc track length"))
         OR short_trace MATCHES "runtime_viewport_checksum=0x${CHECKSUM}")
         message(FATAL_ERROR "Short track did not fail before drawing: ${short_status}: ${short_trace}")
     endif()

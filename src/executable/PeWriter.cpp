@@ -173,6 +173,12 @@ void write_pe_ir(
         L"/GS-",
         L"/GR-",
         L"/EHs-c-",
+        L"/Brepro",
+#ifdef ANYPS1_DEBUG_CRT
+        L"/MDd",
+#else
+        L"/MD",
+#endif
         L"/Fo:" + combined_object.wstring(),
         combined_source.wstring(),
     };
@@ -187,14 +193,29 @@ void write_pe_ir(
 
     std::vector<std::wstring> link_arguments{
         L"/nologo",
-        L"/NODEFAULTLIB",
         L"/SUBSYSTEM:CONSOLE",
-        L"/ENTRY:" + std::wstring(ir.entry_symbol.begin(), ir.entry_symbol.end()),
+        L"/ENTRY:mainCRTStartup",
         L"/BASE:0x140000000",
+        L"/TIMESTAMP:0",
         L"/OUT:" + std::filesystem::path(options.output).wstring(),
     };
     link_arguments.push_back(combined_object.wstring());
     link_arguments.push_back(L"kernel32.lib");
+    link_arguments.push_back(
+        (std::filesystem::path(ANYPS1_BUILD_DIR) /
+         "src" / "anyps1_host.lib").wstring());
+    link_arguments.push_back(
+        (std::filesystem::path(ANYPS1_BUILD_DIR) /
+         "src" / "anyps1_host_media.lib").wstring());
+    link_arguments.push_back(
+        (std::filesystem::path(ANYPS1_BUILD_DIR) /
+         "src" / "anyps1_input.lib").wstring());
+    link_arguments.push_back(
+        (std::filesystem::path(ANYPS1_BUILD_DIR) /
+         "src" / "anyps1_gpu.lib").wstring());
+    link_arguments.push_back(
+        (std::filesystem::path(ANYPS1_BUILD_DIR) /
+         "src" / "anyps1_platform.lib").wstring());
     std::vector<std::filesystem::path> sdl3_lib_candidates;
     const std::filesystem::path configured_build_directory =
         std::filesystem::path(ANYPS1_BUILD_DIR);
@@ -335,6 +356,7 @@ void write_pe_ir(
         "/SUBSYSTEM:CONSOLE",
         "/ENTRY:" + ir.entry_symbol,
         "/BASE:0x140000000",
+        "/TIMESTAMP:0",
         "/OUT:" + options.output,
     };
     for (const std::filesystem::path& object : objects) {

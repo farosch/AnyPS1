@@ -1,5 +1,6 @@
 #include "lowering/MipsLoweringSupport.h"
 #include "lowering/MipsLowerer.h"
+#include "lowering/NativeLoweringIr.h"
 #include "format/PsExe.h"
 #include "relinker/Relinker.h"
 
@@ -59,6 +60,25 @@ int main()
         if (sparse_plan.leader_chunks.empty()) {
             throw std::runtime_error(
                 "native lowering chunks were not created");
+        }
+        const anyps1::NativeLoweringIr native_ir =
+            anyps1::build_native_lowering_ir(
+                anyps1::TargetPlatform::Windows,
+                sparse_plan,
+                sparse_data);
+        if (native_ir.blocks.empty() ||
+            native_ir.target != anyps1::TargetPlatform::Windows) {
+            throw std::runtime_error(
+                "shared native lowering IR was not populated");
+        }
+        const anyps1::MipsInstructionIr* entry_instruction =
+            anyps1::find_native_instruction(
+                native_ir,
+                0x80010000u);
+        if (entry_instruction == nullptr ||
+            entry_instruction->kind != anyps1::MipsInstructionKind::Nop) {
+            throw std::runtime_error(
+                "shared native lowering IR did not index decoded instructions");
         }
         for (const std::vector<std::uint32_t>& chunk :
              sparse_plan.leader_chunks) {

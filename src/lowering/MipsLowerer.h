@@ -47,6 +47,7 @@ struct MipsExecutablePlan {
         leader_dispatch;
     std::unordered_map<std::uint32_t, std::uint32_t>
         ram_pointer_initializers;
+    std::vector<std::string> diagnostics;
     std::vector<std::vector<std::uint32_t>> leader_chunks;
     std::vector<MipsExecutableOverlay> overlays;
 };

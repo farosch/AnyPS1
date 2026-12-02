@@ -11,30 +11,57 @@
 
 namespace anyps1 {
 
-struct NativeMediaRuntime {
+struct NativeGpuRuntimeState {
     static constexpr std::size_t FRAMEBUFFER_WIDTH = 1024u;
     static constexpr std::size_t FRAMEBUFFER_HEIGHT = 512u;
     static constexpr std::size_t FRAMEBUFFER_WORDS =
         FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
 
-    std::uint32_t controller_buttons = 0xFFFFu;
-    std::array<std::uint32_t, 9u> memory_control{};
-    std::uint32_t ram_size_config = 0;
-    std::uint32_t timer_cycles = 0;
-    std::uint32_t frame_cycles = 0;
-    std::array<std::uint32_t, 3u> timer_current{};
-    std::array<std::uint32_t, 3u> timer_mode{};
-    std::array<std::uint32_t, 3u> timer_target{};
-    std::array<std::uint32_t, 3u> timer_clock_remainder{};
     std::uint32_t gpu_command_count = 0;
-    std::uint32_t dma_write_count = 0;
     std::uint32_t gpu_vram_write_count = 0;
+    std::uint32_t gpu_gp0_mode = 0u;
+    std::uint32_t gpu_gp0_x = 0u;
+    std::uint32_t gpu_gp0_y = 0u;
+    std::uint32_t gpu_gp0_width = 0u;
+    std::uint32_t gpu_gp0_height = 0u;
+    std::uint32_t gpu_gp0_color = 0u;
+    std::uint32_t gpu_polygon_step = 0u;
+    std::uint32_t gpu_polygon_x0 = 0u;
+    std::uint32_t gpu_polygon_y0 = 0u;
+    std::uint32_t gpu_polygon_x1 = 0u;
+    std::uint32_t gpu_polygon_y1 = 0u;
+    std::uint32_t gpu_vram_x = 0u;
+    std::uint32_t gpu_vram_y = 0u;
+    std::uint32_t gpu_read_x = 0u;
+    std::uint32_t gpu_read_y = 0u;
+    std::uint32_t gpu_read_width = 0u;
+    std::uint32_t gpu_read_height = 0u;
+    std::uint32_t gpu_read_cursor = 0u;
+    GpuUpload gpu_upload;
+    std::uint32_t gpu_display_x = 0u;
+    std::uint32_t gpu_display_y = 0u;
+    std::uint32_t gpu_display_width = 320u;
+    std::uint32_t gpu_display_height = 240u;
+    std::uint32_t gpu_draw_x1 = 0u;
+    std::uint32_t gpu_draw_y1 = 0u;
+    std::uint32_t gpu_draw_x2 = 1023u;
+    std::uint32_t gpu_draw_y2 = 511u;
+    std::int32_t gpu_draw_offset_x = 0;
+    std::int32_t gpu_draw_offset_y = 0;
+    std::uint32_t gpu_copy_source_x = 0u;
+    std::uint32_t gpu_copy_source_y = 0u;
+    std::uint32_t gpu_copy_destination_x = 0u;
+    std::uint32_t gpu_copy_destination_y = 0u;
+    std::uint32_t gpu_copy_width = 0u;
+    std::uint32_t gpu_copy_height = 0u;
+    std::uint32_t gpu_copy_step = 0u;
+    std::uint32_t presented_vblank_count = 0;
+    std::vector<std::uint16_t> gpu_vram;
+    Ps1GpuRenderer gpu_renderer;
+};
+
+struct NativeSpuRuntimeState {
     std::uint32_t spu_write_count = 0;
-    std::uint32_t cd_write_count = 0;
-    CdStatusPort cd_port;
-    MdecPort mdec;
-    std::uint32_t interrupt_status = 0;
-    std::uint32_t interrupt_mask = 0;
     std::uint64_t spu_sample_clock = 0;
     std::uint64_t spu_dma_word_count = 0;
     std::uint64_t xa_sample_frame_count = 0;
@@ -74,51 +101,44 @@ struct NativeMediaRuntime {
     std::uint64_t xa_sector_count = 0u;
     std::uint64_t cd_da_sector_count = 0u;
     std::size_t reverb_index = 0u;
-    std::uint32_t gpu_gp0_mode = 0u;
-    std::uint32_t gpu_gp0_x = 0u;
-    std::uint32_t gpu_gp0_y = 0u;
-    std::uint32_t gpu_gp0_width = 0u;
-    std::uint32_t gpu_gp0_height = 0u;
-    std::uint32_t gpu_gp0_color = 0u;
-    std::uint32_t gpu_polygon_step = 0u;
-    std::uint32_t gpu_polygon_x0 = 0u;
-    std::uint32_t gpu_polygon_y0 = 0u;
-    std::uint32_t gpu_polygon_x1 = 0u;
-    std::uint32_t gpu_polygon_y1 = 0u;
-    std::uint32_t gpu_vram_x = 0u;
-    std::uint32_t gpu_vram_y = 0u;
-    std::uint32_t gpu_read_x = 0u;
-    std::uint32_t gpu_read_y = 0u;
-    std::uint32_t gpu_read_width = 0u;
-    std::uint32_t gpu_read_height = 0u;
-    std::uint32_t gpu_read_cursor = 0u;
-    GpuUpload gpu_upload;
+};
+
+struct NativeCdRuntimeState {
+    std::uint32_t cd_write_count = 0;
+    CdStatusPort cd_port;
+};
+
+struct NativeDmaRuntimeState {
+    std::uint32_t dma_write_count = 0;
     std::array<std::uint32_t, 7u> dma_channel_source{};
     std::array<std::uint32_t, 7u> dma_channel_bcr{};
     std::array<std::uint32_t, 7u> dma_channel_chcr{};
     std::array<bool, 7u> dma_channel_completed{};
     std::array<std::uint64_t, 7u> dma_channel_words{};
     std::uint32_t dma_interrupt_control = 0u;
-    std::uint32_t gpu_display_x = 0u;
-    std::uint32_t gpu_display_y = 0u;
-    std::uint32_t gpu_display_width = 320u;
-    std::uint32_t gpu_display_height = 240u;
-    std::uint32_t gpu_draw_x1 = 0u;
-    std::uint32_t gpu_draw_y1 = 0u;
-    std::uint32_t gpu_draw_x2 = 1023u;
-    std::uint32_t gpu_draw_y2 = 511u;
-    std::int32_t gpu_draw_offset_x = 0;
-    std::int32_t gpu_draw_offset_y = 0;
-    std::uint32_t gpu_copy_source_x = 0u;
-    std::uint32_t gpu_copy_source_y = 0u;
-    std::uint32_t gpu_copy_destination_x = 0u;
-    std::uint32_t gpu_copy_destination_y = 0u;
-    std::uint32_t gpu_copy_width = 0u;
-    std::uint32_t gpu_copy_height = 0u;
-    std::uint32_t gpu_copy_step = 0u;
-    std::uint32_t presented_vblank_count = 0;
-    std::vector<std::uint16_t> gpu_vram;
-    Ps1GpuRenderer gpu_renderer;
+};
+
+struct NativeDeviceSchedulerState {
+    std::uint32_t timer_cycles = 0;
+    std::uint32_t frame_cycles = 0;
+    std::array<std::uint32_t, 3u> timer_current{};
+    std::array<std::uint32_t, 3u> timer_mode{};
+    std::array<std::uint32_t, 3u> timer_target{};
+    std::array<std::uint32_t, 3u> timer_clock_remainder{};
+    std::uint32_t interrupt_status = 0;
+    std::uint32_t interrupt_mask = 0;
+};
+
+struct NativeMediaRuntime
+    : NativeGpuRuntimeState,
+      NativeSpuRuntimeState,
+      NativeCdRuntimeState,
+      NativeDmaRuntimeState,
+      NativeDeviceSchedulerState {
+    std::uint32_t controller_buttons = 0xFFFFu;
+    std::array<std::uint32_t, 9u> memory_control{};
+    std::uint32_t ram_size_config = 0;
+    MdecPort mdec;
 
     NativeMediaRuntime()
     {

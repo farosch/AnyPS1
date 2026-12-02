@@ -25,6 +25,8 @@
 
 ## Native graphics
 
+- [x] Present a deterministic synthetic relinked frame through the shared
+  Vulkan-backed native host path.
 - [ ] Produce verified gameplay frames from real guest GPU state. GP0
   rectangles/polygons/transfers, GP1 display state, DMA block/linked-list,
   shaded/textured quads, VRAM texture sampling, VRAM checksums, and synthetic
@@ -43,3 +45,10 @@
     pitch `0x3fff`, start `0x1000`, zero ADSR, SPU control `0x0707`.
     Continue startup/control-flow work until a guest performs real DMA4 upload
     and key-on with SPU output enabled, then verify audio peak/checksum.
+
+## Native lowering architecture
+
+- [x] Share decoded instruction/block IR between Linux and Windows lowering.
+- [x] Link reusable Windows host runtime behavior through a compiled C ABI.
+- [x] Split GPU, SPU, CD, DMA, and scheduler state into focused runtime state.
+- [x] Verify a synthetic end-to-end native frame/audio milestone in CTest.
