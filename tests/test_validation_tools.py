@@ -121,11 +121,11 @@ class RelinkGapReportTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         self.assertEqual(
-            module.target_for_binary(root / "build" / "anyps1.exe"),
+            module.target_for_binary(root / "synthetic" / "anyps1.exe"),
             "windows",
         )
         self.assertEqual(
-            module.target_for_binary(root / "build" / "anyps1"),
+            module.target_for_binary(root / "synthetic" / "anyps1"),
             "linux",
         )
 

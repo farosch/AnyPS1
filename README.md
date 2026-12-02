@@ -60,7 +60,7 @@ On Linux, configure and build directly with the canonical preset:
 ```sh
 cmake --preset linux-clang-lld-release
 cmake --build --preset linux-clang-lld-release --parallel
-ctest --preset linux-clang-lld
+ctest --preset linux-clang-lld-release
 ```
 
 AnyPS1 requires Clang and LLD for both builds:
@@ -74,7 +74,7 @@ Prompt so the pinned LLVM tools and Windows SDK environment are available:
 ```sh
 cmake --preset windows-clang-lld-release
 cmake --build --preset windows-clang-lld-release --parallel
-ctest --preset windows-clang-lld
+ctest --preset windows-clang-lld-release
 ```
 
 CMake builds host tools and tests below the corresponding canonical

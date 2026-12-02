@@ -11,27 +11,27 @@ concurrency:
 jobs:
   sanitizer-linux:
     name: Linux AddressSanitizer build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
           fetch-depth: 0
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.8"
       - name: Install Linux SDL build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            clang lld llvm \
+            clang-18 lld-18 llvm-18 cmake ninja-build \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
             libxfixes-dev libxrender-dev libwayland-dev libxkbcommon-dev \
             libdecor-0-dev libglib2.0-dev libpulse-dev libasound2-dev
       - name: Verify toolchain
-        run: python tools/verify_toolchain.py --allow-newer
+        run: python tools/verify_toolchain.py
       - name: Configure AddressSanitizer
         run: cmake --preset linux-clang-lld -B build/linux-x64/asan -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
       - name: Build AddressSanitizer
@@ -40,25 +40,25 @@ jobs:
         run: ctest --test-dir build/linux-x64/asan --output-on-failure
   static-analysis:
     name: Linux static analysis and warnings
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
           fetch-depth: 0
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.8"
       - name: Install Ninja
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang lld llvm libx11-dev libxext-dev libxrandr-dev \
+          sudo apt-get install -y cmake ninja-build clang-18 lld-18 llvm-18 libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxi-dev libxfixes-dev libxrender-dev libwayland-dev \
             libxkbcommon-dev libdecor-0-dev libglib2.0-dev libpulse-dev libasound2-dev
       - name: Verify toolchain
-        run: python tools/verify_toolchain.py --allow-newer
+        run: python tools/verify_toolchain.py
       - name: Configure strict warnings
         run: cmake --preset linux-clang-lld -B build/linux-x64/strict -DANYPS1_STRICT_WARNINGS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       - name: Build strict warnings
@@ -71,28 +71,28 @@ jobs:
         run: find src -name '*.cpp' -print0 | xargs -0 -r clang-tidy -p build/linux-x64/strict
   test-linux:
     name: Linux build and tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.8"
 
       - name: Install Ninja
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang lld llvm \
+          sudo apt-get install -y cmake ninja-build clang-18 lld-18 llvm-18 \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
             libxfixes-dev libxrender-dev libwayland-dev libxkbcommon-dev \
             libdecor-0-dev libglib2.0-dev libpulse-dev libasound2-dev
       - name: Verify toolchain
-        run: python tools/verify_toolchain.py --allow-newer
+        run: python tools/verify_toolchain.py
 
       - name: Configure
         run: cmake --preset linux-clang-lld
@@ -106,24 +106,24 @@ jobs:
           ctest --preset linux-clang-lld
   test-windows:
     name: Windows build and tests
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.8"
 
       - name: Set up MSVC
-        uses: ilammy/msvc-dev-cmd@v1
-      - name: Verify toolchain
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+      - name: Bootstrap and verify pinned tools
         shell: pwsh
-        run: python tools/verify_toolchain.py --allow-newer
+        run: .\tools\bootstrap.ps1
 
       - name: Configure
         shell: cmd

@@ -11,5 +11,5 @@
       ]
     }
   },
-  "postCreateCommand": "python3 tools/verify_toolchain.py --allow-newer && cmake --preset linux-clang-lld"
+  "postCreateCommand": "python3 tools/verify_toolchain.py && cmake --preset linux-clang-lld"
 }
