@@ -2097,6 +2097,22 @@ void MipsLinuxLowerer::lower(
         source << no_commit << ":\n";
         source << "movl $0, 0(%r12)\n";
     };
+    auto emit_delay_slot =
+        [&](std::uint32_t address, std::uint32_t instruction) {
+            source << "cmpb $0, pending_load_valid(%rip)\n";
+            source << "je delay_load_commit_done_" << std::hex << address
+                   << std::dec << "\n";
+            source << "movzbl pending_load_register(%rip), %eax\n";
+            source << "shll $2, %eax\n";
+            source << "movl pending_load_value(%rip), %edx\n";
+            source << "movl %edx, (%r12,%rax)\n";
+            source << "delay_load_commit_done_" << std::hex << address
+                   << std::dec << ":\n";
+            source << "movb $0, pending_load_valid(%rip)\n";
+            source << "movb $0, previous_load_valid(%rip)\n";
+            emit_normal_body(address, instruction);
+            source << "movl $0, 0(%r12)\n";
+        };
     std::set<std::uint32_t> emitted_delay_slots;
     bool emitted_dynamic_bios_labels = false;
     auto emit_label_jump = [&](std::uint32_t target) {
@@ -2212,7 +2228,7 @@ void MipsLinuxLowerer::lower(
             if (read_mips_planned_word(
                     plan, data, delay_address, delay_instruction)) {
                 if (emitted_addresses.insert(delay_address).second) {
-                    emit_normal(delay_address, delay_instruction);
+                    emit_delay_slot(delay_address, delay_instruction);
                 }
                 emitted_delay_slots.insert(delay_address);
             }
@@ -2402,7 +2418,7 @@ void MipsLinuxLowerer::lower(
                                << std::dec << "\n";
                         source << "p" << std::hex << address + 4u
                                << std::dec << ": \n";
-                        emit_normal(address + 4u, delay_instruction);
+                        emit_delay_slot(address + 4u, delay_instruction);
                     }
                 }
                 source << "popq %rax\n";
@@ -2770,7 +2786,7 @@ void MipsLinuxLowerer::lower(
                            << std::dec << "\n";
                     source << "p" << std::hex << address + 4u
                            << std::dec << ": \n";
-                    emit_normal(address + 4u, delay_instruction);
+                    emit_delay_slot(address + 4u, delay_instruction);
                 }
             }
             source << "popq %rax\n";

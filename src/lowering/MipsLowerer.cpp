@@ -649,6 +649,29 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 const MipsInstructionIr current_ir =
                     build_mips_instruction_ir(
                         address, current_instruction);
+                if (current_ir.kind == MipsInstructionKind::Branch) {
+                    for (const std::uint32_t target :
+                         {current_ir.target, address + 4u, address + 8u}) {
+                        if (target < plan.load_address ||
+                            target >= plan.load_address + plan.file_size) {
+                            continue;
+                        }
+                        const std::uint32_t target_instruction =
+                            read_psx32(
+                                data,
+                                PSX_HEADER_SIZE +
+                                target - plan.load_address);
+                        if (classify_payload_region(
+                                target, target_instruction, true) ==
+                                PayloadRegionKind::Instruction &&
+                            build_mips_instruction_ir(
+                                target, target_instruction).supported &&
+                            plan.emittable_leaders.insert(target).second) {
+                            plan.leaders.insert(target);
+                            added = true;
+                        }
+                    }
+                }
                 const bool is_call =
                     (current_ir.kind == MipsInstructionKind::Jump &&
                      current_ir.opcode == 0x03u) ||
@@ -718,17 +741,19 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 }
             }
             if (!ir.supported ||
-                region == PayloadRegionKind::EmbeddedData ||
-                ir.kind == MipsInstructionKind::Branch ||
-                ir.kind == MipsInstructionKind::Jump ||
-                ir.kind == MipsInstructionKind::Jr ||
-                ir.kind == MipsInstructionKind::Jalr ||
-                ir.kind == MipsInstructionKind::System) {
+                region == PayloadRegionKind::EmbeddedData) {
                 continue;
             }
             if (plan.emittable_leaders.insert(next).second) {
                 plan.leaders.insert(next);
                 added = true;
+            }
+            if (ir.kind == MipsInstructionKind::Branch ||
+                ir.kind == MipsInstructionKind::Jump ||
+                ir.kind == MipsInstructionKind::Jr ||
+                ir.kind == MipsInstructionKind::Jalr ||
+                ir.kind == MipsInstructionKind::System) {
+                continue;
             }
         }
         if (!added) break;
