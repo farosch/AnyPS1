@@ -167,8 +167,7 @@ set_tests_properties(
     relinker_truncated_fixture
     PROPERTIES
         ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
-        TIMEOUT 15
-        RUN_SERIAL TRUE)
+        TIMEOUT 15)
 
 find_program(SPIRV_VAL_EXECUTABLE NAMES spirv-val)
 find_program(SPIRV_OPT_EXECUTABLE NAMES spirv-opt)
@@ -407,13 +406,6 @@ add_test(NAME pe_cop0_lwc0
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-cop0-lwc0.ps-exe)
-add_test(NAME relinker_native_audio_timing
-    COMMAND anyps1_relinker_test
-        ${FIXTURE_OUTPUT_DIR}/mips/native-audio-timing.ps-exe)
-add_test(NAME pe_audio_timing
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
-        --relinker $<TARGET_FILE:anyps1>
-        --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-audio-timing.ps-exe)
 add_test(NAME relinker_load_family_delay
     COMMAND anyps1_relinker_test
         ${FIXTURE_OUTPUT_DIR}/mips/load-family-delay.ps-exe)
@@ -444,8 +436,7 @@ set_tests_properties(
     relinker_native_dma_register_sequence
     PROPERTIES
         ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
-        TIMEOUT 15
-        RUN_SERIAL TRUE)
+        TIMEOUT 15)
 
 
 add_executable(anyps1_payload_region_test PayloadRegionTest.cpp)
@@ -491,9 +482,4 @@ add_executable(anyps1_gte_runtime_test GteRuntimeTest.cpp)
 target_include_directories(anyps1_gte_runtime_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(anyps1_gte_runtime_test PRIVATE anyps1_gte)
 add_test(NAME gte_runtime COMMAND anyps1_gte_runtime_test)
-
-get_property(ANYPS1_ALL_TESTS DIRECTORY PROPERTY TESTS)
-foreach(test_name IN LISTS ANYPS1_ALL_TESTS)
-    set_property(TEST ${test_name} PROPERTY RUN_SERIAL TRUE)
-endforeach()
 

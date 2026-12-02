@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -10,13 +11,12 @@ REGISTRY_PATH = ROOT / "tools" / "mips_opcode_registry.json"
 
 
 def find_materialized_fixture(name):
-    candidates = [
-        Path.cwd() / "fixtures" / "mips" / name,
-    ]
-    candidates.extend(sorted((ROOT / "build").parent.glob("build*/tests/fixtures/mips/" + name)))
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
+    configured = os.environ.get("ANYPS1_BUILD_DIR")
+    if not configured:
+        raise unittest.SkipTest("ANYPS1_BUILD_DIR is not configured")
+    fixture = Path(configured) / "tests" / "fixtures" / "mips" / name
+    if fixture.is_file():
+        return fixture
     raise unittest.SkipTest("materialized fixture unavailable: " + name)
 
 

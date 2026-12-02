@@ -14,6 +14,9 @@
 #include <vector>
 #ifndef _WIN32
 #include <sys/wait.h>
+#include <unistd.h>
+#else
+#include <process.h>
 #endif
 
 int main(int argc, char** argv)
@@ -23,17 +26,27 @@ int main(int argc, char** argv)
         return 1;
     }
     const char* fixture_path = argv[1];
+    const std::filesystem::path fixture(fixture_path);
 #ifdef _WIN32
-    const char* game_root = "C:\\tmp\\anyps1-relinker-test";
-    const char* input_path = "C:\\tmp\\anyps1-relinker-test\\SCUS_941.63";
-    const char* output_path = "C:\\tmp\\anyps1-relinker-test\\game.elf";
-    const char* windows_output_path = "C:\\tmp\\anyps1-relinker-test\\game.exe";
+    const long process_id = _getpid();
 #else
-    const char* game_root = "/tmp/anyps1-relinker-test";
-    const char* input_path = "/tmp/anyps1-relinker-test/SCUS_941.63";
-    const char* output_path = "/tmp/anyps1-relinker-test/game.elf";
-    const char* windows_output_path = "/tmp/anyps1-relinker-test/game.exe";
+    const long process_id = static_cast<long>(getpid());
 #endif
+    const std::filesystem::path game_root =
+        std::filesystem::temp_directory_path() /
+        ("anyps1-relinker-test-" +
+         fixture.stem().string() + "-" +
+         std::to_string(process_id));
+    const std::filesystem::path input =
+        game_root / "SCUS_941.63";
+    const std::filesystem::path output =
+        game_root / "game.elf";
+    const std::filesystem::path windows_output =
+        game_root / "game.exe";
+    const std::string input_path = input.string();
+    const std::string output_path = output.string();
+    const std::string windows_output_path = windows_output.string();
+    const std::string game_root_path = game_root.string();
     std::error_code remove_error;
     try {
         if (!std::filesystem::is_regular_file(fixture_path)) {
@@ -41,7 +54,7 @@ int main(int argc, char** argv)
         }
         std::filesystem::remove_all(game_root, remove_error);
         std::filesystem::create_directories(game_root);
-        std::filesystem::copy_file(fixture_path, input_path);
+        std::filesystem::copy_file(fixture_path, input);
         std::ofstream system_cnf(std::filesystem::path(game_root) / "SYSTEM.CNF");
         system_cnf << "BOOT=cdrom:\\SCUS_941.63;1\n";
         system_cnf.close();
@@ -58,7 +71,7 @@ int main(int argc, char** argv)
 
         {
             anyps1::RelinkOptions missing_target_options;
-            missing_target_options.input = game_root;
+            missing_target_options.input = game_root_path;
             try {
                 anyps1::relink(missing_target_options);
                 throw std::runtime_error("relink unexpectedly accepted a missing target");
@@ -73,7 +86,7 @@ int main(int argc, char** argv)
              {anyps1::TargetArchitecture::ELF32,
               anyps1::TargetArchitecture::ARM64}) {
             anyps1::RelinkOptions unsupported_architecture;
-            unsupported_architecture.input = game_root;
+            unsupported_architecture.input = game_root_path;
             unsupported_architecture.target = anyps1::TargetPlatform::Linux;
             unsupported_architecture.architecture = architecture;
             try {
@@ -92,7 +105,7 @@ int main(int argc, char** argv)
         if (std::string(fixture_path).find("native-bios-vector.ps-exe") != std::string::npos) {
 #ifdef _WIN32
             anyps1::RelinkOptions bios_windows_options;
-            bios_windows_options.input = game_root;
+            bios_windows_options.input = game_root_path;
             bios_windows_options.target = anyps1::TargetPlatform::Windows;
             if (!anyps1::relink(bios_windows_options)) {
                 throw std::runtime_error("partial BIOS-vector fixture Windows relink failed");
@@ -137,7 +150,7 @@ int main(int argc, char** argv)
             if (malformed) {
                 candidate.close();
                 anyps1::RelinkOptions malformed_options;
-                malformed_options.input = game_root;
+                malformed_options.input = game_root_path;
                 malformed_options.target = anyps1::TargetPlatform::Linux;
                 try {
                     anyps1::relink(malformed_options);
@@ -152,7 +165,7 @@ int main(int argc, char** argv)
                     }
                 }
                 anyps1::RelinkOptions malformed_windows_options;
-                malformed_windows_options.input = game_root;
+                malformed_windows_options.input = game_root_path;
                 malformed_windows_options.target = anyps1::TargetPlatform::Windows;
                 try {
                     anyps1::relink(malformed_windows_options);
@@ -173,7 +186,7 @@ int main(int argc, char** argv)
 
 #ifndef _WIN32
         anyps1::RelinkOptions options;
-        options.input = game_root;
+        options.input = game_root_path;
         options.target = anyps1::TargetPlatform::Linux;
         if (!anyps1::relink(options)) {
             throw std::runtime_error("native relink failed");
@@ -185,9 +198,9 @@ int main(int argc, char** argv)
             || elf_magic[2] != 'L' || elf_magic[3] != 'F') {
             throw std::runtime_error("invalid native ELF output");
         }
-        FILE* elf_header = popen(
-            "readelf -h -l -S -d /tmp/anyps1-relinker-test/game.elf",
-            "r");
+        const std::string readelf_command =
+            "readelf -h -l -S -d \"" + output_path + "\"";
+        FILE* elf_header = popen(readelf_command.c_str(), "r");
         if (elf_header == nullptr) {
             throw std::runtime_error("cannot inspect generated ELF");
         }
@@ -206,9 +219,9 @@ int main(int argc, char** argv)
             || elf_diagnostics.find("Start of section headers:") == std::string::npos) {
             throw std::runtime_error("generated ELF lacks valid host-native metadata");
         }
-        FILE* executable = popen(
-            "timeout -k 1s 3s /tmp/anyps1-relinker-test/game.elf",
-            "r");
+        const std::string run_command =
+            "timeout -k 1s 3s \"" + output_path + "\"";
+        FILE* executable = popen(run_command.c_str(), "r");
         if (executable == nullptr) {
             throw std::runtime_error("cannot start native ELF artifact");
         }
@@ -258,8 +271,8 @@ int main(int argc, char** argv)
         if (!host_unsupported_fixture && exit_status != 0 &&
             !(partial_fixture && exit_status == 16)) {
             if (memory_boundary_fixture && exit_status == 13) {
-                std::remove(output_path);
-                std::remove(windows_output_path);
+                std::filesystem::remove(output, remove_error);
+                std::filesystem::remove(windows_output, remove_error);
                 std::error_code remove_error;
 #ifdef _WIN32
                 _putenv_s("ANYPS1_KEEP_ASSEMBLY", "");
@@ -335,7 +348,7 @@ int main(int argc, char** argv)
 #endif
 
         anyps1::RelinkOptions windows_options;
-        windows_options.input = game_root;
+        windows_options.input = game_root_path;
         windows_options.target = anyps1::TargetPlatform::Windows;
 #ifdef _WIN32
         _putenv_s("ANYPS1_KEEP_ASSEMBLY", "1");
@@ -475,13 +488,13 @@ int main(int argc, char** argv)
             throw std::runtime_error("Windows PE output has invalid section count");
         }
 
-        std::remove(output_path);
-        std::remove(windows_output_path);
+        std::filesystem::remove(output, remove_error);
+        std::filesystem::remove(windows_output, remove_error);
         std::filesystem::remove_all(game_root, remove_error);
         return 0;
     } catch (const std::exception& error) {
-        std::remove(output_path);
-        std::remove(windows_output_path);
+        std::filesystem::remove(output, remove_error);
+        std::filesystem::remove(windows_output, remove_error);
         std::filesystem::remove_all(game_root, remove_error);
         std::cerr << "Relinker test failed: " << error.what() << "\n";
         return 1;

@@ -16,9 +16,15 @@ def build_psx_exe(description: dict) -> bytes:
     if kind != "psx_exe":
         raise ValueError(f"unsupported executable fixture kind: {kind}")
 
-    header = description.get("header", {})
-    instructions = description.get("instructions", [])
+    header = description.get("header")
+    instructions = description.get("instructions")
+    if not isinstance(header, dict) or not isinstance(instructions, list):
+        raise ValueError("psx_exe fixtures require header object and instructions list")
     file_size = int(header.get("file_size", len(instructions) * 4))
+    if file_size < 0 or file_size % 4:
+        raise ValueError("PS-X fixture file_size must be a nonnegative word multiple")
+    if len(instructions) * 4 > file_size:
+        raise ValueError("PS-X fixture instructions exceed declared file_size")
     data = bytearray(max(PSX_HEADER_SIZE + file_size, PSX_HEADER_SIZE))
     data[:8] = b"PS-X EXE"
     fields = {
@@ -34,7 +40,10 @@ def build_psx_exe(description: dict) -> bytes:
     for index, word in enumerate(instructions):
         offset = PSX_HEADER_SIZE + index * 4
         if offset + 4 <= len(data):
-            struct.pack_into("<I", data, offset, int(word))
+            value = int(word)
+            if not 0 <= value <= 0xFFFFFFFF:
+                raise ValueError("PS-X fixture word is outside uint32 range")
+            struct.pack_into("<I", data, offset, value)
     return bytes(data)
 
 
@@ -43,9 +52,12 @@ def materialize(source: Path, output: Path) -> None:
         shutil.rmtree(output)
     output.mkdir(parents=True)
 
+    materialized = set()
     for description_path in sorted(source.rglob("*.json")):
         rel = description_path.relative_to(source)
         description = json.loads(description_path.read_text(encoding="utf-8"))
+        if not isinstance(description, dict):
+            raise ValueError(f"fixture description is not an object: {description_path}")
         kind = description.get("kind")
         target = output / rel
 
@@ -63,6 +75,10 @@ def materialize(source: Path, output: Path) -> None:
         elif kind == "disc":
             target = target.with_suffix(".bin")
             target.parent.mkdir(parents=True, exist_ok=True)
+            if ("base64" in description) == ("length" in description):
+                raise ValueError(
+                    f"disc fixture requires exactly one of base64 or length: "
+                    f"{description_path}")
             if "base64" in description:
                 data = base64.b64decode(description["base64"])
             else:
@@ -75,10 +91,27 @@ def materialize(source: Path, output: Path) -> None:
         elif kind == "words":
             target = target.with_suffix(".bin")
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(b"".join(struct.pack("<I", int(word)) for word in description["words"]))
+            words = description.get("words")
+            if not isinstance(words, list):
+                raise ValueError(f"words fixture requires words list: {description_path}")
+            values = [int(word) for word in words]
+            if any(value < 0 or value > 0xFFFFFFFF for value in values):
+                raise ValueError(f"words fixture contains non-uint32 value: {description_path}")
+            target.write_bytes(
+                b"".join(struct.pack("<I", value) for value in values))
+        else:
+            raise ValueError(
+                f"unsupported fixture kind {kind!r}: {description_path}")
+        relative_target = target.relative_to(output)
+        if relative_target in materialized:
+            raise ValueError(f"fixture output collision: {relative_target}")
+        materialized.add(relative_target)
 
     (output / "fixture-manifest.json").write_text(
-        json.dumps({"format": "AnyPS1 generated test fixtures"}, indent=2) + "\n",
+        json.dumps({
+            "format": "AnyPS1 generated test fixtures",
+            "outputs": sorted(str(path) for path in materialized),
+        }, indent=2) + "\n",
         encoding="utf-8",
     )
 

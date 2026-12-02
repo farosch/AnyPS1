@@ -175,6 +175,35 @@ class BuildMatrixTest(unittest.TestCase):
         self.assertTrue((root / "tools" / "toolchain.lock.json").is_file())
 
 
+class FixtureLoaderTest(unittest.TestCase):
+    def test_loader_rejects_unknown_kind_and_invalid_payload_size(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "tests" / "fixture_loader.py"
+        spec = importlib.util.spec_from_file_location("fixture_loader", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory(prefix="anyps1-fixtures-") as temp:
+            source = Path(temp) / "source"
+            output = Path(temp) / "output"
+            source.mkdir()
+            (source / "bad.json").write_text(
+                json.dumps({"kind": "unknown"}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                module.materialize(source, output)
+
+        with tempfile.TemporaryDirectory(prefix="anyps1-fixtures-") as temp:
+            source = Path(temp) / "source"
+            output = Path(temp) / "output"
+            source.mkdir()
+            (source / "overflow.json").write_text(json.dumps({
+                "kind": "psx_exe",
+                "header": {"file_size": 4},
+                "instructions": [0, 0],
+            }), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                module.materialize(source, output)
+
+
 class RealAudioInventoryTest(unittest.TestCase):
     def test_cross_game_audio_auditor_uses_real_reference_root(self):
         root = Path(__file__).resolve().parents[1]
