@@ -13,30 +13,10 @@
       }
     },
     {
-      "name": "windows-clang-lld",
-      "displayName": "Windows x64 relinker (Debug)",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/windows-x64/debug",
-      "cacheVariables": {
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/windows-clang-lld.cmake",
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ANYPS1_STRICT_WARNINGS": "ON"
-      }
-    },
-    {
       "name": "linux-clang-lld-release",
       "displayName": "Linux x64 relinker (Release)",
       "inherits": "linux-clang-lld",
       "binaryDir": "${sourceDir}/build/linux-x64/release",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-      }
-    },
-    {
-      "name": "windows-clang-lld-release",
-      "displayName": "Windows x64 relinker (Release)",
-      "inherits": "windows-clang-lld",
-      "binaryDir": "${sourceDir}/build/windows-x64/release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
@@ -48,16 +28,8 @@
       "configurePreset": "linux-clang-lld"
     },
     {
-      "name": "windows-clang-lld",
-      "configurePreset": "windows-clang-lld"
-    },
-    {
       "name": "linux-clang-lld-release",
       "configurePreset": "linux-clang-lld-release"
-    },
-    {
-      "name": "windows-clang-lld-release",
-      "configurePreset": "windows-clang-lld-release"
     }
   ],
   "testPresets": [
@@ -69,22 +41,8 @@
       }
     },
     {
-      "name": "windows-clang-lld",
-      "configurePreset": "windows-clang-lld",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
       "name": "linux-clang-lld-release",
       "configurePreset": "linux-clang-lld-release",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "windows-clang-lld-release",
-      "configurePreset": "windows-clang-lld-release",
       "output": {
         "outputOnFailure": true
       }

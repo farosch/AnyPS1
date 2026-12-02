@@ -561,6 +561,29 @@ int main()
                 }
             }
             devices.set_controller_state(0x5F7Fu);
+            if (devices.write(0x1F801048u, 0x000du) != 0 ||
+                devices.write(0x1F80104au, 0x1403u) != 0 ||
+                devices.write(0x1F801040u, 0x01u) != 0 ||
+                devices.read(0x1F801040u) != 0xffu ||
+                devices.write(0x1F801040u, 0x42u) != 0 ||
+                devices.read(0x1F801040u) != 0x41u ||
+                devices.write(0x1F801040u, 0x00u) != 0 ||
+                devices.read(0x1F801040u) != 0x5au ||
+                devices.write(0x1F801040u, 0x00u) != 0 ||
+                devices.read(0x1F801040u) != 0x7fu ||
+                devices.write(0x1F801040u, 0x00u) != 0 ||
+                devices.read(0x1F801040u) != 0x5fu ||
+                (devices.read(0x1F801044u) & 0x285u) != 0x285u ||
+                (devices.read(0x1F801070u) & 0x80u) == 0u) {
+                throw std::runtime_error(
+                    "native JOY digital controller transaction failed");
+            }
+            if (devices.write(0x1F80104au, 0x0040u) != 0 ||
+                (devices.read(0x1F801044u) & 0x202u) != 0u ||
+                devices.read(0x1F801048u) != 0x000du) {
+                throw std::runtime_error(
+                    "native JOY reset or register state failed");
+            }
             if (devices.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0 ||
                 devices.spu_write(0x1F801C00u, 0x1234u) != 0 ||
                 devices.gpu_command_count_value() != 1u ||

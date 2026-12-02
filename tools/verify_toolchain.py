@@ -32,16 +32,50 @@ def version_text(command: str) -> str:
     return match.group(1)
 
 
+def run_git(arguments: list[str], cwd: Path) -> str:
+    completed = subprocess.run(
+        ["git", "-c", "safe.directory=*", *arguments],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False)
+    if completed.returncode != 0:
+        detail = completed.stderr.strip() or completed.stdout.strip()
+        raise RuntimeError(f"git {' '.join(arguments)} failed: {detail}")
+    return completed.stdout.strip()
+
+
+def verify_submodules(manifest: dict) -> None:
+    for name, expected in manifest["submodules"].items():
+        path = ROOT / expected["path"]
+        if not (path / ".git").exists():
+            raise RuntimeError(f"submodule is not checked out: {name}")
+        commit = run_git(["rev-parse", "HEAD"], path)
+        if commit != expected["commit"]:
+            raise RuntimeError(
+                f"{name} commit mismatch: expected {expected['commit']}, "
+                f"found {commit}")
+        tags = set(run_git(["tag", "--points-at", "HEAD"], path).splitlines())
+        if expected["release"] not in tags:
+            raise RuntimeError(
+                f"{name} release mismatch: {expected['release']} is not "
+                f"an exact tag for {commit}")
+        status = run_git(["status", "--porcelain"], path)
+        if status:
+            raise RuntimeError(f"{name} checkout is dirty")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--allow-newer",
-        action="store_true",
-        help="accept newer tool versions in an explicitly unpinned developer build")
-    args = parser.parse_args()
+    argparse.ArgumentParser().parse_args()
     manifest = json.loads(LOCK.read_text(encoding="utf-8"))
-    lock = manifest["windows" if os.name == "nt" else "linux"]
+    lock = manifest["linux"]
     try:
+        if os.environ.get("ANYPS1_TOOLCHAIN_CONTAINER") != "1":
+            raise RuntimeError(
+                "toolchain verification must run inside anyps1-toolchain")
+        if os.name == "nt":
+            raise RuntimeError(
+                "toolchain verification must run inside the Linux container")
         checks = (
             ("cmake", "cmake"),
             ("ninja", "ninja"),
@@ -53,29 +87,16 @@ def main() -> int:
             expected = lock[component]
             if actual == expected:
                 continue
-            if args.allow_newer:
-                actual_parts = tuple(map(int, actual.split(".")))
-                expected_parts = tuple(map(int, expected.split(".")))
-                if actual_parts >= expected_parts:
-                    continue
             raise RuntimeError(
                 f"{component} version mismatch: expected {expected}, "
                 f"found {actual}")
         for command in ("clang++", "ld.lld", "llvm-ar", "llvm-ranlib"):
             if shutil.which(command) is None:
                 raise RuntimeError(f"missing required tool: {command}")
-        if os.name == "nt":
-            for command in ("clang-cl", "lld-link", "llvm-lib"):
-                if shutil.which(command) is None:
-                    raise RuntimeError(f"missing required tool: {command}")
-            if not os.environ.get("WindowsSdkDir"):
-                raise RuntimeError(
-                    "Windows SDK environment missing; run from a Visual Studio "
-                    "Developer Command Prompt or run tools/bootstrap.ps1")
-        else:
-            for command in ("llvm-dlltool", "lld-link"):
-                if shutil.which(command) is None:
-                    raise RuntimeError(f"missing required tool: {command}")
+        for command in ("llvm-dlltool", "lld-link"):
+            if shutil.which(command) is None:
+                raise RuntimeError(f"missing required tool: {command}")
+        verify_submodules(manifest)
     except RuntimeError as error:
         print(f"toolchain validation failed: {error}", file=sys.stderr)
         return 1

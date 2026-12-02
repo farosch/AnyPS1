@@ -2,57 +2,19 @@
 #include "NativeProcess.h"
 #include "lowering/NativeLoweringIr.h"
 #include "relinker/Relinker.h"
-#include "platform/Environment.h"
 
 #include <cstdlib>
-#include <algorithm>
-#include <atomic>
 #include <filesystem>
 #include <fstream>
-#include <future>
-#include <mutex>
-#include <thread>
 #include <chrono>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <cerrno>
-#include <cstring>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
 namespace anyps1 {
 
 namespace {
 
-#ifdef _WIN32
-bool run_windows_tool(
-    const std::filesystem::path& tool,
-    const std::vector<std::wstring>& arguments,
-    std::string& error)
-{
-    const NativeProcessResult result = run_native_process(
-        tool,
-        arguments,
-        std::chrono::seconds(10));
-    if (result.timed_out) error = "native Windows cross-tool timed out";
-    else if (!result.stderr_text.empty()) error = result.stderr_text;
-    if (result.timed_out) error = "native Windows tool timed out";
-    else if (!result.stderr_text.empty()) error = result.stderr_text;
-    return result.started &&
-        !result.timed_out &&
-        result.exit_code == 0;
-}
-
-#endif
-
-#ifndef _WIN32
 bool run_posix_tool(
     const char* tool,
     const std::vector<std::string>& arguments,
@@ -75,21 +37,11 @@ bool run_posix_tool(
         !result.timed_out &&
         result.exit_code == 0;
 }
-#endif
 
 void remove_temporary_file(const std::filesystem::path& path)
 {
-#ifdef _WIN32
-    for (int attempt = 0; attempt < 50; ++attempt) {
-        std::error_code remove_error;
-        std::filesystem::remove(path, remove_error);
-        if (!remove_error) return;
-        Sleep(10);
-    }
-#else
     std::error_code remove_error;
     std::filesystem::remove(path, remove_error);
-#endif
 }
 
 }
@@ -130,135 +82,6 @@ void write_pe_ir(
         source_output.close();
     }
 
-#ifdef _WIN32
-    const std::string clang_environment = environment_value("ANYPS1_CLANG_CL");
-    const std::string lld_environment = environment_value("ANYPS1_LLD_LINK");
-    std::filesystem::path clang =
-        std::filesystem::path(
-            clang_environment.empty() ? "clang-cl" : clang_environment);
-    std::filesystem::path lld =
-        std::filesystem::path(
-            lld_environment.empty() ? "lld-link" : lld_environment);
-    if (clang_environment.empty()) {
-        const std::filesystem::path llvm_clang =
-            std::filesystem::path("C:\\Program Files\\LLVM\\bin\\clang-cl.exe");
-        if (std::filesystem::is_regular_file(llvm_clang)) clang = llvm_clang;
-    }
-    if (lld_environment.empty()) {
-        const std::filesystem::path llvm_lld =
-            std::filesystem::path("C:\\Program Files\\LLVM\\bin\\lld-link.exe");
-        if (std::filesystem::is_regular_file(llvm_lld)) lld = llvm_lld;
-    }
-
-    const std::size_t concurrency = std::max<std::size_t>(
-        1u,
-        std::min<std::size_t>(
-            8u,
-            std::max<unsigned>(1u, std::thread::hardware_concurrency())));
-    std::atomic_size_t next_source{0u};
-    std::mutex error_mutex;
-    std::string compilation_error;
-    const auto compile = [&]() {
-        for (;;) {
-            const std::size_t index = next_source.fetch_add(1u);
-            if (index >= sources.size()) return;
-            std::vector<std::wstring> compile_arguments{
-                L"/nologo",
-                L"/c",
-                L"/Od",
-                L"/GS-",
-                L"/GR-",
-                L"/EHs-c-",
-                L"/Brepro",
-#ifdef ANYPS1_DEBUG_CRT
-                L"/MDd",
-#else
-                L"/MD",
-#endif
-                L"/Fo:" + objects[index].wstring(),
-                sources[index].wstring(),
-            };
-            std::string error;
-            if (run_windows_tool(clang, compile_arguments, error)) continue;
-            const std::lock_guard<std::mutex> lock(error_mutex);
-            if (compilation_error.empty()) compilation_error = error;
-            return;
-        }
-    };
-    std::vector<std::future<void>> workers;
-    for (std::size_t index = 0;
-         index < (std::min)(concurrency, sources.size());
-         ++index) {
-        workers.push_back(std::async(std::launch::async, compile));
-    }
-    for (auto& worker : workers) worker.get();
-    if (!compilation_error.empty()) {
-        throw std::runtime_error(
-            "native Windows lowering Clang compilation failed: " +
-            compilation_error);
-    }
-
-    std::vector<std::wstring> link_arguments{
-        L"/nologo",
-        L"/SUBSYSTEM:CONSOLE",
-        L"/ENTRY:mainCRTStartup",
-        L"/BASE:0x140000000",
-        L"/TIMESTAMP:0",
-        L"/OUT:" + std::filesystem::path(options.output).wstring(),
-    };
-    for (const auto& object : objects) {
-        link_arguments.push_back(object.wstring());
-    }
-    link_arguments.push_back(L"kernel32.lib");
-    link_arguments.push_back(
-        (std::filesystem::path(ANYPS1_BUILD_DIR) /
-         "src" / "anyps1_host.lib").wstring());
-    link_arguments.push_back(
-        (std::filesystem::path(ANYPS1_BUILD_DIR) /
-         "src" / "anyps1_host_media.lib").wstring());
-    link_arguments.push_back(
-        (std::filesystem::path(ANYPS1_BUILD_DIR) /
-         "src" / "anyps1_input.lib").wstring());
-    link_arguments.push_back(
-        (std::filesystem::path(ANYPS1_BUILD_DIR) /
-         "src" / "anyps1_gpu.lib").wstring());
-    link_arguments.push_back(
-        (std::filesystem::path(ANYPS1_BUILD_DIR) /
-         "src" / "anyps1_platform.lib").wstring());
-    std::vector<std::filesystem::path> sdl3_lib_candidates;
-    const std::filesystem::path configured_build_directory =
-        std::filesystem::path(ANYPS1_BUILD_DIR);
-    const std::string sdl3_environment =
-        environment_value("ANYPS1_SDL3_DIR");
-    if (!sdl3_environment.empty()) {
-        sdl3_lib_candidates.push_back(
-            std::filesystem::path(sdl3_environment) / "SDL3.lib");
-    }
-    sdl3_lib_candidates.push_back(
-        configured_build_directory / "3rdparty" / "SDL" / "SDL3.lib");
-    bool sdl3_linked = false;
-    for (const std::filesystem::path& candidate : sdl3_lib_candidates) {
-        if (std::filesystem::is_regular_file(candidate)) {
-            link_arguments.push_back(candidate.wstring());
-            sdl3_linked = true;
-            selected_sdl_directory = candidate.parent_path();
-            break;
-        }
-    }
-    if (!sdl3_linked) {
-        throw std::runtime_error(
-            "missing SDL3 linker dependency: SDL3.lib "
-            "(build 3rdparty/SDL or SDL3 search path)");
-    }
-    std::string tool_error;
-    if (!run_windows_tool(lld, link_arguments, tool_error)) {
-        throw std::runtime_error(
-            "native Windows lowering LLD link failed" +
-                (tool_error.empty()
-                     ? std::string{}
-                     : std::string(": ") + tool_error));
-    }
-#else
     const std::filesystem::path kernel32_def =
         std::filesystem::path(options.output + ".kernel32.def");
     const std::filesystem::path kernel32_import =
@@ -383,25 +206,10 @@ void write_pe_ir(
                      ? std::string{}
                      : std::string(": ") + tool_error));
     }
-#endif
-
     std::vector<std::filesystem::path> sdl_dll_candidates;
     if (!selected_sdl_directory.empty()) {
         sdl_dll_candidates.push_back(
             selected_sdl_directory / "SDL3.dll");
-    }
-    if (selected_sdl_directory.empty()) {
-#ifdef _WIN32
-        const std::string sdl3_environment =
-            environment_value("ANYPS1_SDL3_DIR");
-        if (!sdl3_environment.empty()) {
-            sdl_dll_candidates.push_back(
-                std::filesystem::path(sdl3_environment) / "SDL3.dll");
-        }
-        sdl_dll_candidates.push_back(
-            std::filesystem::path(ANYPS1_BUILD_DIR) /
-            "3rdparty" / "SDL" / "SDL3.dll");
-#endif
     }
     for (const std::filesystem::path& candidate : sdl_dll_candidates) {
         if (!std::filesystem::is_regular_file(candidate)) continue;
@@ -420,24 +228,9 @@ void write_pe_ir(
         }
         break;
     }
-    const std::filesystem::path output_dll =
-        std::filesystem::path(options.output).parent_path() / "SDL3.dll";
-    if (!std::filesystem::is_regular_file(output_dll)) {
-#ifdef _WIN32
-        throw std::runtime_error(
-            "missing SDL3 runtime dependency: SDL3.dll "
-            "(expected beside native Windows executable)");
-#endif
-    }
-
-#ifdef _WIN32
-    const std::string keep_value =
-        environment_value("ANYPS1_KEEP_ASSEMBLY");
-#else
     const char* keep_environment = std::getenv("ANYPS1_KEEP_ASSEMBLY");
     const std::string keep_value =
         keep_environment == nullptr ? "" : keep_environment;
-#endif
     if (keep_value.empty()) {
         for (const std::filesystem::path& source_path : sources) {
             remove_temporary_file(source_path);

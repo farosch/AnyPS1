@@ -26,6 +26,7 @@ struct Ps1GpuRenderer {
     unsigned display_y = 0;
     unsigned display_width = 320;
     unsigned display_height = 240;
+    bool display_24bit = false;
     bool display_enabled = true;
     int draw_offset_x = 0;
     int draw_offset_y = 0;
@@ -88,6 +89,18 @@ struct Ps1GpuRenderer {
             red;
     }
 
+    static unsigned read_vram_byte(
+        const unsigned short* target_vram,
+        unsigned x,
+        unsigned y,
+        unsigned byte_offset)
+    {
+        const unsigned offset = x * 2u + byte_offset;
+        const unsigned texel =
+            target_vram[((y & 511u) * width) + ((offset >> 1u) & 1023u)];
+        return (texel >> ((offset & 1u) * 8u)) & 255u;
+    }
+
     void render_scanout(
         const unsigned short* target_vram,
         unsigned* framebuffer,
@@ -110,8 +123,28 @@ struct Ps1GpuRenderer {
                     const unsigned source_y =
                         (display_y +
                          y * active_height / framebuffer_height) & 511u;
-                    pixel = texel_to_rgba(
-                        target_vram[source_y * width + source_x]);
+                    if (display_24bit) {
+                        const unsigned pixel_byte = x * active_width /
+                            framebuffer_width * 3u;
+                        const unsigned red =
+                            read_vram_byte(
+                                target_vram, display_x, source_y, pixel_byte);
+                        const unsigned green =
+                            read_vram_byte(
+                                target_vram, display_x, source_y,
+                                pixel_byte + 1u);
+                        const unsigned blue =
+                            read_vram_byte(
+                                target_vram, display_x, source_y,
+                                pixel_byte + 2u);
+                        pixel = 0xFF000000u |
+                            (blue << 16u) |
+                            (green << 8u) |
+                            red;
+                    } else {
+                        pixel = texel_to_rgba(
+                            target_vram[source_y * width + source_x]);
+                    }
                 }
                 framebuffer[y * framebuffer_width + x] = pixel;
             }
@@ -650,6 +683,7 @@ struct Ps1GpuRenderer {
         } else if (command == 0x06u) {
         } else if (command == 0x07u) {
         } else if (command == 0x08u) {
+            display_24bit = (parameter & 0x10u) != 0u;
             if ((parameter & 1u) != 0u) {
                 display_width = 368u;
             } else {
@@ -721,6 +755,7 @@ struct Ps1GpuRenderer {
         display_x = display_y = 0;
         display_width = 320;
         display_height = 240;
+        display_24bit = false;
         display_enabled = true;
         draw_offset_x = draw_offset_y = 0;
         draw_x1 = draw_y1 = 0;

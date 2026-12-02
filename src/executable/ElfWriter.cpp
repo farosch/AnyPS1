@@ -15,11 +15,9 @@
 #include <thread>
 #include <vector>
 
-#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#endif
 
 namespace anyps1 {
 
@@ -34,12 +32,6 @@ ElfLinkResult ElfWriter::link(
     const std::vector<std::filesystem::path>& assemblies,
     const std::filesystem::path& output)
 {
-#ifdef _WIN32
-    (void)assemblies;
-    (void)output;
-    throw std::runtime_error(
-        "native Linux lowering toolchain is not available on Windows");
-#else
     std::vector<std::filesystem::path> objects;
     objects.reserve(assemblies.size());
     for (std::size_t index = 0; index < assemblies.size(); ++index) {
@@ -160,7 +152,6 @@ ElfLinkResult ElfWriter::link(
         }
     }
     return {false, 0, {}};
-#endif
 }
 
 void ElfWriter::validate(const std::filesystem::path& path)

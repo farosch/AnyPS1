@@ -1,5 +1,7 @@
 #include "gpu/Graphics.h"
+#include "host/GpuRenderer.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -198,6 +200,24 @@ int main()
         }
         if (!host_to_vram || !vram_to_host) {
             throw std::runtime_error("GPU VRAM transfer directions were not modeled");
+        }
+
+        anyps1::Ps1GpuRenderer renderer;
+        std::array<std::uint16_t, 1024u * 512u> native_vram{};
+        native_vram[0] = 0x0201u;
+        native_vram[1] = 0x0403u;
+        native_vram[2] = 0x0605u;
+        if (renderer.write_gp1(0x08000010u) != 0 ||
+            !renderer.display_24bit) {
+            throw std::runtime_error("GPU 24-bit display mode was not latched");
+        }
+        renderer.display_width = 2u;
+        std::array<std::uint32_t, 2u> scanout{};
+        renderer.render_scanout(
+            native_vram.data(), scanout.data(), 2u, 1u);
+        if (scanout[0] != 0xFF030201u ||
+            scanout[1] != 0xFF060504u) {
+            throw std::runtime_error("GPU 24-bit scanout failed");
         }
 
         std::vector<std::uint32_t> vram(1024u * 512u, 0u);

@@ -51,25 +51,13 @@ std::string escape_assembly_string(const std::string& value)
 
 std::uint32_t watched_ram_address()
 {
-#ifdef _WIN32
-    char* value = nullptr;
-    std::size_t length = 0;
-    if (_dupenv_s(&value, &length, "ANYPS1_TRACE_RAM_ADDRESS") != 0 ||
-        value == nullptr) {
-        return 0u;
-    }
-#else
     const char* value = std::getenv("ANYPS1_TRACE_RAM_ADDRESS");
     if (value == nullptr || value[0] == '\0') return 0u;
-#endif
     char* end = nullptr;
     const auto parsed = std::strtoull(value, &end, 0);
     const std::uint32_t address = end != value && *end == '\0'
         ? static_cast<std::uint32_t>(parsed & 0x1FFFFFFFu)
         : 0u;
-#ifdef _WIN32
-    std::free(value);
-#endif
     return address;
 }
 
@@ -2964,19 +2952,7 @@ void MipsLinuxLowerer::lower(
     assembly_chunks.insert(assembly_chunks.begin(), assembly);
     ElfWriter::write(assembly_chunks, options.output);
     bool keep_assembly = false;
-#ifdef _WIN32
-    char* keep_environment = nullptr;
-    size_t keep_environment_length = 0;
-    if (_dupenv_s(&keep_environment,
-                  &keep_environment_length,
-                  "ANYPS1_KEEP_ASSEMBLY") == 0 &&
-        keep_environment != nullptr) {
-        keep_assembly = true;
-        std::free(keep_environment);
-    }
-#else
     keep_assembly = std::getenv("ANYPS1_KEEP_ASSEMBLY") != nullptr;
-#endif
     if (!keep_assembly) {
         for (std::size_t index = 1u;
              index < assembly_chunks.size();

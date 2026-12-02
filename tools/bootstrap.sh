@@ -2,17 +2,32 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [[ "${1:-}" != "--verify-only" ]] && command -v apt-get >/dev/null 2>&1; then
-    sudo apt-get update
-    sudo apt-get install -y \
-        clang-18 lld-18 llvm-18 cmake ninja-build python3 git \
-        libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
-        libxfixes-dev libxrender-dev libwayland-dev libxkbcommon-dev \
-        libdecor-0-dev libglib2.0-dev libpulse-dev libasound2-dev
+image="anyps1-toolchain:18.1.8"
+
+if ! command -v docker >/dev/null 2>&1; then
+    echo "docker is required; AnyPS1 does not install host compilers" >&2
+    exit 2
 fi
 
-if command -v docker >/dev/null 2>&1; then
-    docker build -f "$root/.devcontainer/Dockerfile" -t anyps1-toolchain:18.1.8 "$root"
-fi
+case "${1:-}" in
+    "")
+        docker build \
+            -f "$root/.devcontainer/Dockerfile" \
+            -t "$image" \
+            "$root"
+        ;;
+    --verify-only)
+        ;;
+    *)
+        echo "usage: $0 [--verify-only]" >&2
+        exit 2
+        ;;
+esac
 
-python3 "$root/tools/verify_toolchain.py"
+docker run --rm \
+    --user "$(id -u):$(id -g)" \
+    -e HOME=/tmp \
+    -v "$root:$root" \
+    -w "$root" \
+    "$image" \
+    python3 tools/verify_toolchain.py

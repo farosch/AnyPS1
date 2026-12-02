@@ -355,11 +355,17 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_audio_state()
     std::fprintf(
         stderr,
         "runtime_audio_frames=0x%08x runtime_audio_peak=0x%08x "
-        "runtime_audio_checksum=0x%08x\n",
+        "runtime_audio_checksum=0x%08x\n"
+        "runtime_spu_dma_words=0x%08x\n"
+        "runtime_audio_voices=0x%08x\n",
         static_cast<unsigned>(native_host_loop->audio_output_frame_count()),
         static_cast<unsigned>(native_host_loop->audio_output_peak()),
         static_cast<unsigned>(
-            native_host_loop->audio_output_checksum()));
+            native_host_loop->audio_output_checksum()),
+        static_cast<unsigned>(
+            native_host_loop->spu_dma_word_count()),
+        static_cast<unsigned>(
+            native_host_loop->active_spu_voice_count()));
 }
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_gpu_state()

@@ -2,7 +2,11 @@
 #include "host/CdStatusPort.h"
 #include "host/GpuRenderer.h"
 #include "host/GpuUpload.h"
+#include "host/JoyPort.h"
 #include "host/MdecPort.h"
+#include "host/SpuRuntime.h"
+#include "host/DmaRuntime.h"
+#include "host/TimerRuntime.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -62,71 +66,17 @@ struct NativeGpuRuntimeState {
     Ps1GpuRenderer gpu_renderer;
 };
 
-struct NativeSpuRuntimeState {
-    std::uint32_t spu_write_count = 0;
-    std::uint64_t spu_sample_clock = 0;
-    std::uint64_t spu_dma_word_count = 0;
-    std::uint64_t xa_sample_frame_count = 0;
-    std::uint64_t cd_da_sample_frame_count = 0;
-    std::uint64_t audio_output_frame_count = 0;
-    std::uint64_t audio_output_checksum = 2166136261u;
-    std::uint32_t audio_output_peak = 0;
-    std::uint32_t spu_control = 0;
-    std::uint32_t spu_status = 0;
-    std::uint32_t spu_cd_volume_left = 0;
-    std::uint32_t spu_cd_volume_right = 0;
-    std::uint32_t spu_main_volume_left = 0;
-    std::uint32_t spu_main_volume_right = 0;
-    std::array<std::uint32_t, 24u> voice_volume_left{};
-    std::array<std::uint32_t, 24u> voice_volume_right{};
-    std::array<std::uint32_t, 24u> voice_pitch{};
-    std::array<std::uint32_t, 24u> voice_adsr_lo{};
-    std::array<std::uint32_t, 24u> voice_adsr_hi{};
-    std::array<std::uint32_t, 24u> voice_env{};
-    std::array<std::uint32_t, 24u> voice_phase{};
-    std::array<std::uint32_t, 24u> voice_start_address{};
-    std::array<std::uint32_t, 24u> voice_repeat_address{};
-    std::array<std::uint32_t, 24u> voice_block_address{};
-    std::array<std::int32_t, 24u> voice_adpcm_old{};
-    std::array<std::int32_t, 24u> voice_adpcm_older{};
-    std::array<std::array<std::int16_t, 28u>, 24u> voice_samples{};
-    std::array<std::uint8_t, 24u> voice_envelope_stage{};
-    std::array<bool, 24u> voice_block_loaded{};
-    std::array<bool, 24u> voice_active{};
-    std::vector<std::uint8_t> spu_ram;
-    std::uint32_t spu_transfer_address = 0u;
-    std::uint64_t spu_direct_word_count = 0u;
-    std::array<std::int16_t, 735u> cd_audio_left{};
-    std::array<std::int16_t, 735u> cd_audio_right{};
-    std::array<std::int32_t, 256u> reverb_buffer{};
-    std::size_t cd_audio_frames = 0u;
-    std::uint64_t xa_sector_count = 0u;
-    std::uint64_t cd_da_sector_count = 0u;
-    std::size_t reverb_index = 0u;
-};
+struct NativeSpuRuntimeState : SpuRuntime {};
 
 struct NativeCdRuntimeState {
     std::uint32_t cd_write_count = 0;
     CdStatusPort cd_port;
 };
 
-struct NativeDmaRuntimeState {
-    std::uint32_t dma_write_count = 0;
-    std::array<std::uint32_t, 7u> dma_channel_source{};
-    std::array<std::uint32_t, 7u> dma_channel_bcr{};
-    std::array<std::uint32_t, 7u> dma_channel_chcr{};
-    std::array<bool, 7u> dma_channel_completed{};
-    std::array<std::uint64_t, 7u> dma_channel_words{};
-    std::uint32_t dma_interrupt_control = 0u;
-};
+struct NativeDmaRuntimeState : DmaRuntime {};
 
-struct NativeDeviceSchedulerState {
-    std::uint32_t timer_cycles = 0;
+struct NativeDeviceSchedulerState : TimerRuntime {
     std::uint32_t frame_cycles = 0;
-    std::array<std::uint32_t, 3u> timer_current{};
-    std::array<std::uint32_t, 3u> timer_mode{};
-    std::array<std::uint32_t, 3u> timer_target{};
-    std::array<std::uint32_t, 3u> timer_clock_remainder{};
     std::uint32_t interrupt_status = 0;
     std::uint32_t interrupt_mask = 0;
 };
@@ -138,6 +88,7 @@ struct NativeMediaRuntime
       NativeDmaRuntimeState,
       NativeDeviceSchedulerState {
     std::uint32_t controller_buttons = 0xFFFFu;
+    JoyPort joy_port;
     std::array<std::uint32_t, 9u> memory_control{};
     std::uint32_t ram_size_config = 0;
     MdecPort mdec;
@@ -145,7 +96,6 @@ struct NativeMediaRuntime
     NativeMediaRuntime()
     {
         gpu_vram.resize(FRAMEBUFFER_WORDS, 0u);
-        spu_ram.resize(512u * 1024u, 0u);
     }
 
     void set_controller_state(std::uint32_t buttons);
@@ -190,6 +140,7 @@ struct NativeMediaRuntime
     std::uint64_t cd_da_sector_count_value() const;
     std::uint64_t audio_output_frame_count_value() const;
     std::uint64_t spu_direct_word_count_value() const;
+    std::uint32_t active_spu_voice_count_value() const;
     std::uint64_t audio_output_checksum_value() const;
     std::uint32_t audio_output_peak_value() const;
     std::uint32_t voice_envelope_value(std::uint32_t voice) const;

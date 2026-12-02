@@ -38,6 +38,8 @@
 - [x] Reach and verify the same presentation milestone from actual reference
   startup paths. The local generic sweep observed changed, nonempty GPU scanout
   and VRAM writes for multiple extracted references.
+- [x] Present GP1 24-bit display VRAM as native RGB without converting through
+  the 15-bit drawing representation.
 
 ## Native audio
 
@@ -51,6 +53,14 @@
     Castlevania (`129184` words), native overlay execution, GP0/VRAM activity,
     and changing frames. Both remain at title/menu state without gameplay
     key-ons, nonzero ADSR, or a nonzero mixed audio peak.
+  - [x] Route digital controller state through the PS1 JOY/SIO byte protocol,
+    including controller identification, button bytes, receive/ack status, and
+    controller IRQ state on shared Linux and generated Windows runtimes.
+  - [x] Share SPU register state, XA decoding, ADPCM/ADSR mixing, and audio
+    diagnostics between Linux host and generated Windows runtimes.
+  - [x] Share DMA register/transfer state and timer progression between Linux
+    host and generated Windows runtimes. Keep target-specific code limited to
+    native code generation and platform presentation/file adapters.
   - Continue menu/input/control-flow work until a guest performs a gameplay
     key-on with SPU output enabled, then verify audio frames, peak, and checksum.
 

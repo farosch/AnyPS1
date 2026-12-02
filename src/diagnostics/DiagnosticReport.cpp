@@ -9,20 +9,8 @@ namespace anyps1 {
 
 std::string get_diagnostic_mode()
 {
-#ifdef _WIN32
-    char* value = nullptr;
-    size_t length = 0;
-    if (_dupenv_s(&value, &length, "ANYPS1_DIAGNOSTICS") != 0 ||
-        value == nullptr) {
-        return "summary";
-    }
-    std::string mode(value);
-    std::free(value);
-    return mode.empty() ? "summary" : mode;
-#else
     const char* value = std::getenv("ANYPS1_DIAGNOSTICS");
     return value == nullptr || value[0] == '\0' ? "summary" : value;
-#endif
 }
 
 namespace {

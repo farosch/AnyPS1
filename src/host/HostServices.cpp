@@ -23,16 +23,8 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(
-    void*, char*, unsigned long);
-#include <fcntl.h>
-#include <io.h>
-#include <sys/stat.h>
-#else
 #include <fcntl.h>
 #include <unistd.h>
-#endif
 
 namespace anyps1 {
 
@@ -600,11 +592,7 @@ NativeFileRuntime::NativeFileRuntime()
 NativeFileRuntime::~NativeFileRuntime()
 {
     for (const auto& entry : impl_->descriptors) {
-#ifdef _WIN32
-        _close(entry.second);
-#else
         ::close(entry.second);
-#endif
     }
     delete impl_;
 }
@@ -612,18 +600,6 @@ NativeFileRuntime::~NativeFileRuntime()
 int NativeFileRuntime::open(const std::string& path, bool write, bool append,
                             std::string& error)
 {
-#ifdef _WIN32
-    int flags = (_O_BINARY | (write ? (_O_WRONLY | _O_CREAT) : _O_RDONLY));
-    if (append) flags |= _O_APPEND;
-    int mode = _S_IREAD | _S_IWRITE;
-    int descriptor = -1;
-    const errno_t open_error =
-        _sopen_s(&descriptor, path.c_str(), flags, _SH_DENYNO, mode);
-    if (open_error != 0) {
-        error = "native file open failed";
-        return -1;
-    }
-#else
     int flags = write ? (O_WRONLY | O_CREAT) : O_RDONLY;
     if (append) flags |= O_APPEND;
     const int descriptor = ::open(path.c_str(), flags, 0666);
@@ -631,7 +607,6 @@ int NativeFileRuntime::open(const std::string& path, bool write, bool append,
         error = "native file open failed";
         return -1;
     }
-#endif
     const int handle = impl_->next_handle++;
     impl_->descriptors.emplace(handle, descriptor);
     error.clear();
@@ -646,11 +621,7 @@ int NativeFileRuntime::read(int handle, void* data, std::size_t size,
         error = "native file read used invalid handle";
         return -1;
     }
-#ifdef _WIN32
-    const int result = _read(entry->second, data, static_cast<unsigned int>(size));
-#else
     const ssize_t result = ::read(entry->second, data, size);
-#endif
     if (result < 0) {
         error = "native file read failed";
         return -1;
@@ -667,11 +638,7 @@ int NativeFileRuntime::write(int handle, const void* data, std::size_t size,
         error = "native file write used invalid handle";
         return -1;
     }
-#ifdef _WIN32
-    const int result = _write(entry->second, data, static_cast<unsigned int>(size));
-#else
     const ssize_t result = ::write(entry->second, data, size);
-#endif
     if (result < 0) {
         error = "native file write failed";
         return -1;
@@ -688,11 +655,7 @@ long NativeFileRuntime::seek(int handle, long offset, int origin,
         error = "native file seek used invalid handle";
         return -1;
     }
-#ifdef _WIN32
-    const long result = _lseek(entry->second, offset, origin);
-#else
     const off_t result = ::lseek(entry->second, offset, origin);
-#endif
     if (result < 0) {
         error = "native file seek failed";
         return -1;
@@ -708,11 +671,7 @@ bool NativeFileRuntime::close(int handle, std::string& error)
         error = "native file close used invalid handle";
         return false;
     }
-#ifdef _WIN32
-    const int result = _close(entry->second);
-#else
     const int result = ::close(entry->second);
-#endif
     impl_->descriptors.erase(entry);
     if (result != 0) {
         error = "native file close failed";
@@ -1013,12 +972,7 @@ struct NativeHostLoopRuntime::Impl {
     std::vector<std::uint32_t> gpu_vram;
     NativeMediaRuntime devices;
     Ps1InputState input_state;
-    std::vector<std::uint8_t> controller_rx;
-    std::size_t controller_rx_read = 0;
-    std::uint32_t joy_mode = 0;
     std::set<int> guest_file_handles;
-    std::uint16_t joy_control = 0;
-    std::uint16_t joy_baud = 0;
     std::uint8_t cd_status_index = 0;
     std::uint8_t cd_irq = 0;
     std::uint8_t cd_mode = 0;
@@ -1111,22 +1065,6 @@ static bool open_configured_disc(
     std::vector<std::filesystem::path> roots{
         std::filesystem::current_path(),
     };
-#if defined(_WIN32)
-    std::array<char, 4096u> executable_path{};
-    const unsigned long executable_length = ::GetModuleFileNameA(
-        nullptr,
-        executable_path.data(),
-        static_cast<unsigned long>(executable_path.size()));
-    if (executable_length > 0u &&
-        executable_length < executable_path.size()) {
-        roots.push_back(
-            std::filesystem::path(
-                std::string(
-                    executable_path.data(),
-                    static_cast<std::size_t>(executable_length)))
-                .parent_path());
-    }
-#else
     std::array<char, 4096u> executable_path{};
     const ssize_t executable_length =
         ::readlink(
@@ -1141,7 +1079,6 @@ static bool open_configured_disc(
                     static_cast<std::size_t>(executable_length)))
                 .parent_path());
     }
-#endif
     std::vector<std::pair<std::filesystem::path, bool>> candidates;
     for (const auto& root : roots) {
         candidates.emplace_back(
@@ -1195,7 +1132,6 @@ bool NativeHostLoopRuntime::initialize(
         error.clear();
         return true;
     }
-#if !defined(_WIN32)
     if (environment_value("DISPLAY").empty() &&
         environment_value("WAYLAND_DISPLAY").empty()) {
         impl_->headless = true;
@@ -1210,7 +1146,6 @@ bool NativeHostLoopRuntime::initialize(
         error.clear();
         return true;
     }
-#endif
     if (!impl_->host.initialize(title, width, height, error)) {
         return false;
     }
@@ -1503,32 +1438,6 @@ static std::string resolve_case_insensitive_file(const std::string& path)
         std::filesystem::current_path() / candidate.parent_path(),
         std::filesystem::current_path() / "bin",
     };
-#if defined(_WIN32)
-    std::array<char, 4096u> executable_path{};
-    const unsigned long executable_length = ::GetModuleFileNameA(
-        nullptr,
-        executable_path.data(),
-        static_cast<unsigned long>(executable_path.size()));
-    if (executable_length > 0u &&
-        executable_length < executable_path.size()) {
-        const std::filesystem::path executable_directory =
-            std::filesystem::path(
-                std::string(
-                    executable_path.data(),
-                    static_cast<std::size_t>(executable_length)))
-                .parent_path();
-        roots.push_back(
-            executable_directory / "game.anyps1" / disc_directory);
-        roots.push_back(
-            executable_directory / "game.anyps1" / disc_directory /
-            candidate.parent_path());
-        roots.push_back(executable_directory / disc_directory);
-        roots.push_back(
-            executable_directory / disc_directory /
-            candidate.parent_path());
-        roots.push_back(executable_directory);
-    }
-#else
     std::array<char, 4096u> executable_path{};
     const ssize_t executable_length =
         ::readlink(
@@ -1553,7 +1462,6 @@ static std::string resolve_case_insensitive_file(const std::string& path)
             candidate.parent_path());
         roots.push_back(executable_directory);
     }
-#endif
     for (const std::filesystem::path& root : roots) {
         std::error_code filesystem_error;
         std::filesystem::directory_iterator iterator(
@@ -2114,6 +2022,16 @@ std::uint64_t NativeHostLoopRuntime::audio_output_checksum() const
 std::uint32_t NativeHostLoopRuntime::audio_output_peak() const
 {
     return impl_->devices.audio_output_peak_value();
+}
+
+std::uint64_t NativeHostLoopRuntime::spu_dma_word_count() const
+{
+    return impl_->devices.spu_dma_word_count_value();
+}
+
+std::uint32_t NativeHostLoopRuntime::active_spu_voice_count() const
+{
+    return impl_->devices.active_spu_voice_count_value();
 }
 
 void NativeHostLoopRuntime::remove_cd()

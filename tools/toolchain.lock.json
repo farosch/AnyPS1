@@ -9,14 +9,31 @@
     "python": "3.12.3",
     "image": "ubuntu:24.04"
   },
-  "windows": {
-    "cmake": "3.31.6",
-    "ninja": "1.12.1",
-    "clang": "18.1.8",
-    "lld": "18.1.8",
-    "llvm": "18.1.8",
-    "python": "3.12.8",
-    "visualStudio": "2022",
-    "windowsSdk": "10.0.22621.0"
+  "submodules": {
+    "SDL": {
+      "path": "3rdparty/SDL",
+      "commit": "f00dc919ca35b9756316e86c4777392de442f9b2",
+      "release": "release-3.4.20"
+    },
+    "SPIRV-Headers": {
+      "path": "3rdparty/SPIRV-Headers",
+      "commit": "496543121ce6419f23d6fa5d7194ba66c36212d2",
+      "release": "vulkan-sdk-1.4.363.0"
+    },
+    "SPIRV-Tools": {
+      "path": "3rdparty/SPIRV-Tools",
+      "commit": "ef96ed763b43b59b33b31b362f09a02b729fa1c9",
+      "release": "v2026.4"
+    },
+    "Vulkan-Headers": {
+      "path": "3rdparty/Vulkan-Headers",
+      "commit": "d277a0a3cda9c682708c93279f0c72cd6b0ae3f3",
+      "release": "v1.4.369"
+    },
+    "glslang": {
+      "path": "3rdparty/glslang",
+      "commit": "e1b562a8bed273a02f30b59b66a5d499793cede5",
+      "release": "16.6.0"
+    }
   }
 }

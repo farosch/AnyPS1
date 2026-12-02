@@ -39,9 +39,14 @@ add_library(anyps1_lowering
     lowering/UnsupportedInstructions.cpp
     lowering/PayloadRegion.cpp
 )
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS host/GpuDma.h host/GpuUpload.h host/GpuRenderer.h host/CdStatusPort.h host/MdecPort.h host/InterruptRuntime.h)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS host/GpuDma.h host/GpuUpload.h host/GpuRenderer.h host/JoyPort.h host/SpuRuntime.h host/DmaRuntime.h host/TimerRuntime.h host/CdStatusPort.h host/MdecPort.h host/InterruptRuntime.h audio/XaAdpcm.h)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/GpuUpload.h" GPU_UPLOAD_SOURCE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/GpuRenderer.h" GPU_RENDERER_SOURCE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/JoyPort.h" JOY_PORT_SOURCE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/SpuRuntime.h" SPU_RUNTIME_SOURCE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/audio/XaAdpcm.h" XA_ADPCM_SOURCE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/DmaRuntime.h" DMA_RUNTIME_SOURCE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/TimerRuntime.h" TIMER_RUNTIME_SOURCE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/MdecPort.h" MDEC_SOURCE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/CdStatusPort.h" CD_STATUS_SOURCE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/host/GpuDma.h" GPU_DMA_SOURCE)
@@ -54,11 +59,6 @@ add_library(anyps1_gte
     lowering/GteRuntime.cpp
 )
 target_include_directories(anyps1_gte PUBLIC ${CMAKE_SOURCE_DIR}/src)
-if(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    target_compile_options(anyps1_gte PRIVATE /GS- /Zl /EHs-c- /GR-)
-    set_property(TARGET anyps1_gte PROPERTY
-        VS_GLOBAL_BasicRuntimeChecks "Default")
-endif()
 add_dependencies(anyps1_lowering anyps1_gte)
 
 add_library(anyps1_gpu
@@ -78,11 +78,6 @@ add_library(anyps1_host_media
     host/NativeMediaRuntime.cpp
 )
 target_include_directories(anyps1_host_media PUBLIC ${CMAKE_SOURCE_DIR}/src)
-if(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    target_compile_options(anyps1_host_media PRIVATE /GS- /Zl /EHs-c- /GR-)
-    set_property(TARGET anyps1_host_media PROPERTY
-        VS_GLOBAL_BasicRuntimeChecks "Default")
-endif()
 
 add_library(anyps1_memory
     memory/MemoryMap.cpp
@@ -109,14 +104,6 @@ if(ANYPS1_STRICT_WARNINGS)
             if(TARGET ${target})
                 target_compile_options(${target} PRIVATE
                     -Wall -Wextra -Wpedantic -Werror)
-            endif()
-        endforeach()
-    elseif(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-        foreach(target anyps1_platform anyps1_format anyps1_executable anyps1_lowering
-                        anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics
-                        anyps1_relinker anyps1)
-            if(TARGET ${target})
-                target_compile_options(${target} PRIVATE /W4 /WX)
             endif()
         endforeach()
     endif()

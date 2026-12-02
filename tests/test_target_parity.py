@@ -160,16 +160,84 @@ class LoweringInventoryTest(unittest.TestCase):
         self.assertIn(
             "dma_channel_source",
             (
-                ROOT / "src" / "host" / "NativeMediaRuntime.h"
+                ROOT / "src" / "host" / "DmaRuntime.h"
             ).read_text(encoding="utf-8"),
             "Host DMA state must audit all four channels",
         )
         self.assertIn(
             "dma_interrupt_control",
             (
-                ROOT / "src" / "host" / "NativeMediaRuntime.h"
+                ROOT / "src" / "host" / "DmaRuntime.h"
             ).read_text(encoding="utf-8"),
             "Host DMA state must include DICR completion/IRQ state",
+        )
+        native_media_header = (
+            ROOT / "src" / "host" / "NativeMediaRuntime.h"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "NativeSpuRuntimeState : SpuRuntime",
+            native_media_header,
+            "Linux audio must consume the shared SPU runtime",
+        )
+        self.assertIn(
+            "spu_runtime_source",
+            windows_text,
+            "Windows audio must embed the shared SPU runtime",
+        )
+        self.assertIn(
+            "spu_runtime.write(address,value)",
+            windows_text,
+            "Windows SPU registers must use shared write semantics",
+        )
+        self.assertIn(
+            "spu_runtime.mix(",
+            windows_text,
+            "Windows audio must use the shared ADPCM/ADSR mixer",
+        )
+        self.assertIn(
+            "xa_adpcm_source",
+            windows_text,
+            "Windows XA decoding must use the shared decoder",
+        )
+        self.assertNotIn(
+            "spu_voice_pitch_native",
+            windows_text,
+            "Windows lowering must not retain a parallel SPU voice state",
+        )
+        self.assertIn(
+            "NativeDmaRuntimeState : DmaRuntime",
+            native_media_header,
+            "Linux DMA must consume the shared DMA runtime",
+        )
+        self.assertIn(
+            "dma_runtime_source",
+            windows_text,
+            "Windows DMA must embed the shared DMA runtime",
+        )
+        self.assertIn(
+            "dma_runtime.transfer_spu(",
+            windows_text,
+            "Windows SPU DMA must use shared transfer semantics",
+        )
+        self.assertIn(
+            "dma_runtime.transfer_cd(",
+            windows_text,
+            "Windows CD DMA must use shared transfer semantics",
+        )
+        self.assertIn(
+            "NativeDeviceSchedulerState : TimerRuntime",
+            native_media_header,
+            "Linux timers must consume the shared timer runtime",
+        )
+        self.assertIn(
+            "timer_runtime_source",
+            windows_text,
+            "Windows timers must embed the shared timer runtime",
+        )
+        self.assertNotIn(
+            "dma_channel_source_native",
+            windows_text,
+            "Windows lowering must not retain a parallel DMA channel state",
         )
         self.assertIn(
             "indirect_jump",

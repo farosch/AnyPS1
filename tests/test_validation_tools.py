@@ -183,13 +183,102 @@ class BuildMatrixTest(unittest.TestCase):
         self.assertEqual(
             configured["linux-clang-lld"],
             "${sourceDir}/build/linux-x64/debug")
-        self.assertEqual(
-            configured["windows-clang-lld"],
-            "${sourceDir}/build/windows-x64/debug")
-        self.assertNotEqual(
-            configured["linux-clang-lld-release"],
-            configured["windows-clang-lld-release"])
+        self.assertNotIn("windows-clang-lld", configured)
+        self.assertNotIn("windows-clang-lld-release", configured)
         self.assertTrue((root / "tools" / "toolchain.lock.json").is_file())
+
+    def test_linux_tooling_runs_only_in_container(self):
+        root = Path(__file__).resolve().parents[1]
+        bootstrap = (
+            root / "tools" / "bootstrap.sh").read_text(encoding="utf-8")
+        build = (
+            root / "tools" / "build.sh").read_text(encoding="utf-8")
+        windows_bootstrap = (
+            root / "tools" / "bootstrap.ps1").read_text(encoding="utf-8")
+        windows_build = (
+            root / "tools" / "build.ps1").read_text(encoding="utf-8")
+
+        self.assertNotIn("apt-get", bootstrap)
+        self.assertNotIn("sudo ", bootstrap)
+        self.assertIn("docker build", bootstrap)
+        self.assertIn("docker run", bootstrap)
+        self.assertIn("python3 tools/verify_toolchain.py", bootstrap)
+
+        self.assertNotIn("ANYPS1_IN_CONTAINER", build)
+        self.assertIn("docker run", build)
+        self.assertNotIn("\ncmake --preset", build)
+        self.assertNotIn("winget", windows_bootstrap)
+        self.assertNotIn("VsDevCmd", windows_bootstrap)
+        self.assertIn("docker build", windows_bootstrap)
+        self.assertIn("docker run", windows_bootstrap)
+        self.assertIn("docker run", windows_build)
+        self.assertNotIn("\n    cmake --preset", windows_build)
+
+        self.assertNotIn(
+            "windows",
+            json.loads(
+                (root / "tools" / "toolchain.lock.json").read_text(
+                    encoding="utf-8")),
+        )
+        self.assertFalse(
+            (root / "cmake" / "toolchains" /
+             "windows-clang-lld.cmake").exists())
+        for relative in (
+            "src/executable/ElfWriter.cpp",
+            "src/executable/NativeProcess.cpp",
+            "src/executable/NativeProcess.h",
+            "src/executable/PeWriter.cpp",
+            "src/host/HostServices.cpp",
+            "src/platform/Environment.cpp",
+            "src/diagnostics/DiagnosticReport.cpp",
+        ):
+            source = (root / relative).read_text(encoding="utf-8")
+            self.assertNotIn(
+                "_WIN32",
+                source,
+                f"{relative} must not offer a host-platform fallback",
+            )
+        workflow = (
+            root / ".github" / "workflows" / "ci.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("runs-on: windows", workflow)
+        self.assertNotIn("apt-get", workflow)
+        lock = json.loads(
+            (root / "tools" / "toolchain.lock.json").read_text(
+                encoding="utf-8"))
+        submodules = lock["submodules"]
+        self.assertEqual(
+            set(submodules),
+            {
+                "SDL",
+                "SPIRV-Headers",
+                "SPIRV-Tools",
+                "Vulkan-Headers",
+                "glslang",
+            })
+        for expected in submodules.values():
+            checkout = root / expected["path"]
+            self.assertTrue((checkout / ".git").exists())
+            commit = subprocess.run(
+                [
+                    "git", "-c", "safe.directory=*",
+                    "-C", str(checkout), "rev-parse", "HEAD",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            tags = subprocess.run(
+                [
+                    "git", "-c", "safe.directory=*",
+                    "-C", str(checkout), "tag", "--points-at", "HEAD",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.splitlines()
+            self.assertEqual(commit, expected["commit"])
+            self.assertIn(expected["release"], tags)
 
 
 class FixtureLoaderTest(unittest.TestCase):

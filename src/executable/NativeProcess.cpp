@@ -1,6 +1,5 @@
 #include "NativeProcess.h"
 
-#ifndef _WIN32
 #include <cerrno>
 #include <cstring>
 #include <csignal>
@@ -8,13 +7,9 @@
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#else
-#include <windows.h>
-#endif
 
 namespace anyps1 {
 
-#ifndef _WIN32
 NativeProcessResult run_native_process(
     const char* executable,
     const std::vector<std::string>& arguments,
@@ -128,56 +123,5 @@ NativeProcessResult run_native_process(
     }
     return result;
 }
-#else
-NativeProcessResult run_native_process(
-    const std::filesystem::path& executable,
-    const std::vector<std::wstring>& arguments,
-    std::chrono::milliseconds timeout)
-{
-    NativeProcessResult result;
-    std::wstring command_line = L"\"" + executable.wstring() + L"\"";
-    for (const std::wstring& argument : arguments) {
-        command_line += L" ";
-        if (argument.find(L' ') != std::wstring::npos) {
-            command_line += L"\"" + argument + L"\"";
-        } else {
-            command_line += argument;
-        }
-    }
-
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(
-            nullptr,
-            command_line.data(),
-            nullptr,
-            nullptr,
-            TRUE,
-            0,
-            nullptr,
-            nullptr,
-            &startup,
-            &process)) {
-        result.stderr_text = "cannot start native process";
-        return result;
-    }
-    result.started = true;
-
-    const DWORD wait_result =
-        WaitForSingleObject(process.hProcess, static_cast<DWORD>(timeout.count()));
-    if (wait_result == WAIT_TIMEOUT) {
-        result.timed_out = true;
-        TerminateProcess(process.hProcess, 124);
-    }
-
-    DWORD exit_code = 0;
-    GetExitCodeProcess(process.hProcess, &exit_code);
-    result.exit_code = static_cast<int>(exit_code);
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return result;
-}
-#endif
 
 }

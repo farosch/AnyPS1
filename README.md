@@ -14,36 +14,41 @@ The supported tool versions are recorded in
 environment with:
 
 ```sh
-python tools/verify_toolchain.py
+tools/bootstrap.sh --verify-only
 ```
 
-Bootstrap the native toolchain with `tools/bootstrap.ps1` on Windows or
-`tools/bootstrap.sh` on Linux. The Linux container in `.devcontainer/` is the
-reproducible Linux build environment and is also the supported way to build the
-Linux relinker from Windows. Platform binaries are not committed to the source
-tree; the lock file and bootstrap scripts make their acquisition reproducible.
+The same lock records the exact commit and release tag for every submodule.
+The intentional Khronos compatibility set is Vulkan-Headers `v1.4.369`,
+SPIR-V Headers at `vulkan-sdk-1.4.363.0`, SPIR-V Tools `v2026.4`, and
+glslang `16.6.0`; SDL is pinned at `release-3.4.20`. Toolchain verification
+rejects a submodule that is at a different commit, lacks its release tag, or
+has local modifications.
 
-There are exactly two host builds:
+Bootstrap the native toolchain with `tools/bootstrap.ps1` on Windows or
+`tools/bootstrap.sh` on Linux. Neither script installs or invokes host
+compilers: both require Docker, build the pinned `.devcontainer` image, and
+verify the toolchain inside that image. Build scripts also run configure,
+build, and tests inside the same image. Platform binaries are not committed to
+the source tree; the lock file and bootstrap scripts make their acquisition
+reproducible.
+
+There is one canonical container build:
 
 ```text
 build/linux-x64/{debug,release,asan,strict}
-build/windows-x64/{debug,release}
 ```
 
-Each directory is owned by one CMake host/toolchain configuration. Do not
-reuse a CMake cache between Windows, WSL, Linux, or different targets.
+The Linux container relinker emits both Linux ELF and Windows PE guest
+artifacts. Do not run CMake, Clang, LLD, or CTest directly on the host.
 
-| Build host | Relink target | Command |
+| Host shell | Relink target | Command |
 |---|---|---|
 | Linux | Linux | `bash tools/build.sh linux` |
 | Linux | Windows PE | `bash tools/build.sh windows` |
 | Windows | Windows | `tools/build.ps1 -Target windows` |
 | Windows | Linux ELF | `.\tools\build.ps1 -Target linux` |
 
-The Windows-target build from Linux builds the native Linux relinker, then runs
-the PE relinking tests. The Linux-target build from Windows runs the pinned
-Linux container. This avoids pretending that a Windows CMake cache can contain
-Linux runtime libraries, or vice versa.
+Both targets are built and tested by the same Linux container toolchain.
 
 ### Building the relinker
 
@@ -55,32 +60,19 @@ git submodule sync --recursive
 git submodule update --init --recursive
 ```
 
-On Linux, configure and build directly with the canonical preset:
+The canonical preset runs through the container entrypoint:
 
 ```sh
-cmake --preset linux-clang-lld-release
-cmake --build --preset linux-clang-lld-release --parallel
-ctest --preset linux-clang-lld-release
+tools/build.sh linux Release
 ```
 
-AnyPS1 requires Clang and LLD for both builds:
+The container provides the required cross-target Clang/LLD tools:
 
 - Linux: Clang, `clang++`, `ld.lld`, `llvm-ar`, and `llvm-ranlib`.
 - Windows: clang-cl with `lld-link`.
 
-For a native Windows relinker, run from a Visual Studio Developer Command
-Prompt so the pinned LLVM tools and Windows SDK environment are available:
-
-```sh
-cmake --preset windows-clang-lld-release
-cmake --build --preset windows-clang-lld-release --parallel
-ctest --preset windows-clang-lld-release
-```
-
-CMake builds host tools and tests below the corresponding canonical
-`build/<host-x64>/<configuration>` directory. Windows PE relinking resolves
-SDL3 from that exact build directory. Set `ANYPS1_SDL3_DIR` only when using an
-externally supplied SDL3 import library and DLL.
+CMake builds the container relinker and tests below the canonical
+`build/linux-x64/<configuration>` directory.
 
 Prepare an extracted disc in this layout:
 
@@ -185,7 +177,7 @@ code regions.
 ## Testing
 
 ```sh
-ANYPS1_ALLOW_SYSTEM_TOOLCHAIN=1 bash tools/build.sh linux Release
+tools/build.sh linux Release
 ```
 
 Tests use generated executables materialized from JSON fixtures under
