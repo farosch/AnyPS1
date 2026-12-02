@@ -276,7 +276,8 @@ void write_pe_ir(
             throw std::runtime_error("cannot create SDL3 import definition");
         }
         def_output << "LIBRARY SDL3.dll\nEXPORTS\n";
-        def_output << "SDL_Init\nSDL_CreateWindowAndRenderer\n";
+        def_output << "SDL_Init\nSDL_SetHint\nSDL_CreateWindowAndRenderer\n";
+        def_output << "SDL_GetRendererName\n";
         def_output << "SDL_CreateTexture\nSDL_UpdateTexture\n";
         def_output << "SDL_RenderClear\nSDL_RenderTexture\n";
         def_output << "SDL_RenderPresent\nSDL_PollEvent\n";

@@ -264,6 +264,16 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows native relinking must embed the shared GPU renderer",
         )
         self.assertIn(
+            "SDL_HINT_RENDER_DRIVER",
+            host_text,
+            "Linux presentation must require SDL's Vulkan renderer",
+        )
+        self.assertIn(
+            'SDL_SetHint("SDL_RENDER_DRIVER","vulkan")',
+            windows_text,
+            "Windows presentation must require SDL's Vulkan renderer",
+        )
+        self.assertIn(
             "is_supported_ps1_bios_call",
             host_text,
             "Shared BIOS support must be defined in HostServices",

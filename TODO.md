@@ -22,8 +22,9 @@
 
 - [ ] Produce verified gameplay frames from real guest GPU state. GP0
   rectangles/polygons/transfers, GP1 display state, DMA block/linked-list,
-  VRAM checksums, and synthetic changed-frame presentation pass on Linux and
-  Windows; live gameplay output remains open.
+  shaded/textured quads, VRAM texture sampling, VRAM checksums, and synthetic
+  changed-frame presentation pass on Linux and Windows. Native windows require
+  SDL's Vulkan renderer; live gameplay output remains open.
 
 ## Native audio
 

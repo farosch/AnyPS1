@@ -718,17 +718,29 @@ bool SdlHostRuntime::initialize(
             std::string(SDL_GetError());
         return false;
     }
+    if (!SDL_SetHint(SDL_HINT_RENDER_DRIVER, "vulkan")) {
+        error = "cannot require the Vulkan SDL renderer";
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+        return false;
+    }
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     if (!SDL_CreateWindowAndRenderer(
             title.c_str(),
             static_cast<int>(width),
             static_cast<int>(height),
-            SDL_WINDOW_RESIZABLE,
+            SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN,
             &window,
             &renderer)) {
         error = "cannot create SDL host window: " +
             std::string(SDL_GetError());
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+        return false;
+    }
+    if (std::strcmp(SDL_GetRendererName(renderer), "vulkan") != 0) {
+        error = "SDL selected a non-Vulkan renderer";
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
         SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
         return false;
     }

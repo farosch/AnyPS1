@@ -1299,7 +1299,9 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }
     source << "#ifdef _WIN32\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_Init(unsigned int);\n";
+    source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_SetHint(const char*,const char*);\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_CreateWindowAndRenderer(const char*,int,int,unsigned int,void**,void**);\n";
+    source << "extern \"C\" __declspec(dllimport) const char* __stdcall SDL_GetRendererName(void*);\n";
     source << "extern \"C\" __declspec(dllimport) void* __stdcall SDL_CreateTexture(void*,unsigned int,int,int,int);\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_UpdateTexture(void*,const void*,const void*,int);\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_RenderClear(void*);\n";
@@ -1329,7 +1331,9 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "host_title_native=title;\n";
     source << "char force_audio[2];force_cd_audio_native=GetEnvironmentVariableA(\"ANYPS1_FORCE_CD_AUDIO\",force_audio,sizeof(force_audio))!=0;\n";
     source << "if(SDL_Init(0x20u|0x10u|0x4000u)==0){write_windows_sdl_error(\"SDL_Init failed\");return 18;}\n";
-    source << "if(host_renderer_native==0&&!SDL_CreateWindowAndRenderer(title,640,480,0,&host_window_native,&host_renderer_native)){write_windows_sdl_error(\"SDL_CreateWindowAndRenderer failed\");return 18;}\n";
+    source << "if(!SDL_SetHint(\"SDL_RENDER_DRIVER\",\"vulkan\")){write_windows_trace(\"SDL_SetHint failed=\",1);return 18;}\n";
+    source << "if(host_renderer_native==0&&!SDL_CreateWindowAndRenderer(title,640,480,0x10000000u,&host_window_native,&host_renderer_native)){write_windows_sdl_error(\"SDL_CreateWindowAndRenderer failed\");return 18;}\n";
+    source << "const char* renderer_name=SDL_GetRendererName(host_renderer_native);if(!renderer_name||renderer_name[0]!='v'||renderer_name[1]!='u'||renderer_name[2]!='l'||renderer_name[3]!='k'||renderer_name[4]!='a'||renderer_name[5]!='n'||renderer_name[6]!=0){write_windows_trace(\"SDL non-Vulkan renderer=\",1);return 18;}\n";
     source << "host_texture_native=host_renderer_native?SDL_CreateTexture(host_renderer_native,0x16762004u,1,1024,512):0;if(host_texture_native==0){write_windows_sdl_error(\"SDL_CreateTexture failed\");return 18;}\n";
     source << "uint32_t audio_spec[3];audio_spec[0]=0x8010u;audio_spec[1]=2u;audio_spec[2]=44100u;host_audio_native=SDL_OpenAudioDeviceStream(0xFFFFFFFFu,audio_spec,0,0);if(host_audio_native){SDL_ResumeAudioStreamDevice(host_audio_native);}else{write_windows_sdl_error(\"SDL_OpenAudioDeviceStream failed\");}\n";
     source << "return 0;}\n";
