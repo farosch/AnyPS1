@@ -831,7 +831,18 @@ int main()
                 runtime.tick(0u) != 0 ||
                 (runtime.controller_state() & (1u << 14u)) != 0u) {
                 throw std::runtime_error(
-                    "scripted Cross is not active-low after its delay");
+                    "scripted Cross did not enter its active-low window");
+            }
+            for (std::uint32_t tick = 0u; tick < 29u; ++tick) {
+                if (runtime.tick(0u) != 0) {
+                    throw std::runtime_error(
+                        "scripted Cross press-window tick failed");
+                }
+            }
+            if (runtime.tick(0u) != 0 ||
+                (runtime.controller_state() & (1u << 14u)) == 0u) {
+                throw std::runtime_error(
+                    "scripted Cross did not release after its pulse");
             }
 #ifdef _WIN32
             _putenv_s("ANYPS1_TEST_PRESS_CROSS", "");
