@@ -1975,6 +1975,17 @@ int main()
             port.write(0, 1, irq);
             port.write(3, 7, irq);
             port.write(0, 0, irq);
+            if (port.write(1, 0x11u, irq) ||
+                port.response_count != 9u ||
+                port.read(1) != 0x22u ||
+                port.read(1) != 1u) {
+                throw std::runtime_error(
+                    "CD GetlocP command did not return position data");
+            }
+            while (port.response_pending) (void)port.read(1);
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
             const auto acknowledge = [&] {
                 (void)port.read(1);
                 port.write(0, 1, irq);

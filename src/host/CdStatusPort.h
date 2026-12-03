@@ -221,6 +221,22 @@ struct CdStatusPort {
         response_pending = true;
     }
 
+    void queue_response_values(
+        const unsigned char* values,
+        unsigned count)
+    {
+        response_count =
+            count < sizeof(response_fifo) / sizeof(response_fifo[0])
+                ? count
+                : sizeof(response_fifo) / sizeof(response_fifo[0]);
+        for (unsigned index = 0u; index < response_count; ++index) {
+            response_fifo[index] = values[index];
+        }
+        response_cursor = 0u;
+        response = response_count ? response_fifo[0] : 0u;
+        response_pending = response_count != 0u;
+    }
+
     unsigned track_start_lba(unsigned track) const
     {
         if (track < first_track || track > last_track ||
@@ -229,6 +245,13 @@ struct CdStatusPort {
             return 0u;
         }
         return track_starts[track - first_track];
+    }
+
+    unsigned current_location_frame() const
+    {
+        return reading && next_lba != 0u
+            ? next_lba - 1u + 150u
+            : location_frames;
     }
 
     void remove()
@@ -398,6 +421,71 @@ struct CdStatusPort {
                 xa_channel_filter = parameter_fifo[1];
                 xa_filter_set = true;
                 parameters = 0;
+            } else if (value == 0x0fu) {
+                if (parameters) return 17;
+                const unsigned char values[] = {
+                    static_cast<unsigned char>(drive_status),
+                    static_cast<unsigned char>(mode),
+                    static_cast<unsigned char>(xa_file_filter),
+                    static_cast<unsigned char>(xa_channel_filter),
+                    0u,
+                };
+                queue_response_values(
+                    values, static_cast<unsigned>(sizeof(values)));
+                parameters = 0;
+            } else if (value == 0x10u) {
+                if (parameters) return 17;
+                const unsigned absolute = current_location_frame();
+                const bool has_sector_header =
+                    staged_size != 0u || sector_size != 0u;
+                const unsigned char values[] = {
+                    static_cast<unsigned char>(drive_status),
+                    static_cast<unsigned char>(has_sector_header
+                        ? sector[0] : to_bcd(
+                            (absolute / 75u) / 60u)),
+                    static_cast<unsigned char>(has_sector_header
+                        ? sector[1] : to_bcd(
+                            (absolute / 75u) % 60u)),
+                    static_cast<unsigned char>(has_sector_header
+                        ? sector[2] : to_bcd(absolute % 75u)),
+                    static_cast<unsigned char>(
+                        has_sector_header ? sector[3] :
+                            (mode ? 2u : 0u)),
+                    static_cast<unsigned char>(
+                        has_sector_header ? sector[4] : xa_file_filter),
+                    static_cast<unsigned char>(
+                        has_sector_header ? sector[5] : xa_channel_filter),
+                    static_cast<unsigned char>(
+                        has_sector_header ? sector[6] : 0u),
+                    static_cast<unsigned char>(
+                        has_sector_header ? sector[7] : 0u),
+                };
+                queue_response_values(
+                    values, static_cast<unsigned>(sizeof(values)));
+                parameters = 0;
+            } else if (value == 0x11u) {
+                if (parameters) return 17;
+                const unsigned absolute = current_location_frame();
+                const unsigned char values[] = {
+                    static_cast<unsigned char>(drive_status),
+                    static_cast<unsigned char>(to_bcd(1u)),
+                    1u,
+                    static_cast<unsigned char>(
+                        to_bcd((absolute / 75u) / 60u)),
+                    static_cast<unsigned char>(
+                        to_bcd((absolute / 75u) % 60u)),
+                    static_cast<unsigned char>(
+                        to_bcd(absolute % 75u)),
+                    static_cast<unsigned char>(
+                        to_bcd((absolute / 75u) / 60u)),
+                    static_cast<unsigned char>(
+                        to_bcd((absolute / 75u) % 60u)),
+                    static_cast<unsigned char>(
+                        to_bcd(absolute % 75u)),
+                };
+                queue_response_values(
+                    values, static_cast<unsigned>(sizeof(values)));
+                parameters = 0;
             } else if (value == 0x13u) {
                 if (parameters) return 17;
                 queue_response(drive_status, to_bcd(first_track),
@@ -423,6 +511,8 @@ struct CdStatusPort {
                 parameters = 0;
             } else if ((value != 0u && value != 1u && value != 8u && value != 9u && value != 0x0au && value != 0x0bu &&
                         value != 0x0cu && value != 0x0du && value != 0x13u &&
+                        value != 0x0fu && value != 0x10u &&
+                        value != 0x11u &&
                         value != 0x1bu) ||
                        parameters) return 17;
             if (value == 9u || value == 0x0au) completing_command = value;
