@@ -58,9 +58,11 @@
     and interlace so its 640x240 15-bit PAL loading frame is complete, clean,
     and centered when the SDL window is resized. Scripted Cross input advances
     through repeated DMA6 OTC table clears, 738 presented frames, and 555
-    changed frames without a runtime gap in a fresh bounded run. The current
-    blocker is continued menu/media progression and keyed SPU output, not
-    timer polling, GPU mode loss, OTC transfer support, or half-width scanout.
+    changed frames without a runtime gap in a fresh bounded run. Table commands
+    and compressed input now reach MDEC request DMA, and the post-loading title
+    transition is reached. Zero-coefficient MDEC blocks now complete DMA1 output;
+    the current blocker is decoding nonzero RLE/YUV macroblocks through DMA1
+    control `0x01000200`. Keyed SPU output also remains silent.
   - **MGS discs 1–2:** stop on unsupported C0 `SysInitMemory` function `0x08`
     from `0x8009AECC`; implement the shared BIOS semantic state needed by this
     startup path.

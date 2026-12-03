@@ -9,6 +9,7 @@
 #include "platform/Environment.h"
 #include "host/NativeMediaRuntime.h"
 #include "host/GuestFileRuntime.h"
+#include "input/ScriptedInput.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -316,12 +317,8 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
         const bool press_cross =
             impl_->headless &&
             environment_value("ANYPS1_TEST_PRESS_CROSS").empty() == false;
-        if (press_cross && impl_->headless_frames >= 300u &&
-            impl_->headless_frames < 330u) {
-            impl_->input_state.buttons &= ~(1u << 14u);
-        } else {
-            impl_->input_state.buttons |= 1u << 14u;
-        }
+        impl_->input_state.buttons = update_scripted_cross(
+            impl_->input_state.buttons, impl_->headless_frames, press_cross);
         if (impl_->headless_frames >=
             (press_cross ? 600u : 1u)) {
             impl_->headless_closed = true;
@@ -995,12 +992,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     if (impl_->headless &&
         !environment_value("ANYPS1_TEST_PRESS_CROSS").empty()) {
         ++impl_->headless_frames;
-        if (impl_->headless_frames >= 300u &&
-            impl_->headless_frames < 330u) {
-            impl_->input_state.buttons &= ~(1u << 14u);
-        } else {
-            impl_->input_state.buttons |= 1u << 14u;
-        }
+        impl_->input_state.buttons = update_scripted_cross(
+            impl_->input_state.buttons, impl_->headless_frames, true);
     }
     impl_->devices.set_controller_state(
         static_cast<std::uint32_t>(impl_->input_state.buttons));

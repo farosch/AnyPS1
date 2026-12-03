@@ -8,6 +8,7 @@
 #include "host/NativeMediaRuntime.h"
 #include "host/NativeHostAbi.h"
 #include "host/NativeHostRuntime.h"
+#include "input/ScriptedInput.h"
 #include "host/InterruptRuntime.h"
 #include "input/Input.h"
 #include "audio/XaAdpcm.h"
@@ -766,10 +767,32 @@ int main()
                 devices.cd_port.flags != 3 || devices.cd_port.parameters != 0) {
                 throw std::runtime_error("CD Setloc did not latch the BCD disc location");
             }
+            devices.cd_port.read_stream = true;
+            devices.cd_port.staged_size = 2340u;
+            if ((devices.cd_port.read(0u) & 0x40u) == 0u) {
+                throw std::runtime_error(
+                    "staged CD stream sector did not assert data ready");
+            }
+            devices.cd_port.data_requested = true;
+            devices.cd_port.write(3u, 0x80u, devices.interrupt_status);
+            if (devices.cd_port.sector_size != 2340u) {
+                throw std::runtime_error(
+                    "filtered CD sector request did not stage payload");
+            }
+            for (unsigned byte = 0u; byte < 2060u; ++byte) {
+                (void)devices.cd_port.read_data();
+            }
+            if (devices.cd_port.sector_size != 0u ||
+                devices.cd_port.data_requested) {
+                throw std::runtime_error(
+                    "filtered CD sector did not complete after data payload");
+            }
+            devices.cd_port.read_stream = false;
             if (devices.write(0x1F801824u, 0x80000000u) ||
                 devices.read(0x1F801824u) != 0x80040000u ||
                 devices.write(0x1F801824u, 0x60000000u) ||
                 devices.read(0x1F801824u) != 0x90040000u ||
+                devices.write(0x1F801824u, 0x80000000u) ||
                 devices.write(0x1F801820u, 0x20000001u) == 0) {
                 throw std::runtime_error("MDEC control was echoed as status or a command was dropped");
             }
@@ -786,6 +809,34 @@ int main()
                     !std::equal(table.begin(), table.end(),
                         command == 0x40000001u ? devices.mdec.quantization : devices.mdec.scale)) {
                     throw std::runtime_error("MDEC DMA did not load the complete table");
+                }
+            }
+            if (devices.write(0x1F801820u, 0x02000000u) ||
+                !devices.mdec.decode_input) {
+                throw std::runtime_error(
+                    "MDEC decode stream did not start");
+            }
+            devices.write(0x1F801080u, 0x400u);
+            devices.write(0x1F801084u, 0x00000020u);
+            std::vector<unsigned> decode_ram(524288u);
+            if (devices.write(
+                    0x1F801088u, 0x01000201u,
+                    decode_ram.data()) != 0) {
+                throw std::runtime_error(
+                    "MDEC decode-stream DMA was rejected");
+            }
+            devices.write(0x1F801090u, 0x4000u);
+            devices.write(0x1F801094u, 0x00010020u);
+            if (devices.write(
+                    0x1F801098u, 0x01000200u,
+                    decode_ram.data()) != 0) {
+                throw std::runtime_error(
+                    "MDEC zero-block output DMA was rejected");
+            }
+            for (unsigned index = 0u; index < 32u; ++index) {
+                if (decode_ram[(0x4000u >> 2u) + index] != 0u) {
+                    throw std::runtime_error(
+                        "MDEC zero-block output was not zero");
                 }
             }
             devices.set_controller_state(0x5F7Fu);
@@ -912,6 +963,15 @@ int main()
             }
             if (runtime.spu_write(0x1F801C00u, 0x4567u) != 0) {
                 throw std::runtime_error("native SPU write failed");
+            }
+            if (anyps1::update_scripted_cross(
+                    0xFFFFFFFFu, 299u, true) != 0xFFFFFFFFu ||
+                anyps1::update_scripted_cross(
+                    0xFFFFFFFFu, 300u, true) != 0xFFFFBFFFu ||
+                anyps1::update_scripted_cross(
+                    0xFFFFBFFFu, 330u, true) != 0xFFFFFFFFu) {
+                throw std::runtime_error(
+                    "scripted Cross boundaries diverged");
             }
             if (runtime.gpu_write(0x1F801810u, 0x20FFFFFFu) != 0) {
                 throw std::runtime_error("native GPU write failed");

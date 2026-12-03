@@ -157,6 +157,17 @@ int NativeMediaRuntime::execute_dma_channel(
     int status = 17;
     if (channel == 0u) {
         status = mdec.start_dma(chcr, ram);
+    } else if (channel == 1u) {
+        status = mdec.transfer_output(chcr, source, bcr, ram);
+        if (status == 0) {
+            dma_channel_source[channel] +=
+                (bcr & 0xFFFFu) *
+                (bcr >> 16 ? bcr >> 16 : 1u) * 4u;
+            dma_channel_words[channel] =
+                (bcr & 0xFFFFu) *
+                (bcr >> 16 ? bcr >> 16 : 1u);
+            chcr &= ~0x11000000u;
+        }
     } else if (channel == 4u) {
         status = DmaRuntime::transfer_spu(
             ram, static_cast<SpuRuntime&>(*this), interrupt_status);

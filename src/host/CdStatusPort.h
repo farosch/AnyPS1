@@ -28,6 +28,7 @@ struct CdStatusPort {
     unsigned xa_file_filter = 0;
     unsigned xa_channel_filter = 0;
     bool xa_filter_set = false;
+    bool read_stream = false;
     unsigned char sector[2340]{};
     unsigned char fifo[2340]{};
     unsigned staged_size = 0;
@@ -260,6 +261,7 @@ struct CdStatusPort {
         read_delay_cycles = 0;
         xa_file_filter = xa_channel_filter = 0;
         xa_filter_set = false;
+        read_stream = false;
         reading = data_requested = false;
     }
 
@@ -314,7 +316,8 @@ struct CdStatusPort {
         if (!data_requested || !sector_size) return 0;
         const unsigned byte = fifo[cursor++];
         const unsigned payload_size =
-            (mode & 0x20u) != 0u && sector_size >= 2060u
+            ((mode & 0x20u) != 0u || xa_filter_set || read_stream) &&
+                    sector_size >= 2060u
                 ? 2060u
                 : sector_size;
         if (cursor == payload_size) {
@@ -340,8 +343,9 @@ struct CdStatusPort {
     {
         switch (port) {
         case 0: return index | (parameters == 0 ? 8u : 0u) |
-                       (parameters < 16 ? 16u : 0u) | (response_pending ? 32u : 0u) |
-                       (sector_size && data_requested ? 64u : 0u);
+                       (parameters < 16 ? 16u : 0u) |
+                       (response_pending ? 32u : 0u) |
+                       (staged_size || sector_size ? 64u : 0u);
         case 1: {
             if (!response_pending || response_cursor >= response_count) {
                 response_pending = false;
@@ -400,6 +404,7 @@ struct CdStatusPort {
                 parameters = 0;
             } else if (value == 6u || value == 0x15u ||
                        value == 0x1bu) {
+                read_stream = value == 0x1bu;
                 if (parameters || location_frames < 150u) return 17;
                 if (!reading) {
                     next_lba = location_frames - 150u;
