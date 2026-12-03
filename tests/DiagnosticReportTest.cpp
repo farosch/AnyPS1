@@ -1,6 +1,10 @@
 #include "diagnostics/DiagnosticReport.h"
 #include "diagnostics/RuntimeDiagnostics.h"
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -39,12 +43,18 @@ int main()
                 {
                     {"pc", 0x80010000u, true},
                     {"active", 1u, false},
-                });
+                },
+                7u,
+                0x80010020u,
+                anyps1::DiagnosticLevel::Blocker);
         if (event.find(
                 "\"schemaVersion\":1") == std::string::npos ||
             event.find("\"category\":\"irq\"") == std::string::npos ||
             event.find("\"pc\":\"0x80010000\"") == std::string::npos ||
-            event.find("\"active\":1") == std::string::npos) {
+            event.find("\"active\":1") == std::string::npos ||
+            event.find("\"level\":\"blocker\"") == std::string::npos ||
+            event.find("\"sequence\":7") == std::string::npos ||
+            event.find("\"guest_pc\":\"0x80010020\"") == std::string::npos) {
             throw std::runtime_error(
                 "structured runtime diagnostic format is incomplete");
         }
@@ -59,6 +69,64 @@ int main()
                 anyps1::DiagnosticCategory::Dma)) {
             throw std::runtime_error(
                 "runtime diagnostic category mapping failed");
+        }
+        const std::filesystem::path diagnostic_path =
+            std::filesystem::temp_directory_path() /
+            "anyps1-runtime-diagnostics.jsonl";
+#ifdef _WIN32
+        _putenv_s("ANYPS1_DIAGNOSTICS", "json");
+        _putenv_s(
+            "ANYPS1_DIAGNOSTIC_FILE",
+            diagnostic_path.string().c_str());
+#else
+        setenv("ANYPS1_DIAGNOSTICS", "json", 1);
+        setenv(
+            "ANYPS1_DIAGNOSTIC_FILE",
+            diagnostic_path.string().c_str(),
+            1);
+#endif
+        {
+            anyps1::RuntimeDiagnosticState state;
+            state.milestone("cd_command", 6u);
+            for (unsigned repeat = 0u; repeat < 3u; ++repeat) {
+                state.observe_pc(0x80010000u);
+                state.observe_pc(0x80010004u);
+            }
+            state.shutdown(17u, "test");
+        }
+        std::ifstream diagnostic_input(diagnostic_path);
+        const std::string diagnostics{
+            std::istreambuf_iterator<char>(diagnostic_input),
+            std::istreambuf_iterator<char>()};
+        std::filesystem::remove(diagnostic_path);
+#ifdef _WIN32
+        _putenv_s("ANYPS1_DIAGNOSTICS", "");
+        _putenv_s("ANYPS1_DIAGNOSTIC_FILE", "");
+#else
+        unsetenv("ANYPS1_DIAGNOSTICS");
+        unsetenv("ANYPS1_DIAGNOSTIC_FILE");
+#endif
+        const bool found_milestone =
+            diagnostics.find("\"event\":\"milestone\"") != std::string::npos;
+        const bool found_loop =
+            diagnostics.find("\"event\":\"potential_short_loop\"") !=
+            std::string::npos;
+        const bool found_summary =
+            diagnostics.find("\"event\":\"blocker_summary_test\"") !=
+            std::string::npos;
+        const bool found_blocker =
+            diagnostics.find("\"blocker_code\":3") != std::string::npos;
+        const bool found_replay =
+            diagnostics.find("\"recent_event_0\"") != std::string::npos;
+        if (!found_milestone || !found_loop || !found_summary ||
+            !found_blocker || !found_replay) {
+            throw std::runtime_error(
+                "runtime blocker diagnostics are incomplete: " +
+                std::to_string(found_milestone) + "," +
+                std::to_string(found_loop) + "," +
+                std::to_string(found_summary) + "," +
+                std::to_string(found_blocker) + "," +
+                std::to_string(found_replay));
         }
 
         anyps1::DiagnosticReport report{

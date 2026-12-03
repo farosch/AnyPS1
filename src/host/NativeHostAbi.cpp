@@ -193,6 +193,7 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_init(
     std::uint32_t buffer2,
     std::uint32_t size2)
 {
+    runtime_diagnostics.milestone("pad_init", buffer1);
     runtime_diagnostics.emit(
         anyps1::DiagnosticCategory::Pad,
         "init",
@@ -223,6 +224,7 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_start()
     if (native_host_loop == nullptr) return host_runtime_error();
     runtime_diagnostics.emit(
         anyps1::DiagnosticCategory::Pad, "start");
+    runtime_diagnostics.milestone("pad_started");
     if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr)
         std::fprintf(stderr, "runtime_pad_start\n");
     native_host_loop->start_pad();
@@ -262,6 +264,9 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_spu_write(
         anyps1::DiagnosticCategory::Spu,
         "write",
         {{"address", address, true}, {"value", value, true}});
+    if (address == 0x1F801D88u || address == 0x1F801D8Au) {
+        runtime_diagnostics.milestone("spu_key_on", value);
+    }
     return native_host_loop == nullptr
         ? host_runtime_error()
         : native_host_loop->spu_write(address, value);
@@ -296,6 +301,9 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_gpu_write(
         anyps1::DiagnosticCategory::Gpu,
         "write",
         {{"address", address, true}, {"value", value, true}});
+    if (address == 0x1F801814u) {
+        runtime_diagnostics.milestone("gpu_gp1", value);
+    }
     return native_host_loop == nullptr
         ? host_runtime_error()
         : native_host_loop->gpu_write(address, value);
@@ -345,6 +353,18 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address
                 {"value", value, true},
                 {"changed", changed, false},
             });
+    }
+    if (changed) {
+        const auto category =
+            address >= 0x1F801800u && address <= 0x1F801803u
+                ? anyps1::DiagnosticCategory::Cd
+                : address >= 0x1F801100u && address < 0x1F801128u
+                    ? anyps1::DiagnosticCategory::Timer
+                    : address == 0x1F801070u || address == 0x1F801074u
+                        ? anyps1::DiagnosticCategory::Irq
+                        : anyps1::DiagnosticCategory::State;
+        runtime_diagnostics.observe_mmio(
+            category, 0u, address, previous, value, true);
     }
     if (std::getenv("ANYPS1_TRACE_TIMER") != nullptr &&
         address >= 0x1F801100u &&
@@ -436,6 +456,10 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write_scratchpad(
              native_host_loop->mmio_read(address), true},
             {"value", value, true},
         });
+    const std::uint32_t previous_value =
+        native_host_loop->mmio_read(address);
+    runtime_diagnostics.observe_mmio(
+        category, 0u, address, previous_value, value, false);
     if (std::getenv("ANYPS1_TRACE_GPU") != nullptr &&
         (address == 0x1F801810u || address == 0x1F801814u)) {
         std::fprintf(
@@ -504,6 +528,18 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write_scratchpad(
             static_cast<unsigned>(value),
             status);
         return status;
+    }
+    runtime_diagnostics.observe_mmio(
+        category, 0u, address, value,
+        native_host_loop->mmio_read(address), true);
+    if (address >= 0x1F801800u && address <= 0x1F801803u) {
+        runtime_diagnostics.milestone("cd_write", value);
+        if (address == 0x1F801801u) {
+            runtime_diagnostics.milestone("cd_command", value & 0xFFu);
+        }
+    }
+    if (address >= 0x1F801080u && address < 0x1F801100u) {
+        runtime_diagnostics.milestone("dma_write", address);
     }
     return status;
 }
@@ -1130,6 +1166,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(
     std::uint32_t guest_pc,
     const std::uint32_t* registers)
 {
+    runtime_diagnostics.observe_registers(registers);
     runtime_diagnostics.observe_pc(guest_pc);
     runtime_diagnostics.emit(
         anyps1::DiagnosticCategory::Cfg,
@@ -1164,6 +1201,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_termination(
         anyps1::DiagnosticCategory::Error,
         "termination",
         {{"kind", kind, true}, {"pc", guest_pc, true}});
+    runtime_diagnostics.summary(kind, "termination");
     std::fprintf(stderr,
         "runtime_termination kind=0x%08x guest_pc=0x%08x\n",
         static_cast<unsigned>(kind),
@@ -1476,7 +1514,32 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_disc_close()
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_shutdown()
 {
-    runtime_diagnostics.shutdown();
+    if (native_host_loop != nullptr) {
+        runtime_diagnostics.emit(
+            anyps1::DiagnosticCategory::State,
+            "runtime_snapshot",
+            {
+                {"frames", native_host_loop->frame_count(), false},
+                {"changed_frames",
+                 native_host_loop->changed_frame_count(), false},
+                {"gpu_commands",
+                 native_host_loop->gpu_command_count(), false},
+                {"gpu_transfers",
+                 native_host_loop->gpu_transfer_count(), false},
+                {"vram_nonzero",
+                 native_host_loop->gpu_vram_nonzero(), false},
+                {"cd_writes",
+                 native_host_loop->cd_write_count(), false},
+                {"dma_writes",
+                 native_host_loop->dma_write_count(), false},
+                {"spu_writes",
+                 native_host_loop->spu_write_count(), false},
+                {"audio_peak",
+                 native_host_loop->audio_output_peak(), false},
+            },
+            anyps1::DiagnosticLevel::Blocker);
+    }
+    runtime_diagnostics.shutdown(0u, "host_shutdown");
     if (native_host_loop != nullptr) {
         native_host_loop->shutdown();
         native_host_loop.reset();

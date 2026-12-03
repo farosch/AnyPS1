@@ -109,6 +109,7 @@ void MipsWindowsLowerer::lower(
         chunk << "#include <stdint.h>\n";
         chunk << "#ifdef _WIN32\n";
         chunk << "extern \"C\" __declspec(dllimport) void __stdcall ExitProcess(unsigned int);\n";
+        chunk << "extern void native_exit(unsigned int);\n";
         chunk << "#endif\n";
         chunk << "extern uint32_t regs[32];\n";
         chunk << "extern uint32_t ram[524288];\n";
@@ -232,7 +233,7 @@ void MipsWindowsLowerer::lower(
                           << std::hex << block_address << std::dec
                           << "u);write_windows_trace("
                           << "\"unsupported_raw_overlay_word=\",runtime_word);"
-                          << "ExitProcess(16u);return true;}\n";
+                          << "native_exit(16u);return true;}\n";
                     continue;
                 }
                 std::uint32_t word = 0u;
@@ -310,7 +311,7 @@ void MipsWindowsLowerer::lower(
                           << "write_windows_trace("
                           << "\"unsupported_chunk_stack_depth=\","
                           << "trace_stack_depth);"
-                          << "ExitProcess(16u);return true;\n";
+                          << "native_exit(16u);return true;\n";
                     break;
                 }
                 chunk << "next_pc=0x" << std::hex << block_address

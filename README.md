@@ -224,8 +224,9 @@ ANYPS1_DIAGNOSTIC_FILE=anyps1-runtime.jsonl \
 
 - `ANYPS1_DIAGNOSTICS=summary|verbose|json` controls the startup report.
 - `ANYPS1_TRACE_FORMAT=text|jsonl` controls runtime events.
-- `ANYPS1_TRACE_LEVEL=error|info|debug` filters ordinary events; errors are
-  retained.
+- `ANYPS1_TRACE_LEVEL=error|blocker|event|debug` selects the minimum runtime
+  severity. Errors are always retained; `blocker` includes milestones, loop
+  detection, and the final summary.
 - `ANYPS1_TRACE_CATEGORIES=all|<comma-separated categories>` selects `irq`,
   `timer`, `dma`, `cd`, `bios`, `gpu`, `spu`, `pad`, `file`, `cfg`, `ram`,
   `state`, or `error`.
@@ -236,14 +237,22 @@ ANYPS1_DIAGNOSTIC_FILE=anyps1-runtime.jsonl \
   targeted RAM addresses or inclusive ranges. Set it while relinking because
   watch checks are emitted into the native artifact.
 
-JSON-lines events contain `schemaVersion`, `category`, `event`, and numeric
-fields. Hex-address fields use strings with a `0x` prefix. Events cover guest
-PC history and stall detection, indirect control flow, BIOS calls, IRQ
-entry/restore, MMIO deltas, timers, DMA direction/completion, CD reads,
-GPU/SPU/PAD state, guest files, faults, and unsupported runtime states. Fault
-reports include bounded recent-PC history. Existing variables such as
+JSON-lines events contain `schemaVersion`, `category`, `level`, `event`,
+`sequence`, `timestamp_ms`, correlated `guest_pc`, and numeric fields.
+Hex-address fields use strings with a `0x` prefix. Events cover guest PC and
+register context, short-loop and repeated-PC detection, indirect control flow,
+BIOS calls, IRQ entry/restore, MMIO before/after transitions, timers, DMA
+direction/completion, CD reads, GPU/SPU/PAD milestones, guest files, faults,
+and unsupported runtime states. On normal or error termination, active
+diagnostics emit a blocker summary with the exit code, last PC and error PC,
+recent event replay, recent PCs and MMIO operations, register context,
+progress milestones, and a compact blocker code. Existing variables such as
 `ANYPS1_TRACE_IRQ`, `ANYPS1_TRACE_GPU`, and `ANYPS1_TRACE_JUMPS` remain
 supported.
+
+Blocker codes are: `1` explicit runtime error, `2` repeated-PC stall,
+`3` CD progress without GPU progress, `4` GPU progress without SPU key-on,
+and `5` progress with no classified blocker.
 
 ## Reference conversion validation
 

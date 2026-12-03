@@ -535,6 +535,21 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows diagnostics must support category filtering",
         )
         self.assertIn(
+            "native_write_blocker_summary",
+            windows,
+            "Windows diagnostics must emit a final blocker summary",
+        )
+        self.assertIn(
+            "trace_mmio_addresses_native",
+            windows,
+            "Windows diagnostics must retain bounded MMIO context",
+        )
+        self.assertIn(
+            "timestamp_ms",
+            windows,
+            "Windows JSON diagnostics must include correlated timestamps",
+        )
+        self.assertIn(
             "native_trace_ram_enabled",
             windows,
             "Windows diagnostics must support RAM watch ranges",
