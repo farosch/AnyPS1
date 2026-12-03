@@ -516,6 +516,11 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux native calls must preserve the guest stack pointer",
         )
         self.assertIn(
+            "mips_written_register",
+            linux_text,
+            "Linux load-delay commits must honor same-register writes",
+        )
+        self.assertIn(
             "bios_dynamic_preserve_indirect",
             linux_text,
             "Linux BIOS tail calls must unwind matching native continuations",

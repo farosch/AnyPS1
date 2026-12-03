@@ -1,0 +1,27 @@
+{
+  "kind": "psx_exe",
+  "description": "A write in the instruction after a load to the same GPR must win over the stale delayed load result.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 52,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    1006796801,
+    2353135664,
+    1006796801,
+    0,
+    1007190017,
+    340262914,
+    0,
+    12,
+    13,
+    0,
+    0,
+    0,
+    127
+  ]
+}

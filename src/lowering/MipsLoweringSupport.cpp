@@ -186,6 +186,43 @@ MipsInstructionIr build_mips_instruction_ir(
     return ir;
 }
 
+int mips_written_register(const MipsInstructionIr& instruction)
+{
+    switch (instruction.kind) {
+    case MipsInstructionKind::Shift:
+    case MipsInstructionKind::Arithmetic:
+    case MipsInstructionKind::Logical:
+    case MipsInstructionKind::Compare:
+    case MipsInstructionKind::Jalr:
+        return static_cast<int>(instruction.rd);
+    case MipsInstructionKind::HiLo:
+        return instruction.special == 0x10u ||
+                   instruction.special == 0x12u
+            ? static_cast<int>(instruction.rd)
+            : -1;
+    case MipsInstructionKind::Immediate:
+    case MipsInstructionKind::Load:
+        return static_cast<int>(instruction.rt);
+    case MipsInstructionKind::Jump:
+        return instruction.opcode == 0x03u ? 31 : -1;
+    case MipsInstructionKind::Branch:
+        return instruction.opcode == 0x01u &&
+                   (instruction.rt == 0x10u ||
+                    instruction.rt == 0x11u)
+            ? 31
+            : -1;
+    case MipsInstructionKind::Cop0:
+    case MipsInstructionKind::Cop1:
+    case MipsInstructionKind::Cop2:
+    case MipsInstructionKind::Cop3:
+        return instruction.rs == 0u || instruction.rs == 2u
+            ? static_cast<int>(instruction.rt)
+            : -1;
+    default:
+        return -1;
+    }
+}
+
 std::uint32_t resolve_static_indirect_target(
     const std::vector<unsigned char>& data,
     std::uint32_t load_address,

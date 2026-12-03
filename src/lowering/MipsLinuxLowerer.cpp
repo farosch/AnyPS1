@@ -60,6 +60,9 @@ void MipsLinuxLowerer::lower(
     std::set<std::uint32_t> emitted_addresses;
     std::uint32_t emitted_instruction_serial = 0;
     auto emit_normal = [&](std::uint32_t address, std::uint32_t instruction) {
+        const int written_register =
+            mips_written_register(
+                build_mips_instruction_ir(address, instruction));
         const std::string serial = std::to_string(emitted_instruction_serial++);
         source << "movzbl pending_load_valid(%rip), %eax\n";
         source << "movb %al, previous_load_valid(%rip)\n";
@@ -75,6 +78,11 @@ void MipsLinuxLowerer::lower(
         const std::string no_commit =
             "previous_load_skip_" + serial;
         source << "je " << no_commit << "\n";
+        if (written_register >= 0) {
+            source << "cmpb $" << written_register
+                   << ", previous_load_register(%rip)\n";
+            source << "je " << no_commit << "\n";
+        }
         source << "movzbl previous_load_register(%rip), %eax\n";
         source << "shll $2, %eax\n";
         source << "movl previous_load_value(%rip), %edx\n";

@@ -377,8 +377,7 @@ std::vector<MipsExecutableOverlay> discover_relocated_guest_overlays(
     std::vector<MipsExecutableOverlay> overlays;
     const std::set<std::string> names =
         guest_file_names(data, file_size);
-    if (options.target != TargetPlatform::Windows ||
-        options.input.empty()) {
+    if (options.input.empty()) {
         return overlays;
     }
     std::filesystem::path root(options.input);

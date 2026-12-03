@@ -45,6 +45,7 @@ add_test(NAME relinker_native_bios_set_mem_size COMMAND anyps1_relinker_test ${F
 add_test(NAME relinker_native_startup_loop COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-startup-loop.ps-exe)
 add_test(NAME relinker_native_bios_init_heap COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-bios-init-heap.ps-exe)
 add_test(NAME relinker_native_load_delay COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-load-delay.ps-exe)
+add_test(NAME relinker_native_load_overwrite_delay COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-load-overwrite-delay.ps-exe)
 add_test(NAME relinker_native_wrap_arithmetic COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-wrap-arithmetic.ps-exe)
 add_test(NAME relinker_zero_register COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/zero-register.ps-exe)
 add_test(NAME relinker_taken_delay_slot COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/delay-slot-taken.ps-exe)

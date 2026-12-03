@@ -121,7 +121,24 @@ int main(int argc, char** argv)
                     raw_plan.emittable_leaders.find(0x80080500u) ==
                         raw_plan.emittable_leaders.end()) {
                     throw std::runtime_error(
-                        "relocated raw overlay was not lowered");
+                        "relocated raw overlay was not lowered for Windows");
+                }
+                overlay_options.target = anyps1::TargetPlatform::Linux;
+                const anyps1::MipsExecutablePlan linux_raw_plan =
+                    anyps1::build_mips_executable_plan(
+                        overlay_options, primary_data);
+                const auto linux_raw = std::find_if(
+                    linux_raw_plan.overlays.begin(),
+                    linux_raw_plan.overlays.end(),
+                    [](const anyps1::MipsExecutableOverlay& candidate) {
+                        return candidate.raw_relocated;
+                    });
+                if (linux_raw == linux_raw_plan.overlays.end() ||
+                    linux_raw->load_address != 0x80080000u ||
+                    linux_raw_plan.emittable_leaders.find(0x80080500u) ==
+                        linux_raw_plan.emittable_leaders.end()) {
+                    throw std::runtime_error(
+                        "relocated raw overlay was not lowered for Linux");
                 }
                 std::filesystem::remove_all(game_root, remove_error);
                 return 0;

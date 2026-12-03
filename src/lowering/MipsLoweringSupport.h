@@ -59,6 +59,8 @@ MipsInstructionIr build_mips_instruction_ir(
     std::uint32_t address,
     std::uint32_t instruction);
 
+int mips_written_register(const MipsInstructionIr& instruction);
+
 std::uint32_t resolve_static_indirect_target(
     const std::vector<unsigned char>& data,
     std::uint32_t load_address,
