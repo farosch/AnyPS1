@@ -28,6 +28,6 @@ if (-not $SkipTests) {
 }
 $command = "python3 tools/verify_toolchain.py && cmake --preset $preset && " +
     "cmake --build --preset $preset --parallel$test"
-docker run --rm -v "${root}:/workspace" -w /workspace `
+docker run --rm -v "${root}:/work" -w /work `
     anyps1-toolchain:18.1.8 bash -lc $command
 exit $LASTEXITCODE

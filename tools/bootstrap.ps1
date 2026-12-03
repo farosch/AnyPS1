@@ -13,6 +13,6 @@ if (-not $VerifyOnly) {
     docker build -f (Join-Path $root ".devcontainer\Dockerfile") `
         -t anyps1-toolchain:18.1.8 $root
 }
-docker run --rm -v "${root}:/workspace" -w /workspace `
+docker run --rm -v "${root}:/work" -w /work `
     anyps1-toolchain:18.1.8 python3 tools/verify_toolchain.py
 exit $LASTEXITCODE

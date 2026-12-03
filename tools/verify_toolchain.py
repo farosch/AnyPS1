@@ -45,7 +45,12 @@ def package_version(command: str) -> str:
 
 def run_git(arguments: list[str], cwd: Path) -> str:
     completed = subprocess.run(
-        ["git", "-c", "safe.directory=*", *arguments],
+        [
+            "git",
+            "-c", "safe.directory=*",
+            "-c", "core.autocrlf=input",
+            *arguments,
+        ],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -56,22 +61,39 @@ def run_git(arguments: list[str], cwd: Path) -> str:
     return completed.stdout.strip()
 
 
+def run_submodule_git(
+        relative_path: str,
+        arguments: list[str]) -> str:
+    path = Path(relative_path)
+    return run_git(
+        [
+            f"--git-dir={ROOT / '.git' / 'modules' / path}",
+            f"--work-tree={ROOT / path}",
+            *arguments,
+        ],
+        ROOT)
+
+
 def verify_submodules(manifest: dict) -> None:
     for name, expected in manifest["submodules"].items():
         path = ROOT / expected["path"]
         if not (path / ".git").exists():
             raise RuntimeError(f"submodule is not checked out: {name}")
-        commit = run_git(["rev-parse", "HEAD"], path)
+        commit = run_submodule_git(
+            expected["path"], ["rev-parse", "HEAD"])
         if commit != expected["commit"]:
             raise RuntimeError(
                 f"{name} commit mismatch: expected {expected['commit']}, "
                 f"found {commit}")
-        tags = set(run_git(["tag", "--points-at", "HEAD"], path).splitlines())
+        tags = set(run_submodule_git(
+            expected["path"],
+            ["tag", "--points-at", "HEAD"]).splitlines())
         if expected["release"] not in tags:
             raise RuntimeError(
                 f"{name} release mismatch: {expected['release']} is not "
                 f"an exact tag for {commit}")
-        status = run_git(["status", "--porcelain"], path)
+        status = run_submodule_git(
+            expected["path"], ["status", "--porcelain"])
         if status:
             raise RuntimeError(f"{name} checkout is dirty")
 
