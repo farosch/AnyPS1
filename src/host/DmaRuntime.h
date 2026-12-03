@@ -109,6 +109,41 @@ struct DmaRuntime {
         if (interrupt_requested()) interrupt_status |= 8u;
     }
 
+    int transfer_otc(
+        uint32_t* ram,
+        uint32_t& interrupt_status)
+    {
+        constexpr uint32_t channel = 6u;
+        uint32_t& control = dma_channel_chcr[channel];
+        const uint32_t mode = (control >> 9u) & 3u;
+        const uint32_t source = dma_channel_source[channel];
+        const uint32_t word_count =
+            (dma_channel_bcr[channel] & 0xFFFFu) == 0u
+                ? 65536u
+                : dma_channel_bcr[channel] & 0xFFFFu;
+        if (ram == nullptr ||
+            mode != 0u ||
+            (source & 3u) != 0u ||
+            source >= 0x00200000u ||
+            word_count > (source >> 2u) + 1u) {
+            return 17;
+        }
+
+        uint32_t address = source;
+        for (uint32_t word = 0u; word < word_count; ++word) {
+            ram[address >> 2u] =
+                word + 1u == word_count
+                    ? 0x00FFFFFFu
+                    : address - 4u;
+            address -= 4u;
+        }
+        dma_channel_source[channel] = 0x00FFFFFFu;
+        dma_channel_words[channel] = word_count;
+        control &= ~0x11000000u;
+        complete(channel, interrupt_status);
+        return 0;
+    }
+
     template<class Spu>
     int transfer_spu(
         const uint32_t* ram,

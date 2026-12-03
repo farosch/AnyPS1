@@ -56,9 +56,11 @@
     remains distinct from transfer payload. GP0 `0x00` now preserves display
     state, and GP1 mode bits correctly distinguish NTSC/PAL, 15/24-bit color,
     and interlace so its 640x240 15-bit PAL loading frame is complete, clean,
-    and centered when the SDL window is resized. The current blocker is
-    continued menu/media progression and keyed SPU output, not timer polling,
-    GPU mode loss, or half-width scanout.
+    and centered when the SDL window is resized. Scripted Cross input advances
+    through repeated DMA6 OTC table clears, 738 presented frames, and 555
+    changed frames without a runtime gap in a fresh bounded run. The current
+    blocker is continued menu/media progression and keyed SPU output, not
+    timer polling, GPU mode loss, OTC transfer support, or half-width scanout.
   - **MGS discs 1–2:** stop on unsupported C0 `SysInitMemory` function `0x08`
     from `0x8009AECC`; implement the shared BIOS semantic state needed by this
     startup path.

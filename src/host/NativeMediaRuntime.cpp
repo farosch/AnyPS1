@@ -143,7 +143,7 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
 
 int NativeMediaRuntime::execute_dma_channel(
     std::uint32_t channel,
-    const std::uint32_t* ram,
+    std::uint32_t* ram,
     std::uint32_t* scratchpad)
 {
     if (channel >= 7u) return 17;
@@ -160,6 +160,8 @@ int NativeMediaRuntime::execute_dma_channel(
     } else if (channel == 4u) {
         status = DmaRuntime::transfer_spu(
             ram, static_cast<SpuRuntime&>(*this), interrupt_status);
+    } else if (channel == 6u) {
+        status = DmaRuntime::transfer_otc(ram, interrupt_status);
     } else if (channel == 2u) {
         std::uint32_t transferred_words = 0u;
         std::uint32_t transferred_nodes = 0u;

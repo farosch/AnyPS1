@@ -737,6 +737,10 @@ static uint32_t mix_native_spu_audio(){
                     }
                     return status;
                 }
+                if(channel==6u){
+                    return dma_runtime.transfer_otc(
+                        ram,mmio_state[0x70u>>2u]);
+                }
                 write_windows_trace("unsupported_dma_channel=",channel);
                 write_windows_trace("dma_channel_source=",dma_runtime.dma_channel_source[channel]);
                 write_windows_trace("dma_channel_bcr=",dma_runtime.dma_channel_bcr[channel]);

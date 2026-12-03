@@ -115,7 +115,7 @@ struct NativeMediaRuntime
     std::uint32_t spu_read(std::uint32_t address) const;
     int gpu_write(std::uint32_t address, std::uint32_t value);
     int execute_dma_channel(std::uint32_t channel,
-                            const std::uint32_t* ram,
+                            std::uint32_t* ram,
                             std::uint32_t* scratchpad = nullptr);
     int tick(std::uint32_t cycles);
     const std::uint16_t* gpu_vram_data() const;

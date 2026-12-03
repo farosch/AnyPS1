@@ -1468,6 +1468,42 @@ int main()
                         "failed DMA chain was marked completed");
                 }
             }
+            {
+                std::vector<std::uint32_t> otc_ram(
+                    524288u, 0xDEADBEEFu);
+                devices.write(0x1F8010E0u, 0x00000100u);
+                devices.write(0x1F8010E4u, 0x00000004u);
+                if (devices.write(
+                        0x1F8010E8u,
+                        0x11000002u,
+                        otc_ram.data()) != 0 ||
+                    otc_ram[0x100u >> 2u] != 0x000000FCu ||
+                    otc_ram[0x0FCu >> 2u] != 0x000000F8u ||
+                    otc_ram[0x0F8u >> 2u] != 0x000000F4u ||
+                    otc_ram[0x0F4u >> 2u] != 0x00FFFFFFu ||
+                    otc_ram[0x104u >> 2u] != 0xDEADBEEFu ||
+                    devices.dma_channel_words_value(6u) != 4u ||
+                    devices.dma_channel_source_value(6u) != 0x00FFFFFFu ||
+                    !devices.dma_channel_completed_value(6u) ||
+                    (devices.dma_channel_control_value(6u) &
+                        0x11000000u) != 0u) {
+                    throw std::runtime_error(
+                        "DMA6 OTC transfer did not build its ordering table");
+                }
+
+                devices.write(0x1F8010E0u, 0x00000004u);
+                devices.write(0x1F8010E4u, 0x00000003u);
+                if (devices.write(
+                        0x1F8010E8u,
+                        0x11000002u,
+                        otc_ram.data()) != 17 ||
+                    otc_ram[0x004u >> 2u] != 0xDEADBEEFu ||
+                    otc_ram[0x000u >> 2u] != 0xDEADBEEFu ||
+                    devices.dma_channel_completed_value(6u)) {
+                    throw std::runtime_error(
+                        "DMA6 OTC transfer did not reject an out-of-range table");
+                }
+            }
             devices.write(0x1F8010F4u, (1u << 23u) | (1u << 18u));
             {
                 std::vector<std::uint32_t> dma_ram(524288u, 0u);
