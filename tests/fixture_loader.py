@@ -47,6 +47,37 @@ def build_psx_exe(description: dict) -> bytes:
     return bytes(data)
 
 
+def build_relocated_overlay(description: dict) -> bytes:
+    length = int(description.get("length", 0))
+    header_offset = int(description.get("header_offset", 0))
+    label = description.get("label", "").encode("utf-8")
+    entries = description.get("entry_points")
+    regions = description.get("regions")
+    if (length <= 0x200000 or header_offset + 32 > length or
+            not 1 <= len(label) <= 23 or not isinstance(entries, list) or
+            len(entries) < 4 or not isinstance(regions, list)):
+        raise ValueError("invalid relocated overlay fixture description")
+    data = bytearray(length)
+    struct.pack_into("<I", data, header_offset, len(entries))
+    data[header_offset + 4:header_offset + 4 + len(label)] = label
+    for index, address in enumerate(entries):
+        value = int(address)
+        if not 0x80010000 <= value < 0x80200000 or value % 4:
+            raise ValueError("invalid relocated overlay entry point")
+        struct.pack_into("<I", data, header_offset + 28 + index * 4, value)
+    for region in regions:
+        offset = int(region["offset"])
+        words = region.get("words")
+        if not isinstance(words, list) or offset + len(words) * 4 > length:
+            raise ValueError("invalid relocated overlay region")
+        for index, word in enumerate(words):
+            value = int(word)
+            if not 0 <= value <= 0xFFFFFFFF:
+                raise ValueError("relocated overlay word outside uint32 range")
+            struct.pack_into("<I", data, offset + index * 4, value)
+    return bytes(data)
+
+
 def materialize(source: Path, output: Path) -> None:
     if output.exists():
         shutil.rmtree(output)
@@ -99,6 +130,10 @@ def materialize(source: Path, output: Path) -> None:
                 raise ValueError(f"words fixture contains non-uint32 value: {description_path}")
             target.write_bytes(
                 b"".join(struct.pack("<I", value) for value in values))
+        elif kind == "relocated_overlay":
+            target = target.with_suffix(".bin")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(build_relocated_overlay(description))
         else:
             raise ValueError(
                 f"unsupported fixture kind {kind!r}: {description_path}")

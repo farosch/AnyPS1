@@ -17,6 +17,8 @@ struct MipsExecutableOverlay {
     std::uint32_t entry_point = 0;
     std::uint32_t initial_gp = 0;
     std::uint32_t initial_sp = 0;
+    std::vector<std::uint32_t> entry_points;
+    bool raw_relocated = false;
     std::vector<unsigned char> data;
     std::string source_path;
 };

@@ -339,7 +339,8 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
                     payload_size);
             overlays.push_back(
                 {psx_load, psx_entry, psx_gp, psx_sp,
-                 std::move(payload), entry.path().string()});
+                 {psx_entry}, false, std::move(payload),
+                 entry.path().string()});
             continue;
         }
         std::uint32_t selected_base = 0u;
@@ -356,12 +357,218 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
         if (selected_base != 0u) {
             overlays.push_back(
                 {selected_base, entry_point, 0u, 0u,
-                 std::move(overlay_data),
+                 {entry_point}, false, std::move(overlay_data),
                  entry.path().string()});
         } else {
             diagnostics.push_back(
                 "overlay_ignored=" + entry.path().string() +
                 " reason=no-matching-indirect-entry");
+        }
+    }
+    return overlays;
+}
+
+std::vector<MipsExecutableOverlay> discover_relocated_guest_overlays(
+    const RelinkOptions& options,
+    const std::vector<unsigned char>& data,
+    std::uint32_t file_size,
+    std::vector<std::string>& diagnostics)
+{
+    std::vector<MipsExecutableOverlay> overlays;
+    const std::set<std::string> names =
+        guest_file_names(data, file_size);
+    if (options.target != TargetPlatform::Windows ||
+        options.input.empty()) {
+        return overlays;
+    }
+    std::filesystem::path root(options.input);
+    if (!std::filesystem::is_directory(root)) root = root.parent_path();
+    for (std::filesystem::recursive_directory_iterator iterator(
+             root, std::filesystem::directory_options::none),
+         end;
+         iterator != end;
+         ++iterator) {
+        const auto& entry = *iterator;
+        std::error_code error;
+        if (!entry.is_regular_file(error) || error) continue;
+        const std::string filename =
+            lower_ascii(entry.path().filename().string());
+        const bool referenced =
+            names.find(filename) != names.end();
+        const std::string extension =
+            entry.path().extension().string();
+        const std::string lowered_extension =
+            lower_ascii(extension);
+        if (!referenced &&
+            (filename == "disc.bin" || lowered_extension == ".str")) {
+            continue;
+        }
+        const std::uintmax_t file_length = entry.file_size(error);
+        if (error || file_length <= 0x00200000u ||
+            file_length > 0x40000000u) {
+            continue;
+        }
+        std::ifstream stream(entry.path(), std::ios::binary);
+        if (!stream) continue;
+        std::vector<unsigned char> container(
+            static_cast<std::size_t>(file_length));
+        stream.read(
+            reinterpret_cast<char*>(container.data()),
+            static_cast<std::streamsize>(container.size()));
+        if (stream.gcount() !=
+            static_cast<std::streamsize>(container.size())) {
+            continue;
+        }
+        for (std::uint64_t header_offset = 0u;
+             header_offset + 512u <= file_length;
+             header_offset += 2048u) {
+            const std::size_t header_index =
+                static_cast<std::size_t>(header_offset);
+            const std::uint32_t count =
+                read_u32(container, header_index);
+            if (count < 4u || count > 256u) continue;
+            bool has_label = false;
+            std::size_t label = 4u;
+            for (; label < 28u; ++label) {
+                const unsigned char value =
+                    container[header_index + label];
+                if (value == 0u) break;
+                if (value < 0x20u || value > 0x7Eu) break;
+                has_label = true;
+            }
+            if (!has_label || label == 4u || label == 28u) continue;
+            std::vector<std::uint32_t> entry_points;
+            for (std::uint32_t index = 0u;
+                 index < count &&
+                     header_offset + 28u + (index + 1u) * 4u <= file_length;
+                 ++index) {
+                const std::uint32_t address =
+                    read_u32(
+                        container,
+                        header_index + 28u + index * 4u);
+                if ((address & 3u) != 0u ||
+                    address < 0x80010000u ||
+                    address >= 0x80200000u) {
+                    break;
+                }
+                if (std::find(
+                        entry_points.begin(), entry_points.end(), address) ==
+                    entry_points.end()) {
+                    entry_points.push_back(address);
+                }
+            }
+            if (entry_points.size() < 4u) continue;
+            const std::uint32_t first_entry = entry_points.front();
+            std::uint32_t load_address = entry_points.front();
+            for (std::uint32_t address : entry_points) {
+                if (address < load_address) load_address = address;
+            }
+            load_address &= 0xFFFF0000u;
+            std::uint32_t highest_entry = load_address;
+            for (std::uint32_t address : entry_points) {
+                if (address > highest_entry) highest_entry = address;
+            }
+            const std::uint32_t overlay_size =
+                (highest_entry - load_address + 0x1FFFu) & ~0xFFFu;
+            if (overlay_size == 0u ||
+                overlay_size > 0x00200000u) {
+                continue;
+            }
+            constexpr std::uint64_t search_size = 0x20000u;
+            const std::uint64_t search_begin =
+                header_offset + 28u +
+                static_cast<std::uint64_t>(count) * 4u;
+            const std::uint64_t search_end =
+                std::min<std::uint64_t>(
+                    file_length, search_begin + search_size);
+            std::uint64_t best_offset = 0u;
+            std::size_t best_score = 0u;
+            for (std::uint64_t relative = 0u;
+                 search_begin + relative + 16u <= search_end;
+                 relative += 4u) {
+                const std::uint64_t candidate =
+                    search_begin + relative;
+                const std::int64_t map = static_cast<std::int64_t>(
+                    first_entry) - static_cast<std::int64_t>(candidate);
+                std::size_t score = 0u;
+                std::size_t boundaries = 0u;
+                for (std::uint32_t address : entry_points) {
+                    const std::int64_t offset =
+                        static_cast<std::int64_t>(address) - map;
+                    if (offset < static_cast<std::int64_t>(search_begin) ||
+                        offset + 16 >
+                            static_cast<std::int64_t>(search_end)) {
+                        continue;
+                    }
+                    const std::size_t local =
+                        static_cast<std::size_t>(offset);
+                    bool valid = true;
+                    for (std::size_t word = 0u; word < 4u; ++word) {
+                        const std::uint32_t raw_word =
+                            read_u32(container, local + word * 4u);
+                        if (word == 0u && raw_word == 0u) {
+                            valid = false;
+                            break;
+                        }
+                        const MipsInstructionIr instruction =
+                            build_mips_instruction_ir(
+                                address + static_cast<std::uint32_t>(
+                                    word * 4u),
+                                raw_word);
+                        if (!instruction.supported) {
+                            valid = false;
+                            break;
+                        }
+                    }
+                    if (valid) {
+                        ++score;
+                        if (local >= 8u) {
+                            const std::uint32_t previous =
+                                read_u32(container, static_cast<std::size_t>(
+                                    offset - 8));
+                            const std::uint32_t delay =
+                                read_u32(container, static_cast<std::size_t>(
+                                    offset - 4));
+                            if ((previous >> 26u) == 0u &&
+                                (previous & 63u) == 8u &&
+                                delay == 0u) {
+                                ++boundaries;
+                            }
+                        }
+                    }
+                }
+                const std::size_t weighted_score =
+                    score * 1024u + boundaries;
+                if (weighted_score > best_score) {
+                    best_score = weighted_score;
+                    best_offset = candidate;
+                }
+            }
+            if (best_score / 1024u <
+                entry_points.size() * 3u / 4u) {
+                continue;
+            }
+            const std::int64_t mapping = static_cast<std::int64_t>(
+                first_entry) - static_cast<std::int64_t>(best_offset);
+            const std::int64_t file_start =
+                static_cast<std::int64_t>(load_address) - mapping;
+            if (file_start < 0 ||
+                static_cast<std::uint64_t>(file_start) + overlay_size >
+                    file_length) {
+                continue;
+            }
+            std::vector<unsigned char> overlay_data(overlay_size, 0u);
+            std::copy_n(
+                container.begin() + static_cast<std::size_t>(file_start),
+                overlay_data.size(),
+                overlay_data.begin());
+            overlays.push_back(
+                {load_address, entry_points.front(), 0u, 0u,
+                 entry_points, true, std::move(overlay_data),
+                 entry.path().string()});
+            diagnostics.push_back(
+                "raw_overlay_discovered=" + entry.path().string() +
+                " load=0x" + std::to_string(load_address));
         }
     }
     return overlays;
@@ -791,10 +998,50 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
         }
     }
     if (discover_overlays) {
-        for (const MipsExecutableOverlay& overlay :
-             discover_guest_overlays(
-                 options, data, plan.file_size, plan.diagnostics)) {
-            const std::uint32_t entry = overlay.entry_point;
+        auto discovered = discover_guest_overlays(
+            options, data, plan.file_size, plan.diagnostics);
+        auto relocated = discover_relocated_guest_overlays(
+            options, data, plan.file_size, plan.diagnostics);
+        discovered.insert(
+            discovered.end(),
+            std::make_move_iterator(relocated.begin()),
+            std::make_move_iterator(relocated.end()));
+        for (const MipsExecutableOverlay& overlay : discovered) {
+            if (overlay.raw_relocated) {
+                plan.overlays.push_back(overlay);
+                constexpr std::uint32_t window_words = 16u;
+                const std::uint32_t word_count =
+                    static_cast<std::uint32_t>(
+                        overlay.data.size() / 4u);
+                for (std::uint32_t word = 0u;
+                     word + window_words <= word_count;
+                     ++word) {
+                    std::uint32_t supported = 0u;
+                    for (std::uint32_t index = 0u;
+                         index < window_words;
+                         ++index) {
+                        const std::uint32_t offset =
+                            (word + index) * 4u;
+                        const MipsInstructionIr instruction =
+                            build_mips_instruction_ir(
+                                overlay.load_address + offset,
+                                read_u32(overlay.data, offset));
+                        if (instruction.supported) ++supported;
+                    }
+                    if (supported < 14u) continue;
+                    const std::uint32_t offset = word * 4u;
+                    const std::uint32_t address =
+                        overlay.load_address + offset;
+                    const MipsInstructionIr instruction =
+                        build_mips_instruction_ir(
+                            address, read_u32(overlay.data, offset));
+                    if (!instruction.supported) continue;
+                    plan.leaders.insert(address);
+                    plan.emittable_leaders.insert(address);
+                }
+                plan.native_host_loop_required = true;
+                continue;
+            }
             std::vector<unsigned char> synthetic(
                 PSX_HEADER_SIZE + overlay.data.size(), 0u);
             synthetic[0] = 'P';
@@ -805,7 +1052,7 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
             synthetic[5] = 'E';
             synthetic[6] = 'X';
             synthetic[7] = 'E';
-            write_u32(synthetic, 0x10u, entry);
+            write_u32(synthetic, 0x10u, overlay.entry_point);
             write_u32(synthetic, 0x14u, overlay.initial_gp);
             write_u32(synthetic, 0x18u, overlay.load_address);
             write_u32(

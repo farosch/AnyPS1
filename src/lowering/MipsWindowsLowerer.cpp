@@ -7,6 +7,7 @@
 #include "diagnostics/DiagnosticReport.h"
 
 #include <cstdint>
+#include <algorithm>
 #include <iomanip>
 #include <set>
 #include <sstream>
@@ -172,6 +173,60 @@ void MipsWindowsLowerer::lower(
                  block_address < block_end;
                  block_address += 4u) {
                 if (!emitted_addresses.insert(block_address).second) continue;
+                std::vector<std::pair<std::uint32_t, MipsInstructionIr>>
+                    raw_variants;
+                for (const MipsExecutableOverlay& overlay : plan.overlays) {
+                    if (!overlay.raw_relocated ||
+                        block_address < overlay.load_address ||
+                        block_address + 4u >
+                            overlay.load_address + overlay.data.size()) {
+                        continue;
+                    }
+                    const std::uint32_t raw_offset =
+                        block_address - overlay.load_address;
+                    const std::uint32_t raw_word =
+                        static_cast<std::uint32_t>(
+                            overlay.data[raw_offset]) |
+                        (static_cast<std::uint32_t>(
+                            overlay.data[raw_offset + 1u]) << 8u) |
+                        (static_cast<std::uint32_t>(
+                            overlay.data[raw_offset + 2u]) << 16u) |
+                        (static_cast<std::uint32_t>(
+                            overlay.data[raw_offset + 3u]) << 24u);
+                    const MipsInstructionIr raw_instruction =
+                        build_mips_instruction_ir(block_address, raw_word);
+                    if (!raw_instruction.supported ||
+                        std::any_of(
+                            raw_variants.begin(), raw_variants.end(),
+                            [raw_word](const auto& variant) {
+                                return variant.first == raw_word;
+                            })) {
+                        continue;
+                    }
+                    raw_variants.emplace_back(raw_word, raw_instruction);
+                }
+                if (!raw_variants.empty()) {
+                    chunk << "{uint32_t runtime_word=ram[(0x"
+                          << std::hex << (block_address & 0x1FFFFCu)
+                          << std::dec << "u)>>2u];\n";
+                    for (const auto& variant : raw_variants) {
+                        chunk << "if(runtime_word==0x" << std::hex
+                              << variant.first << std::dec << "u){\n";
+                        chunk << "next_pc=0x" << std::hex << block_address
+                              << std::dec << "u+4u;\n";
+                        emit_windows_instruction_ir(
+                            chunk, variant.second);
+                        chunk << "if(delay_remaining==1u)return true;\n";
+                        chunk << "return true;}\n";
+                    }
+                    chunk << "write_windows_trace("
+                          << "\"unsupported_raw_overlay_pc=\",0x"
+                          << std::hex << block_address << std::dec
+                          << "u);write_windows_trace("
+                          << "\"unsupported_raw_overlay_word=\",runtime_word);"
+                          << "ExitProcess(16u);return true;}\n";
+                    continue;
+                }
                 std::uint32_t word = 0u;
                 if (!read_mips_planned_word(
                         plan, data, block_address, word)) {

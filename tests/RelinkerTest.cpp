@@ -1,6 +1,7 @@
 #include "relinker/Relinker.h"
 #include "lowering/MipsLowerer.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -79,7 +80,7 @@ int main(int argc, char** argv)
                 std::filesystem::copy_options::overwrite_existing);
             anyps1::RelinkOptions overlay_options;
             overlay_options.input = game_root_path;
-            overlay_options.target = anyps1::TargetPlatform::Linux;
+            overlay_options.target = anyps1::TargetPlatform::Windows;
             std::ifstream primary(input_path, std::ios::binary);
             const std::vector<unsigned char> primary_data{
                 std::istreambuf_iterator<char>(primary),
@@ -96,6 +97,29 @@ int main(int argc, char** argv)
                     "unreferenced executable-shaped file was discovered as an overlay");
             }
             if (overlay_provenance_only) {
+                const std::filesystem::path raw_overlay =
+                    std::filesystem::path(fixture_path).parent_path() /
+                    "native-relocated-overlay-data.bin";
+                std::filesystem::copy_file(
+                    raw_overlay,
+                    std::filesystem::path(game_root) / "RAW.DAT",
+                    std::filesystem::copy_options::overwrite_existing);
+                const anyps1::MipsExecutablePlan raw_plan =
+                    anyps1::build_mips_executable_plan(
+                        overlay_options, primary_data);
+                const auto raw = std::find_if(
+                    raw_plan.overlays.begin(),
+                    raw_plan.overlays.end(),
+                    [](const anyps1::MipsExecutableOverlay& candidate) {
+                        return candidate.raw_relocated;
+                    });
+                if (raw == raw_plan.overlays.end() ||
+                    raw->load_address != 0x80080000u ||
+                    raw_plan.emittable_leaders.find(0x80080500u) ==
+                        raw_plan.emittable_leaders.end()) {
+                    throw std::runtime_error(
+                        "relocated raw overlay was not lowered");
+                }
                 std::filesystem::remove_all(game_root, remove_error);
                 return 0;
             }
@@ -317,7 +341,10 @@ int main(int argc, char** argv)
                 std::filesystem::remove_all(game_root, remove_error);
                 return 0;
             }
-            throw std::runtime_error("native ELF artifact did not exit successfully");
+            throw std::runtime_error(
+                "native ELF artifact did not exit successfully (" +
+                std::to_string(exit_status) + "): " +
+                terminal_output);
         }
         if (terminal_output.find("AnyPS1 native executable diagnostics") == std::string::npos
             || terminal_output.find("target=linux") == std::string::npos

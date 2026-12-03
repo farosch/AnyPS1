@@ -34,8 +34,13 @@
     whole-sector transfer. HookEntryInt contexts keep the dedicated handler
     stack separate from the interrupted guest stack. Current runs then exit
     explicitly at undispatched PC `0x8008159C`, outside the statically lowered
-    executable. Add generic support for CD-loaded executable overlays before
-    continuing menu/input progression.
+    executable. Raw relocated executable modules found in referenced or
+    packaged data containers are now pre-lowered on Windows as runtime-verified
+    word variants, including internal entries and delay slots. Current native
+    runs execute that overlay, advance beyond the logo sequence, and remain
+    running through additional changed frames. Linux continues to fail
+    explicitly for these raw relocated modules. Continue tracing menu/input
+    and guest state progression toward the first gameplay frame.
   - **Tomorrow Never Dies:** remains in a timer-poll loop around
     `0x80016DD8` with GP1 setup only, no CD or input activity, and no GPU/SPU
     payload writes.
