@@ -209,6 +209,23 @@ class LoweringInventoryTest(unittest.TestCase):
             windows_text,
             "Windows XA decoding must compile the shared decoder directly",
         )
+        self.assertIn(
+            "accepts_audio_sector",
+            (ROOT / "src" / "host" / "CdStatusPort.h").read_text(
+                encoding="utf-8"),
+            "CD XA filtering must be shared by native runtimes",
+        )
+        self.assertIn(
+            "cd_port.accepts_audio_sector",
+            windows_text,
+            "Windows CD audio must use the shared XA filter selection",
+        )
+        self.assertIn(
+            "accepts_audio_sector",
+            (ROOT / "src" / "host" / "NativeHostRuntime.cpp").read_text(
+                encoding="utf-8"),
+            "Linux CD audio must use the shared XA filter selection",
+        )
         self.assertNotIn(
             "spu_voice_pitch_native",
             windows_text,

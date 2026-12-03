@@ -1950,6 +1950,31 @@ int main()
             port.write(0, 1, irq);
             port.write(3, 7, irq);
             port.write(0, 0, irq);
+            port.write(2, 3u, irq);
+            port.write(2, 5u, irq);
+            if (port.write(1, 0x0Du, irq) ||
+                !port.xa_filter_set ||
+                port.xa_file_filter != 3u ||
+                port.xa_channel_filter != 5u ||
+                !port.accepts_audio_sector(3u, 5u) ||
+                port.accepts_audio_sector(3u, 6u)) {
+                throw std::runtime_error(
+                    "CD XA SetFilter command failed");
+            }
+            (void)port.read(1);
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            if (port.write(1, 0x1Bu, irq) ||
+                !port.reading ||
+                port.drive_status != 0x22u) {
+                throw std::runtime_error(
+                    "CD XA ReadS command did not start streaming");
+            }
+            (void)port.read(1);
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
             const auto acknowledge = [&] {
                 (void)port.read(1);
                 port.write(0, 1, irq);

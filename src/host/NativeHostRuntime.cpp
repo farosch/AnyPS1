@@ -930,7 +930,8 @@ int NativeHostLoopRuntime::mmio_write(
         const std::uint32_t command = value & 0xFFu;
         const int status = impl_->devices.write(address, value);
         if (!status) {
-            if (command == 0x06u || command == 0x15u) {
+            if (command == 0x06u || command == 0x15u ||
+                command == 0x1Bu) {
                 impl_->cd_read_active = true;
                 impl_->cd_lba = impl_->devices.cd_port.next_lba;
             } else if (command == 0x08u || command == 0x09u) {
@@ -998,7 +999,9 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                     sector[15] == 2u &&
                     (sector[18] & 4u) != 0u &&
                     sector[12] >= 1u &&
-                    sector[12] <= 2u;
+                    sector[12] <= 2u &&
+                    impl_->devices.cd_port.accepts_audio_sector(
+                        sector[16], sector[17]);
                 const bool raw_sync =
                     disc_sector_size == 2352u &&
                     sector[0] == 0u &&

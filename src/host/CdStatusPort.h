@@ -28,6 +28,9 @@ struct CdStatusPort {
     bool muted = false;
     bool reading = false;
     unsigned next_lba = 0;
+    unsigned xa_file_filter = 0;
+    unsigned xa_channel_filter = 0;
+    bool xa_filter_set = false;
     unsigned char sector[2340]{};
     unsigned char fifo[2340]{};
     unsigned staged_size = 0;
@@ -235,7 +238,17 @@ struct CdStatusPort {
         response_count = response_cursor = 0;
         drive_status = response = 0;
         read_delay_cycles = 0;
+        xa_file_filter = xa_channel_filter = 0;
+        xa_filter_set = false;
         reading = data_requested = false;
+    }
+
+    bool accepts_audio_sector(
+        unsigned file,
+        unsigned channel) const
+    {
+        return !xa_filter_set ||
+            (file == xa_file_filter && channel == xa_channel_filter);
     }
 
     template<class ReadSector>
@@ -365,7 +378,8 @@ struct CdStatusPort {
                 if (msf[1] >= 60 || msf[2] >= 75) return 17;
                 location_frames = (msf[0] * 60u + msf[1]) * 75u + msf[2];
                 parameters = 0;
-            } else if (value == 6u || value == 0x15u) {
+            } else if (value == 6u || value == 0x15u ||
+                       value == 0x1bu) {
                 if (parameters || location_frames < 150u) return 17;
                 if (!reading) {
                     next_lba = location_frames - 150u;
@@ -377,6 +391,12 @@ struct CdStatusPort {
             } else if (value == 0x0eu) {
                 if (parameters != 1u) return 17;
                 mode = parameter_fifo[0];
+                parameters = 0;
+            } else if (value == 0x0du) {
+                if (parameters != 2u) return 17;
+                xa_file_filter = parameter_fifo[0];
+                xa_channel_filter = parameter_fifo[1];
+                xa_filter_set = true;
                 parameters = 0;
             } else if (value == 0x13u) {
                 if (parameters) return 17;
@@ -402,12 +422,14 @@ struct CdStatusPort {
                     to_bcd((absolute / 75u) % 60u));
                 parameters = 0;
             } else if ((value != 0u && value != 1u && value != 8u && value != 9u && value != 0x0au && value != 0x0bu &&
-                        value != 0x0cu && value != 0x13u) ||
+                        value != 0x0cu && value != 0x0du && value != 0x13u &&
+                        value != 0x1bu) ||
                        parameters) return 17;
             if (value == 9u || value == 0x0au) completing_command = value;
             if (value == 0x0bu || value == 0x0cu) muted = value == 0x0bu;
             response = drive_status;
-            if (value == 6u || value == 0x15u) drive_status = 0x22u;
+            if (value == 6u || value == 0x15u || value == 0x1bu)
+                drive_status = 0x22u;
             if (value == 8u || value == 9u) reading = false;
             if (value == 8u || value == 0x0au) {
                 reading = data_requested = false;

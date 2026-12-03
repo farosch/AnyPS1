@@ -107,6 +107,7 @@ void emit_windows_runtime_source(
     source << "uint32_t cd_counter_native;\n";
     source << "uint32_t spu_counter_native;\n";
     source << "uint32_t force_cd_audio_native;\n";
+    source << "uint32_t cd_last_file_native;\n";
     source << "uint32_t cd_last_channel_native;\n";
     source << "uint32_t cd_last_coding_native;\n";
     source << "uint32_t cd_last_mode_native;\n";
@@ -466,11 +467,11 @@ void emit_windows_runtime_source(
             if(raw_sync&&SetFilePointer(image,(long)(uint32_t)header_offset,&header_high,0)==(uint32_t)header_offset&&
                header_high==(long)(header_offset>>32u)&&
                ReadFile(image,header,sizeof(header),&count,0)&&count==sizeof(header)){
-                cd_last_channel_native=header[5];cd_last_mode_native=header[3];cd_last_submode_native=header[6];cd_last_coding_native=header[7];
-            }else{cd_last_channel_native=cd_last_mode_native=cd_last_submode_native=cd_last_coding_native=0u;}
+                cd_last_file_native=header[4];cd_last_channel_native=header[5];cd_last_mode_native=header[3];cd_last_submode_native=header[6];cd_last_coding_native=header[7];
+            }else{cd_last_file_native=cd_last_channel_native=cd_last_mode_native=cd_last_submode_native=cd_last_coding_native=0u;}
             cd_last_audio_track_native=!raw_sync;
         }else{
-            cd_last_channel_native=cd_last_mode_native=cd_last_submode_native=cd_last_coding_native=0u;
+            cd_last_file_native=cd_last_channel_native=cd_last_mode_native=cd_last_submode_native=cd_last_coding_native=0u;
             cd_last_audio_track_native=0u;
         }
         if(sector_stride==2352u&&(cd_last_submode_native&4u)!=0u)read_size=2328u;
@@ -497,7 +498,7 @@ static uint32_t queue_native_cd_audio(){
     runtime_audio_sector_native=cd_port.next_lba;
     uint32_t frames=0;
     int16_t left[735]{},right[735]{};
-    bool xa=cd_last_mode_native==2u&&(cd_last_submode_native&4u)!=0u;
+    bool xa=cd_last_mode_native==2u&&(cd_last_submode_native&4u)!=0u&&cd_port.accepts_audio_sector(cd_last_file_native,cd_last_channel_native);
     if(force_cd_audio_native){write_windows_trace("runtime_audio_mode=",cd_last_mode_native);write_windows_trace("runtime_audio_submode=",cd_last_submode_native);write_windows_trace("runtime_audio_coding=",cd_last_coding_native);}
     if(xa){
         anyps1::XaAudioFormat format;
