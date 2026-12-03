@@ -48,6 +48,15 @@ inline Ps1InterruptDispatchAction plan_ps1_interrupt_dispatch(
     return Ps1InterruptDispatchAction::Dispatch;
 }
 
+inline uint32_t select_ps1_interrupt_stack(
+    uint32_t hook_stack,
+    uint32_t interrupted_stack)
+{
+    return hook_stack < interrupted_stack
+        ? hook_stack
+        : interrupted_stack;
+}
+
 }
 
 #endif
