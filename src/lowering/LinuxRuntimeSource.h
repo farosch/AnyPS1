@@ -3,11 +3,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <iosfwd>
+#include <vector>
 
 namespace anyps1 {
 
 struct MipsExecutablePlan;
 struct NativeLoweringIr;
+struct WatchedRamRange;
 
 void emit_linux_runtime_prelude(
     std::ostream& source,
@@ -20,6 +22,6 @@ void emit_linux_instruction_body(
     const NativeLoweringIr& lowering_ir,
     std::uint32_t address,
     std::uint32_t instruction,
-    std::uint32_t trace_ram_address);
+    const std::vector<WatchedRamRange>& trace_ram_ranges);
 
 }

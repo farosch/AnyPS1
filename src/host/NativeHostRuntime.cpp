@@ -1286,6 +1286,24 @@ std::uint32_t NativeHostLoopRuntime::active_spu_voice_count() const
     return impl_->devices.active_spu_voice_count_value();
 }
 
+std::uint32_t NativeHostLoopRuntime::timer_current_value(
+    std::uint32_t timer) const
+{
+    return impl_->devices.timer_current_value(timer);
+}
+
+std::uint32_t NativeHostLoopRuntime::timer_mode_value(
+    std::uint32_t timer) const
+{
+    return impl_->devices.timer_mode_value(timer);
+}
+
+std::uint32_t NativeHostLoopRuntime::timer_target_value(
+    std::uint32_t timer) const
+{
+    return impl_->devices.timer_target_value(timer);
+}
+
 void NativeHostLoopRuntime::remove_cd()
 {
     impl_->cd_read_active = false;

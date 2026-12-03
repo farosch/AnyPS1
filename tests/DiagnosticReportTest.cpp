@@ -1,4 +1,5 @@
 #include "diagnostics/DiagnosticReport.h"
+#include "diagnostics/RuntimeDiagnostics.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -24,6 +25,41 @@ int main()
         plan.native_host_loop_required = true;
         plan.leaders.insert(0x80010000u);
         plan.leader_chunks.push_back({0x80010000u});
+
+        anyps1::DiagnosticConfiguration trace_configuration;
+        trace_configuration.active = true;
+        trace_configuration.json_lines = true;
+        trace_configuration.categories =
+            UINT64_MAX;
+        const std::string event =
+            anyps1::format_diagnostic_event(
+                trace_configuration,
+                anyps1::DiagnosticCategory::Irq,
+                "dispatch",
+                {
+                    {"pc", 0x80010000u, true},
+                    {"active", 1u, false},
+                });
+        if (event.find(
+                "\"schemaVersion\":1") == std::string::npos ||
+            event.find("\"category\":\"irq\"") == std::string::npos ||
+            event.find("\"pc\":\"0x80010000\"") == std::string::npos ||
+            event.find("\"active\":1") == std::string::npos) {
+            throw std::runtime_error(
+                "structured runtime diagnostic format is incomplete");
+        }
+        if (anyps1::diagnostic_category_from_prefix(
+                "runtime_timer_read") !=
+                anyps1::DiagnosticCategory::Timer ||
+            anyps1::diagnostic_category_from_prefix(
+                "runtime_bios_gap") !=
+                anyps1::DiagnosticCategory::Bios ||
+            !anyps1::diagnostic_category_enabled(
+                trace_configuration,
+                anyps1::DiagnosticCategory::Dma)) {
+            throw std::runtime_error(
+                "runtime diagnostic category mapping failed");
+        }
 
         anyps1::DiagnosticReport report{
             anyps1::TargetPlatform::Windows,

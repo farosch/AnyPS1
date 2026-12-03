@@ -382,6 +382,14 @@ void MipsLinuxLowerer::lower(
                     } else {
                         source << "movl $0, 8(%r12)\n";
                     }
+                    source << "movl $"
+                           << ((jump_target & 0xFF000000u) == 0xB0000000u
+                                   ? 0xB0u
+                                   : 0xC0u)
+                           << ", %edi\n";
+                    source << "movl bios_dispatch_function(%rip), %esi\n";
+                    source << "movl 8(%r12), %edx\n";
+                    source << "call anyps1_host_loop_trace_bios_result\n";
                     emit_label_jump(address + 8);
                 } else if (emittable_leaders.find(jump_target) !=
                            emittable_leaders.end()) {
@@ -548,6 +556,7 @@ void MipsLinuxLowerer::lower(
                 if (!emitted_dynamic_bios_labels) {
                     emitted_dynamic_bios_labels = true;
                 source << "bios_b0_dynamic:\n";
+                source << "movl $0xB0, bios_dispatch_vector(%rip)\n";
                 source << "movl $0xB0, %edi\n";
                 source << "movl bios_dispatch_function(%rip), %esi\n";
                 source << "leaq regs(%rip), %rdx\n";
@@ -675,6 +684,7 @@ void MipsLinuxLowerer::lower(
                         output << "jmp unsupported_bios_exit\n";
                     });
                 source << "bios_a0_dynamic:\n";
+                source << "movl $0xA0, bios_dispatch_vector(%rip)\n";
                 source << "movl $0xA0, %edi\n";
                 source << "movl bios_dispatch_function(%rip), %esi\n";
                 source << "leaq regs(%rip), %rdx\n";
@@ -854,6 +864,7 @@ void MipsLinuxLowerer::lower(
                         output << "jmp bios_dynamic_return\n";
                     });
                 source << "bios_c0_dynamic:\n";
+                source << "movl $0xC0, bios_dispatch_vector(%rip)\n";
                 source << "movl $0xC0, %edi\n";
                 source << "movl bios_dispatch_function(%rip), %esi\n";
                 source << "leaq regs(%rip), %rdx\n";
@@ -877,6 +888,10 @@ void MipsLinuxLowerer::lower(
                         output << "jmp unsupported_bios_exit\n";
                     });
                 source << "bios_dynamic_preserve_return:\n";
+                source << "movl bios_dispatch_vector(%rip), %edi\n";
+                source << "movl bios_dispatch_function(%rip), %esi\n";
+                source << "movl 8(%r12), %edx\n";
+                source << "call anyps1_host_loop_trace_bios_result\n";
                 source << "movl 124(%r12), %eax\n";
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
@@ -894,6 +909,10 @@ void MipsLinuxLowerer::lower(
                 source << "jmp indirect_jump\n";
                 source << "bios_dynamic_return:\n";
                 source << "movl $0, 8(%r12)\n";
+                source << "movl bios_dispatch_vector(%rip), %edi\n";
+                source << "movl bios_dispatch_function(%rip), %esi\n";
+                source << "xorl %edx, %edx\n";
+                source << "call anyps1_host_loop_trace_bios_result\n";
                 source << "movl 124(%r12), %eax\n";
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
@@ -995,6 +1014,7 @@ void MipsLinuxLowerer::lower(
             source << "movl %edx, %eax\n";
             source << "jmp " << dispatch_label << "\n";
             source << b0_label << ":\n";
+            source << "movl $0xB0, bios_dispatch_vector(%rip)\n";
             source << "movl $0xB0, %edi\n";
             source << "movl bios_dispatch_function(%rip), %esi\n";
             source << "leaq regs(%rip), %rdx\n";
@@ -1114,6 +1134,7 @@ void MipsLinuxLowerer::lower(
                     output << "jmp unsupported_bios_exit\n";
                 });
             source << a0_label << ":\n";
+            source << "movl $0xA0, bios_dispatch_vector(%rip)\n";
             source << "movl $0xA0, %edi\n";
             source << "movl bios_dispatch_function(%rip), %esi\n";
             source << "leaq regs(%rip), %rdx\n";
@@ -1271,6 +1292,7 @@ void MipsLinuxLowerer::lower(
                     output << "jmp unsupported_bios_exit\n";
                 });
             source << c0_label << ":\n";
+            source << "movl $0xC0, bios_dispatch_vector(%rip)\n";
             source << "movl $0xC0, %edi\n";
             source << "movl bios_dispatch_function(%rip), %esi\n";
             source << "leaq regs(%rip), %rdx\n";

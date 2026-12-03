@@ -26,6 +26,16 @@ int main()
 {
     try {
         {
+            constexpr std::uint32_t enabled_status = 0x40000401u;
+            constexpr std::uint32_t exception_status =
+                0x40000404u;
+            if (anyps1::enter_ps1_exception_status(enabled_status) !=
+                    exception_status ||
+                anyps1::restore_ps1_exception_status(exception_status) !=
+                    enabled_status) {
+                throw std::runtime_error(
+                    "PS1 exception status stack was not preserved by RFE");
+            }
             anyps1::CdStatusPort cd;
             cd.reading = true;
             cd.mode = 0xA0u;
@@ -64,6 +74,26 @@ int main()
                 reads != 2u) {
                 throw std::runtime_error(
                     "CD sector delivery ignored the media-rate interval");
+            }
+            cd.mode = 0xA0u;
+            cd.sector_size = 2340u;
+            cd.cursor = 0u;
+            cd.data_requested = true;
+            cd.read_delay_cycles = 0u;
+            for (unsigned byte = 0u; byte < 2059u; ++byte) {
+                (void)cd.read_data();
+            }
+            if (cd.sector_size != 2340u || !cd.data_requested) {
+                throw std::runtime_error(
+                    "XA CD payload completed before its user-data boundary");
+            }
+            (void)cd.read_data();
+            if (cd.sector_size != 0u || cd.cursor != 0u ||
+                cd.data_requested ||
+                cd.read_delay_cycles !=
+                    anyps1::CdStatusPort::double_speed_sector_tick_cycles) {
+                throw std::runtime_error(
+                    "XA CD payload did not discard the sector trailer");
             }
         }
         std::uint32_t normalized_guest_buffer = 0u;

@@ -44,7 +44,8 @@ void emit_windows_runtime_source(
     const std::uint32_t initial_pc = plan.initial_pc;
     const std::uint32_t initial_gp = plan.initial_gp;
     const std::uint32_t initial_sp = plan.initial_sp;
-    const std::uint32_t trace_ram_address = watched_ram_address();
+    const std::vector<WatchedRamRange> trace_ram_ranges =
+        watched_ram_ranges();
 
     source << "#include <stddef.h>\n";
     source << "#include <stdint.h>\n";
@@ -112,8 +113,25 @@ void emit_windows_runtime_source(
     source << "uint32_t cd_last_audio_track_native;\n";
     source << "uint32_t runtime_audio_sector_native=0xffffffffu;\n";
     source << "int16_t runtime_audio_interleaved_native[2048];\n";
-    source << "const uint32_t trace_ram_address_native=0x"
-           << std::hex << trace_ram_address << std::dec << "u;\n";
+    source << "const uint32_t trace_ram_start_native[]={";
+    if (trace_ram_ranges.empty()) source << "0u";
+    for (std::size_t index = 0u; index < trace_ram_ranges.size(); ++index) {
+        if (index != 0u) source << ",";
+        source << "0x" << std::hex << trace_ram_ranges[index].first
+               << std::dec << "u";
+    }
+    source << "};\n";
+    source << "const uint32_t trace_ram_end_native[]={";
+    if (trace_ram_ranges.empty()) source << "0u";
+    for (std::size_t index = 0u; index < trace_ram_ranges.size(); ++index) {
+        if (index != 0u) source << ",";
+        source << "0x" << std::hex << trace_ram_ranges[index].last
+               << std::dec << "u";
+    }
+    source << "};\n";
+    source << "static bool native_trace_ram_enabled(uint32_t address){for(uint32_t index=0;index<"
+           << trace_ram_ranges.size()
+           << "u;++index)if(address>=trace_ram_start_native[index]&&address<=trace_ram_end_native[index])return true;return false;}\n";
     source << "uint32_t trace_ram_last_value_native;\n";
     source << "uint32_t trace_ram_value_seen_native;\n";
     source << "void* native_file_handles[256];\n";
@@ -129,6 +147,18 @@ void emit_windows_runtime_source(
     source << "uint32_t trace_spu_native;\n";
     source << "uint32_t trace_input_native;\n";
     source << "uint32_t trace_bios_events_native;\n";
+    source << "uint32_t trace_json_native;\n";
+    source << "uint32_t trace_limit_native;\n";
+    source << "uint32_t trace_sample_native=1u;\n";
+    source << "uint32_t trace_event_count_native;\n";
+    source << "uint32_t trace_observed_event_count_native;\n";
+    source << "uint32_t trace_error_only_native;\n";
+    source << "char trace_categories_native[256];\n";
+    source << "char trace_file_path_native[1024];\n";
+    source << "void* trace_file_native;\n";
+    source << "uint32_t trace_recent_pcs_native[64];\n";
+    source << "uint32_t trace_recent_pc_count_native;\n";
+    source << "uint32_t trace_recent_pc_index_native;\n";
     source << "static int native_present_frame(void);\n";
     source << "uint32_t native_changed_frames, native_previous_checksum;\n";
     source << "uint32_t gpu_frame_native[524288];\n";
@@ -187,9 +217,70 @@ void emit_windows_runtime_source(
                << word << std::dec;
     }
     source << "};\n";
-    source << "extern \"C\" void write_windows_trace(const char* prefix,uint32_t value){\n";
-    source << "if(!trace_jumps_native&&prefix[0]=='j'&&((prefix[1]=='r'&&prefix[2]=='_')||(prefix[1]=='a'&&prefix[2]=='l'&&prefix[3]=='r'&&prefix[4]=='_')))return;\n";
-    source << "char text[48];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]='0';text[position++]='x';for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
+    source << R"(static bool native_contains(const char* text,const char* needle){
+        if(!text||!needle||!needle[0])return false;
+        unsigned needle_length=0;while(needle[needle_length])++needle_length;
+        for(unsigned index=0;text[index];++index){
+            unsigned match=0;while(match<needle_length&&text[index+match]&&text[index+match]==needle[match])++match;
+            if(match==needle_length)return true;
+        }
+        return false;
+    }
+    static const char* native_trace_category(const char* prefix){
+        if(native_contains(prefix,"irq"))return "irq";
+        if(native_contains(prefix,"timer"))return "timer";
+        if(native_contains(prefix,"dma"))return "dma";
+        if(native_contains(prefix,"cd"))return "cd";
+        if(native_contains(prefix,"bios"))return "bios";
+        if(native_contains(prefix,"gpu")||native_contains(prefix,"vram"))return "gpu";
+        if(native_contains(prefix,"spu")||native_contains(prefix,"audio"))return "spu";
+        if(native_contains(prefix,"pad")||native_contains(prefix,"input"))return "pad";
+        if(native_contains(prefix,"file"))return "file";
+        if(native_contains(prefix,"ram")||native_contains(prefix,"memory"))return "ram";
+        if(native_contains(prefix,"gap")||native_contains(prefix,"unsupported")||native_contains(prefix,"fault")||native_contains(prefix,"error"))return "error";
+        if(native_contains(prefix,"pc")||native_contains(prefix,"jump")||native_contains(prefix,"jalr"))return "cfg";
+        return "state";
+    }
+    static bool native_trace_enabled(const char* prefix){
+        if(trace_limit_native&&trace_event_count_native>=trace_limit_native)return false;
+        if(!trace_categories_native[0])return true;
+        if(native_contains(trace_categories_native,"all"))return true;
+        const char* category=native_trace_category(prefix);
+        if(trace_error_only_native&&category[0]!='e')return false;
+        return category[0]=='e'||native_contains(trace_categories_native,category);
+    }
+    extern "C" void write_windows_trace(const char* prefix,uint32_t value){
+        if(!trace_jumps_native&&prefix[0]=='j'&&((prefix[1]=='r'&&prefix[2]=='_')||(prefix[1]=='a'&&prefix[2]=='l'&&prefix[3]=='r'&&prefix[4]=='_')))return;
+        if(prefix[0]=='r'&&prefix[1]=='u'&&prefix[2]=='n'&&prefix[3]=='t'&&prefix[4]=='i'&&prefix[5]=='m'&&prefix[6]=='e'&&prefix[7]=='_'&&prefix[8]=='p'&&prefix[9]=='c'){
+            trace_recent_pcs_native[trace_recent_pc_index_native]=value;
+            trace_recent_pc_index_native=(trace_recent_pc_index_native+1u)&63u;
+            if(trace_recent_pc_count_native<64u)++trace_recent_pc_count_native;
+        }
+        if(!native_trace_enabled(prefix))return;
+        ++trace_observed_event_count_native;
+        if(native_trace_category(prefix)[0]!='e'&&
+           trace_observed_event_count_native%trace_sample_native)return;
+        ++trace_event_count_native;
+        char text[256];uint32_t position=0;
+        if(trace_json_native){
+            const char* pieces[]={"{\"schemaVersion\":1,\"category\":\"",native_trace_category(prefix),"\",\"event\":\"",prefix,"\",\"value\":\"0x"};
+            for(unsigned p=0;p<sizeof(pieces)/sizeof(pieces[0]);++p)for(unsigned i=0;pieces[p][i]&&position+1u<sizeof(text);++i)text[position++]=pieces[p][i];
+        }else{
+            while(prefix[position]){text[position]=prefix[position];++position;}
+            text[position++]='0';text[position++]='x';
+        }
+        for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}
+        if(trace_json_native){text[position++]='"';text[position++]='}';}
+        text[position++]='\n';
+        void* handle=trace_file_native&&trace_file_native!=(void*)-1?trace_file_native:GetStdHandle(0xfffffff5u);
+        uint32_t written=0;WriteFile(handle,text,position,&written,0);
+        if(native_trace_category(prefix)[0]=='e'&&!native_contains(prefix,"recent_pc")){
+            const uint32_t start=(trace_recent_pc_index_native+64u-trace_recent_pc_count_native)&63u;
+            for(uint32_t index=0;index<trace_recent_pc_count_native;++index)
+                write_windows_trace("runtime_error_recent_pc=",trace_recent_pcs_native[(start+index)&63u]);
+        }
+    }
+)";
     source << "#include \"host/CdStatusPort.h\"\n"
            << "static anyps1::CdStatusPort cd_port;\n";
     source << "#include \"host/DmaRuntime.h\"\n"
@@ -667,7 +758,7 @@ static void dispatch_pending_irq(){
     memcpy(irq_saved_regs[depth],regs,sizeof(regs));
     irq_saved_hi[depth]=hi_value;irq_saved_lo[depth]=lo_value;irq_saved_status[depth]=cop0[12];
     for(unsigned i=0;i<sizeof(jump_regs)/sizeof(jump_regs[0]);++i)regs[jump_regs[i]]=context[i];
-    regs[2]=1;pc=regs[31];next_pc=pc+4;cop0[12]&=~1u;
+    regs[2]=1;pc=regs[31];next_pc=pc+4;cop0[12]=anyps1::enter_ps1_exception_status(cop0[12]);
     ++irq_active;++irq_count;
 }
 static bool copy_guest_memory(uint32_t destination,uint32_t source,uint32_t size){
@@ -870,6 +961,15 @@ static bool compare_guest_strings_unbounded(
     return compare_guest_strings(first,second,sizeof(ram),result);
 }
 static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
+    if(trace_bios_events_native||native_contains(trace_categories_native,"bios")){
+        write_windows_trace("runtime_bios_call_vector=",vector);
+        write_windows_trace("runtime_bios_call_function=",function);
+        write_windows_trace("runtime_bios_call_pc=",pc);
+        write_windows_trace("runtime_bios_call_a0=",regs[4]);
+        write_windows_trace("runtime_bios_call_a1=",regs[5]);
+        write_windows_trace("runtime_bios_call_a2=",regs[6]);
+        write_windows_trace("runtime_bios_call_a3=",regs[7]);
+    }
     if(trace_bios_events_native&&vector==0xb0u&&
        (function>=0x07u&&function<=0x16u)){
         write_windows_trace("runtime_bios_event_function=",function);
@@ -1084,6 +1184,8 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         next_pc=resume;delay_remaining=0;return;
     }
     regs[2]=0;next_pc=resume;delay_remaining=0;
+    if(trace_bios_events_native||native_contains(trace_categories_native,"bios"))
+        write_windows_trace("runtime_bios_result=",regs[2]);
 }
 )";
     source << "extern \"C\" void native_execute_ir(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);\n";
@@ -1127,7 +1229,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "if(cop_rs==8u||cop_rs==12u){uint32_t take=((cop0[12]&1u)!=0u)==((rt&1u)!=0u);if(take){uint32_t branch_target=address+4u+(uint32_t)(int32_t)(int16_t)immediate*4u;pending_target=branch_target;delay_remaining=2u;}}\n";
     source << "else if(cop_rs==0u||cop_rs==2u)regs[rt]=cop0[cop_rd];\n";
     source << "else if(cop_rs==4u||cop_rs==6u)cop0[cop_rd]=regs[rt];\n";
-    source << "else if(cop_rs==16u){if(function==0x10u)cop0[12]&=~3u;else if(function==0x01u||function==0x02u||function==0x06u||function==0x08u){}else{write_windows_trace(\"unsupported_cop0_word=\",word);ExitProcess(16u);}}\n";
+    source << "else if(cop_rs==16u){if(function==0x10u)cop0[12]=anyps1::restore_ps1_exception_status(cop0[12]);else if(function==0x01u||function==0x02u||function==0x06u||function==0x08u){}else{write_windows_trace(\"unsupported_cop0_word=\",word);ExitProcess(16u);}}\n";
     source << "else{write_windows_trace(\"unsupported_cop0_word=\",word);ExitProcess(16u);}}\n";
     source << "return;\n";
     source << "case 11:\n";
@@ -1221,7 +1323,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             if(ea&(size_value-1u)){write_windows_trace(load?"unaligned_load_address=":"unaligned_store_address=",ea);ExitProcess(17u);return;}
             if(load)value=*cell>>shift;
             else{
-                if(trace_ram_address_native && ea==trace_ram_address_native){
+                if(native_trace_ram_enabled(ea)){
                     write_windows_trace("runtime_ram_store_pc=",address);
                     write_windows_trace("runtime_ram_store_address=",ea);
                     write_windows_trace("runtime_ram_store_value=",value);
@@ -1231,7 +1333,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                 return;
             }
         }
-        if(load&&trace_ram_address_native&&ea==trace_ram_address_native&&
+        if(load&&native_trace_ram_enabled(ea)&&
            (!trace_ram_value_seen_native||
             value!=trace_ram_last_value_native)){
             write_windows_trace("runtime_ram_load_pc=",address);
@@ -1404,6 +1506,13 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "char trace_irq_env[2];trace_irq_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_IRQ\",trace_irq_env,sizeof(trace_irq_env))!=0;\n";
     source << "char trace_spu_env[2];trace_spu_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_SPU\",trace_spu_env,sizeof(trace_spu_env))!=0;\n";
     source << "char trace_input_env[2];trace_input_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_INPUT\",trace_input_env,sizeof(trace_input_env))!=0;\n";
+    source << "char trace_format_env[16];const uint32_t trace_format_length=GetEnvironmentVariableA(\"ANYPS1_TRACE_FORMAT\",trace_format_env,sizeof(trace_format_env));trace_json_native=trace_format_length>=5u&&trace_format_env[0]=='j'&&trace_format_env[1]=='s';\n";
+    source << "char diagnostics_env[16];const uint32_t diagnostics_length=GetEnvironmentVariableA(\"ANYPS1_DIAGNOSTICS\",diagnostics_env,sizeof(diagnostics_env));if(diagnostics_length>=4u&&diagnostics_env[0]=='j'&&diagnostics_env[1]=='s'&&diagnostics_env[2]=='o'&&diagnostics_env[3]=='n')trace_json_native=1u;\n";
+    source << "GetEnvironmentVariableA(\"ANYPS1_TRACE_CATEGORIES\",trace_categories_native,sizeof(trace_categories_native));\n";
+    source << "char trace_level_env[16];const uint32_t trace_level_length=GetEnvironmentVariableA(\"ANYPS1_TRACE_LEVEL\",trace_level_env,sizeof(trace_level_env));trace_error_only_native=trace_level_length>=5u&&trace_level_env[0]=='e'&&trace_level_env[1]=='r';\n";
+    source << "char trace_limit_env[16];const uint32_t trace_limit_length=GetEnvironmentVariableA(\"ANYPS1_TRACE_LIMIT\",trace_limit_env,sizeof(trace_limit_env));for(uint32_t i=0;i<trace_limit_length&&i+1u<sizeof(trace_limit_env);++i)if(trace_limit_env[i]>='0'&&trace_limit_env[i]<='9')trace_limit_native=trace_limit_native*10u+(uint32_t)(trace_limit_env[i]-'0');else{trace_limit_native=0u;break;}\n";
+    source << "char trace_sample_env[16];const uint32_t trace_sample_length=GetEnvironmentVariableA(\"ANYPS1_TRACE_SAMPLE\",trace_sample_env,sizeof(trace_sample_env));if(trace_sample_length){uint32_t parsed=0;for(uint32_t i=0;i<trace_sample_length&&i+1u<sizeof(trace_sample_env);++i)if(trace_sample_env[i]>='0'&&trace_sample_env[i]<='9')parsed=parsed*10u+(uint32_t)(trace_sample_env[i]-'0');else{parsed=0;break;}if(parsed)trace_sample_native=parsed;}\n";
+    source << "const uint32_t trace_file_length=GetEnvironmentVariableA(\"ANYPS1_DIAGNOSTIC_FILE\",trace_file_path_native,sizeof(trace_file_path_native));if(trace_file_length&&trace_file_length<sizeof(trace_file_path_native)){trace_file_path_native[trace_file_length]=0;trace_file_native=CreateFileA(trace_file_path_native,0x40000000u,1u,0,2u,0x80,0);}\n";
     source << "char headless_env[2];char fast_headless_env[2];headless_native=GetEnvironmentVariableA(\"ANYPS1_TEST_HEADLESS\",headless_env,sizeof(headless_env))!=0;host_fast_headless_native=headless_native&&GetEnvironmentVariableA(\"ANYPS1_FAST_HEADLESS\",fast_headless_env,sizeof(fast_headless_env))!=0;\n";
     source << "cd_port.enable=anyps1::CdStatusPort::executable_entry_enable;\n";
     source << "if(trace_cd_native)write_windows_trace(\"runtime_cd_enable_init=\",cd_port.enable);\n";
@@ -1420,7 +1529,8 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "for(uint64_t steps=0;steps<1000000000u;++steps){\n";
     source << "#ifdef _WIN32\n";
     source << "if(((steps+1u)&((host_fast_headless_native||!headless_native)?0x7ffffu:1023u))==0u){\n";
-    source << "if(trace_ram_address_native)write_windows_trace(\"runtime_ram_sample_value=\",ram[(trace_ram_address_native&0x1ffffcu)>>2]);\n";
+    source << "if(" << trace_ram_ranges.size()
+           << "u)write_windows_trace(\"runtime_ram_sample_value=\",ram[(trace_ram_start_native[0]&0x1ffffcu)>>2]);\n";
     source << "runtime_vram_nonzero_native=0u;runtime_vram_checksum_native=2166136261u;for(uint32_t vram_index=0u;vram_index<524288u;++vram_index){uint16_t texel=gpu_vram_native[vram_index];if(texel!=0u){++runtime_vram_nonzero_native;runtime_vram_checksum_native^=(uint32_t)texel;runtime_vram_checksum_native*=16777619u;}}\n";
     source << "if(trace_gpu_native){uint32_t bounds_min_x=1024u,bounds_min_y=512u,bounds_max_x=0u,bounds_max_y=0u,display_nonzero=0u,quadrants[8]={};for(uint32_t bounds_y=0;bounds_y<512u;++bounds_y)for(uint32_t bounds_x=0;bounds_x<1024u;++bounds_x)if(gpu_vram_native[bounds_y*1024u+bounds_x]){if(bounds_x<bounds_min_x)bounds_min_x=bounds_x;if(bounds_x>bounds_max_x)bounds_max_x=bounds_x;if(bounds_y<bounds_min_y)bounds_min_y=bounds_y;if(bounds_y>bounds_max_y)bounds_max_y=bounds_y;++quadrants[(bounds_y>>8)*4u+(bounds_x>>8)];if(bounds_x>=gpu_display_x_native&&bounds_x<(gpu_display_x_native+gpu_display_width_native)&&bounds_y>=gpu_display_y_native&&bounds_y<(gpu_display_y_native+gpu_display_height_native))++display_nonzero;}write_windows_trace(\"runtime_vram_bounds=\",(bounds_min_y<<20u)|(bounds_max_y<<10u)|bounds_min_x);write_windows_trace(\"runtime_vram_bounds_xmax=\",bounds_max_x);write_windows_trace(\"runtime_display_nonzero=\",display_nonzero);for(uint32_t quadrant=0;quadrant<8u;++quadrant)write_windows_trace(\"runtime_vram_quadrant=\",(quadrant<<24u)|quadrants[quadrant]);}\n";
     source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_steps=\",(uint32_t)(steps+1));write_windows_trace(\"runtime_dma=\",dma_runtime.dma_write_count);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_bcr=\",dma_bcr_native);write_windows_trace(\"runtime_dma_chcr=\",dma_chcr_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";

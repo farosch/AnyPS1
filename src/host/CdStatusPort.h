@@ -1,12 +1,15 @@
 #ifndef ANYPS1_CD_STATUS_PORT_H
 #define ANYPS1_CD_STATUS_PORT_H
 
+#include "host/HostTiming.h"
+
 namespace anyps1 {
 
 struct CdStatusPort {
     // At PS-X EXE handoff the firmware CD driver has enabled INT1 through INT5.
     static constexpr unsigned executable_entry_enable = 0x1fu;
-    static constexpr unsigned double_speed_sector_tick_cycles = 131072u;
+    static constexpr unsigned double_speed_sector_tick_cycles =
+        HostTiming::native_frame_cycles * 2u / 5u;
     unsigned index = 0;
     unsigned enable = 0;
     unsigned flags = 0;
@@ -277,7 +280,11 @@ struct CdStatusPort {
     {
         if (!data_requested || !sector_size) return 0;
         const unsigned byte = fifo[cursor++];
-        if (cursor == sector_size) {
+        const unsigned payload_size =
+            (mode & 0x20u) != 0u && sector_size >= 2060u
+                ? 2060u
+                : sector_size;
+        if (cursor == payload_size) {
             sector_size = cursor = 0;
             data_requested = false;
             read_delay_cycles = sector_interval_cycles();

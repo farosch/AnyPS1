@@ -159,6 +159,9 @@ public:
     std::uint32_t audio_output_peak() const;
     std::uint64_t spu_dma_word_count() const;
     std::uint32_t active_spu_voice_count() const;
+    std::uint32_t timer_current_value(std::uint32_t timer) const;
+    std::uint32_t timer_mode_value(std::uint32_t timer) const;
+    std::uint32_t timer_target_value(std::uint32_t timer) const;
     void remove_cd();
     int vulkan_init(
         const std::string& title,

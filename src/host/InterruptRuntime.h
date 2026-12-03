@@ -5,6 +5,17 @@
 
 namespace anyps1 {
 
+inline uint32_t enter_ps1_exception_status(uint32_t status)
+{
+    return (status & ~0x3fu) |
+        ((status << 2u) & 0x3cu);
+}
+
+inline uint32_t restore_ps1_exception_status(uint32_t status)
+{
+    return (status & ~0x0fu) | ((status >> 2u) & 0x0fu);
+}
+
 enum class Ps1InterruptDispatchAction : uint8_t {
     None,
     Dispatch,

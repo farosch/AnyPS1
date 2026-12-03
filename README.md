@@ -190,6 +190,44 @@ The `native_playable_milestone` test is the minimum end-to-end acceptance
 milestone: relink, execute guest GPU writes, present a nonempty deterministic
 frame, and execute SPU DMA4 output with nonzero frames, voices, and peak audio.
 
+## Runtime diagnostics
+
+Relinked executables keep concise diagnostics by default. Detailed traces are
+opt-in and use the same categories and JSON-lines schema on Linux and Windows:
+
+```sh
+ANYPS1_TRACE_FORMAT=jsonl \
+ANYPS1_TRACE_LEVEL=debug \
+ANYPS1_TRACE_CATEGORIES=irq,timer,dma,cd,bios,gpu,spu,pad,file,cfg,ram,state \
+ANYPS1_TRACE_LIMIT=10000 \
+ANYPS1_TRACE_SAMPLE=1 \
+ANYPS1_DIAGNOSTIC_FILE=anyps1-runtime.jsonl \
+./game.elf
+```
+
+- `ANYPS1_DIAGNOSTICS=summary|verbose|json` controls the startup report.
+- `ANYPS1_TRACE_FORMAT=text|jsonl` controls runtime events.
+- `ANYPS1_TRACE_LEVEL=error|info|debug` filters ordinary events; errors are
+  retained.
+- `ANYPS1_TRACE_CATEGORIES=all|<comma-separated categories>` selects `irq`,
+  `timer`, `dma`, `cd`, `bios`, `gpu`, `spu`, `pad`, `file`, `cfg`, `ram`,
+  `state`, or `error`.
+- `ANYPS1_TRACE_LIMIT=<count>` bounds emitted events.
+- `ANYPS1_TRACE_SAMPLE=<count>` emits one out of every `count` non-error events.
+- `ANYPS1_DIAGNOSTIC_FILE=<path>` writes events to a report file.
+- `ANYPS1_TRACE_RAM_ADDRESS=<address[,address|address..address]>` instruments
+  targeted RAM addresses or inclusive ranges. Set it while relinking because
+  watch checks are emitted into the native artifact.
+
+JSON-lines events contain `schemaVersion`, `category`, `event`, and numeric
+fields. Hex-address fields use strings with a `0x` prefix. Events cover guest
+PC history and stall detection, indirect control flow, BIOS calls, IRQ
+entry/restore, MMIO deltas, timers, DMA direction/completion, CD reads,
+GPU/SPU/PAD state, guest files, faults, and unsupported runtime states. Fault
+reports include bounded recent-PC history. Existing variables such as
+`ANYPS1_TRACE_IRQ`, `ANYPS1_TRACE_GPU`, and `ANYPS1_TRACE_JUMPS` remain
+supported.
+
 ## Reference conversion validation
 
 The optional `tools/report_relink_gaps.py` helper scans locally extracted

@@ -473,6 +473,27 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux IRQ state must preserve MIPS load-delay scheduling",
         )
         self.assertIn(
+            "RuntimeDiagnostics.h",
+            (ROOT / "src" / "host" / "NativeHostAbi.cpp").read_text(
+                encoding="utf-8"),
+            "Linux host traces must use the shared runtime diagnostic schema",
+        )
+        self.assertIn(
+            "schemaVersion",
+            windows,
+            "Windows runtime traces must emit the shared JSON-lines schema",
+        )
+        self.assertIn(
+            "trace_categories_native",
+            windows,
+            "Windows diagnostics must support category filtering",
+        )
+        self.assertIn(
+            "native_trace_ram_enabled",
+            windows,
+            "Windows diagnostics must support RAM watch ranges",
+        )
+        self.assertIn(
             "auto emit_native_call",
             linux_text,
             "Linux native calls must preserve the guest stack pointer",
