@@ -38,15 +38,18 @@
     so unsupported-handle retries do not mask later guest event and menu/input
     progress. CD sectors observe a shared media-rate interval after each
     whole-sector transfer. HookEntryInt contexts keep the dedicated handler
-    stack separate from the interrupted guest stack. Current runs then exit
-    explicitly at undispatched PC `0x8008159C`, outside the statically lowered
-    executable. Raw relocated executable modules found in referenced or
-    packaged data containers are now pre-lowered on Windows as runtime-verified
-    word variants, including internal entries and delay slots. Current native
-    runs execute that overlay, advance beyond the logo sequence, and remain
-    running through additional changed frames. Linux continues to fail
-    explicitly for these raw relocated modules. Continue tracing menu/input
-    and guest state progression toward the first gameplay frame.
+    stack separate from the interrupted guest stack.     Raw relocated executable modules found in referenced or packaged data
+    containers are now discovered for both Linux and Windows, and Linux
+    preserves the PS1 load-delay-slot write that selects their initialized
+    register state. CD DMA3 can target scratchpad, SetFilter/ReadS stream XA
+    sectors, and Getparam/Getloc responses keep the loader synchronized.
+    Interrupt stacks are selected by physical address so scratchpad and KSEG
+    ranges do not overlap. Current Linux runs advance through 1,100+ changed
+    frames, 500+ linked-list transfers, 190+ polygons, and nonzero XA audio
+    without CD, VSync, load-time, or runtime gaps in a bounded 60-second run.
+    PAD/MMIO input remains uninitialized during that streamed sequence.
+    Continue tracing menu completion and guest input progression toward the
+    first gameplay frame.
   - **Tomorrow Never Dies:** advances through repeated IRQ dispatch, real
     24,592-word SPU-DMA upload, GPU linked-list traffic, 70+ changed frames,
     and sustained mixed-audio sampling. A standalone `0xFFFFFFFF` GP0 padding
