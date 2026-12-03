@@ -463,6 +463,16 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux RFE must restore the complete saved register context",
         )
         self.assertIn(
+            "interrupt_stack_selected",
+            linux_text,
+            "Linux IRQ dispatch must avoid overlapping the interrupted stack",
+        )
+        self.assertIn(
+            "anyps1::select_ps1_interrupt_stack",
+            windows_text,
+            "Windows IRQ dispatch must avoid overlapping the interrupted stack",
+        )
+        self.assertIn(
             'source << "addq $8, %rsp\\n";',
             linux_text,
             "Linux IRQ dispatch must remove its non-returning trampoline frame",
@@ -471,6 +481,27 @@ class LoweringInventoryTest(unittest.TestCase):
             "irq_saved_pending_load_valid",
             linux_text,
             "Linux IRQ state must preserve MIPS load-delay scheduling",
+        )
+        self.assertIn(
+            "RuntimeDiagnostics.h",
+            (ROOT / "src" / "host" / "NativeHostAbi.cpp").read_text(
+                encoding="utf-8"),
+            "Linux host traces must use the shared runtime diagnostic schema",
+        )
+        self.assertIn(
+            "schemaVersion",
+            windows,
+            "Windows runtime traces must emit the shared JSON-lines schema",
+        )
+        self.assertIn(
+            "trace_categories_native",
+            windows,
+            "Windows diagnostics must support category filtering",
+        )
+        self.assertIn(
+            "native_trace_ram_enabled",
+            windows,
+            "Windows diagnostics must support RAM watch ranges",
         )
         self.assertIn(
             "auto emit_native_call",
@@ -484,7 +515,7 @@ class LoweringInventoryTest(unittest.TestCase):
         )
         self.assertIn(
             'static const unsigned jump_regs[]='
-            '{31,29,30,16,17,18,19,20,21,22,23,28};',
+            '{31,28,29,16,17,18,19,20,21,22,23,30};',
             windows_text,
             "HookEntryInt contexts must use the dedicated stack register layout",
         )

@@ -81,6 +81,7 @@ ElfLinkResult ElfWriter::link(
     linker_args.push_back(build_dir + "/src/libanyps1_gte.a");
     linker_args.push_back(build_dir + "/src/libanyps1_host_media.a");
     linker_args.push_back(build_dir + "/src/libanyps1_host.a");
+    linker_args.push_back(build_dir + "/src/libanyps1_diagnostics.a");
     linker_args.push_back(build_dir + "/src/libanyps1_platform.a");
     linker_args.push_back(build_dir + "/src/libanyps1_input.a");
     linker_args.push_back(build_dir + "/src/libanyps1_gpu.a");

@@ -1,4 +1,5 @@
 #include "lowering/LinuxRuntimeSource.h"
+#include "lowering/NativeLoweringCommon.h"
 #include "diagnostics/DiagnosticReport.h"
 #include "host/BiosTableRuntime.h"
 #include "host/NativeHostRuntime.h"
@@ -162,7 +163,7 @@ void emit_linux_runtime_prelude(
     source << "native_call_expected_ra:\n.skip 8192\n";
     source << "bios_stub_memory:\n.skip 65536\n";
     source << "bios_dispatch_function:\n.skip 4\n";
-    source << "current_guest_pc:\n.skip 4\n";
+    source << "bios_dispatch_vector:\n.skip 4\n";    source << "current_guest_pc:\n.skip 4\n";
     source << "trace_source_pc:\n.skip 4\n";
     source << "trace_target_register:\n.skip 4\n";
     source << "trace_target_value:\n.skip 4\n";
@@ -341,6 +342,8 @@ void emit_linux_runtime_prelude(
     source << "syscall\n";
     source << "ret\n";
     source << ".extern anyps1_gte_execute\n";
+    source << ".extern anyps1_host_loop_trace_bios_call\n";
+    source << ".extern anyps1_host_loop_trace_bios_result\n";
     source << "indirect_jump:\n";
     source << "cmpl $0x100, %eax\n";
     source << "jb indirect_jump_table\n";
@@ -430,8 +433,12 @@ void emit_linux_runtime_prelude(
     source << "movl %ecx, 124(%r12)\n";
     source << "movl 4(%rbx), %ecx\n";
     source << "movl %ecx, 116(%r12)\n";
-    source << "movl 8(%rbx), %ecx\n";
-    source << "movl %ecx, 120(%r12)\n";
+    source << "movl %ecx, 112(%r12)\n";    source << "movl 8(%rbx), %ecx\n";
+    source << "cmpl 116(%r12), %ecx\n";
+    source << "jbe interrupt_stack_selected\n";
+    source << "movl 116(%r12), %ecx\n";
+    source << "interrupt_stack_selected:\n";
+    source << "movl %ecx, 116(%r12)\n";
     source << "movl 12(%rbx), %ecx\n";
     source << "movl %ecx, 64(%r12)\n";
     source << "movl 16(%rbx), %ecx\n";
@@ -450,7 +457,7 @@ void emit_linux_runtime_prelude(
     source << "movl %ecx, 92(%r12)\n";
     source << "movl 44(%rbx), %ecx\n";
     source << "movl %ecx, 112(%r12)\n";
-    source << "pushq %r10\n";
+    source << "movl %ecx, 120(%r12)\n";    source << "pushq %r10\n";
     source << "movl $2, %edi\n";
     source << "movl irq_buffer(%rip), %esi\n";
     source << "movl 124(%r12), %edx\n";
@@ -761,8 +768,8 @@ void emit_linux_runtime_prelude(
     source << "leaq ram(%rip), %rdi\n";
     source << "addq %rbx, %rdi\n";
     source << "movl 124(%r12), %eax\nmovl %eax, 0(%rdi)\n";
-    source << "movl 116(%r12), %eax\nmovl %eax, 4(%rdi)\n";
-    source << "movl 120(%r12), %eax\nmovl %eax, 8(%rdi)\n";
+    source << "movl 112(%r12), %eax\nmovl %eax, 4(%rdi)\n";
+    source << "movl 116(%r12), %eax\nmovl %eax, 8(%rdi)\n";
     source << "movl 64(%r12), %eax\nmovl %eax, 12(%rdi)\n";
     source << "movl 68(%r12), %eax\nmovl %eax, 16(%rdi)\n";
     source << "movl 72(%r12), %eax\nmovl %eax, 20(%rdi)\n";
@@ -771,7 +778,7 @@ void emit_linux_runtime_prelude(
     source << "movl 84(%r12), %eax\nmovl %eax, 32(%rdi)\n";
     source << "movl 88(%r12), %eax\nmovl %eax, 36(%rdi)\n";
     source << "movl 92(%r12), %eax\nmovl %eax, 40(%rdi)\n";
-    source << "movl 112(%r12), %eax\nmovl %eax, 44(%rdi)\n";
+    source << "movl 120(%r12), %eax\nmovl %eax, 44(%rdi)\n";
     source << "movl $0, %edi\n";
     source << "movl 16(%r12), %esi\n";
     source << "movl 124(%r12), %edx\n";
@@ -790,7 +797,7 @@ void emit_linux_instruction_body(
     const NativeLoweringIr& lowering_ir,
     std::uint32_t address,
     std::uint32_t instruction,
-    std::uint32_t trace_ram_address)
+    const std::vector<WatchedRamRange>& trace_ram_ranges)
 {
     const std::uint32_t file_size = plan.file_size;
     const std::uint32_t load_address = plan.load_address;
@@ -810,6 +817,25 @@ void emit_linux_instruction_body(
         const std::uint32_t shamt = (instruction >> 6) & 31u;
         const std::uint32_t immediate = instruction & 0xFFFFu;
         const std::uint32_t special = instruction & 63u;
+        const auto emit_watch_condition =
+            [&](const std::string& trace_done) {
+                for (std::size_t index = 0u;
+                     index < trace_ram_ranges.size();
+                     ++index) {
+                    const std::string next =
+                        trace_done + "_" + std::to_string(index);
+                    source << "cmpl $0x" << std::hex
+                           << trace_ram_ranges[index].first << std::dec
+                           << ", %ecx\n";
+                    source << "jb " << next << "\n";
+                    source << "cmpl $0x" << std::hex
+                           << trace_ram_ranges[index].last << std::dec
+                           << ", %ecx\n";
+                    source << "jbe 2f\n";
+                    source << next << ":\n";
+                }
+                source << "jmp " << trace_done << "\n2:\n";
+            };
         if (opcode == 0) {
             if (instruction == 0) return;
             if (special == 0x00) {
@@ -1447,11 +1473,14 @@ void emit_linux_instruction_body(
             else if (opcode == 0x23) source << "movl (%rbx,%rcx), %edx\n";
             else if (opcode == 0x24) source << "movzbl (%rbx,%rcx), %edx\n";
             else source << "movzwl (%rbx,%rcx), %edx\n";
-            if (trace_ram_address != 0u) {
-                source << "cmpl $0x" << std::hex << trace_ram_address
-                       << std::dec << ", %ecx\n";
-                source << "jne ram_load_trace_done_" << std::hex << address
-                       << std::dec << "\n";
+            if (!trace_ram_ranges.empty()) {
+                emit_watch_condition(
+                    "ram_load_trace_done_" +
+                    ([address] {
+                        std::ostringstream label;
+                        label << std::hex << address;
+                        return label.str();
+                    })());
                 source << "pushq %rdx\n";
                 source << "movl $" << address << ", %edi\n";
                 source << "movl %ecx, %esi\n";
@@ -1535,11 +1564,14 @@ void emit_linux_instruction_body(
             source << "jae memory_fault_exit\n";
             source << "leaq ram(%rip), %rbx\n";
             source << "scratch_store_" << std::hex << address << std::dec << ": \n";
-            if (trace_ram_address != 0u) {
-                source << "cmpl $0x" << std::hex << trace_ram_address
-                       << std::dec << ", %ecx\n";
-                source << "jne ram_trace_done_" << std::hex << address
-                       << std::dec << "\n";
+            if (!trace_ram_ranges.empty()) {
+                emit_watch_condition(
+                    "ram_trace_done_" +
+                    ([address] {
+                        std::ostringstream label;
+                        label << std::hex << address;
+                        return label.str();
+                    })());
                 source << "movl $" << address << ", %edi\n";
                 source << "movl %ecx, %esi\n";
                 source << "movl " << rt * 4 << "(%r12), %edx\n";
@@ -1830,4 +1862,5 @@ void emit_linux_instruction_body(
 }
 
 }
+
 

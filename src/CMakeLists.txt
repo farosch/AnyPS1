@@ -80,6 +80,7 @@ add_library(anyps1_memory
 
 add_library(anyps1_diagnostics
     diagnostics/DiagnosticReport.cpp
+    diagnostics/RuntimeDiagnostics.cpp
 )
 target_include_directories(anyps1_diagnostics PUBLIC ${CMAKE_SOURCE_DIR}/src)
 
@@ -116,6 +117,7 @@ target_link_libraries(anyps1_lowering PUBLIC anyps1_memory)
 target_link_libraries(anyps1_lowering PUBLIC anyps1_diagnostics)
 target_link_libraries(anyps1_host PUBLIC SDL3::SDL3)
 target_link_libraries(anyps1_host PUBLIC anyps1_input)
+target_link_libraries(anyps1_host PRIVATE anyps1_diagnostics)
 target_link_libraries(anyps1_host PUBLIC anyps1_gpu)
 target_link_libraries(anyps1_host PUBLIC anyps1_host_media)
 target_include_directories(anyps1_gpu PUBLIC

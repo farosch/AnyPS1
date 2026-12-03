@@ -1,6 +1,7 @@
 #include "lowering/MipsLoweringSupport.h"
 #include "lowering/MipsLowerer.h"
 #include "lowering/NativeLoweringIr.h"
+#include "lowering/NativeLoweringCommon.h"
 #include "format/PsExe.h"
 #include "relinker/Relinker.h"
 
@@ -41,6 +42,20 @@ void write_psx_field(
 int main()
 {
     try {
+        std::vector<anyps1::WatchedRamRange> watched_ranges;
+        if (!anyps1::parse_watched_ram_ranges(
+                "0x80100000,0x80100010..0x80100020",
+                watched_ranges) ||
+            watched_ranges.size() != 2u ||
+            watched_ranges[0].first != 0x00100000u ||
+            watched_ranges[0].last != 0x00100000u ||
+            watched_ranges[1].first != 0x00100010u ||
+            watched_ranges[1].last != 0x00100020u ||
+            anyps1::parse_watched_ram_ranges(
+                "0x80100020..0x80100010", watched_ranges)) {
+            throw std::runtime_error(
+                "RAM diagnostic watch ranges were not parsed");
+        }
         std::vector<unsigned char> sparse_data(
             anyps1::PSX_HEADER_SIZE + 520u);
         write_psx_field(sparse_data, 0x10u, 0x80010000u);

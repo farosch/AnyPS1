@@ -74,7 +74,14 @@ void anyps1_host_loop_trace_bios_gap(
 void anyps1_host_loop_trace_bios_stub(
     std::uint32_t vector,
     std::uint32_t function);
-void anyps1_host_loop_trace_mmio_store(
+void anyps1_host_loop_trace_bios_call(
+    std::uint32_t vector,
+    std::uint32_t function,
+    const std::uint32_t* registers);
+void anyps1_host_loop_trace_bios_result(
+    std::uint32_t vector,
+    std::uint32_t function,
+    std::uint32_t result);void anyps1_host_loop_trace_mmio_store(
     std::uint32_t guest_pc,
     std::uint32_t address,
     std::uint32_t value,
@@ -143,3 +150,4 @@ int anyps1_host_loop_vulkan_present();
 void anyps1_host_loop_shutdown();
 }
 }
+
