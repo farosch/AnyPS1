@@ -42,7 +42,8 @@ void MipsLinuxLowerer::lower(
     const std::set<std::uint32_t>& emittable_leaders =
         plan.emittable_leaders;
     const bool native_host_loop_required = plan.native_host_loop_required;
-    const std::uint32_t trace_ram_address = watched_ram_address();
+    const std::vector<WatchedRamRange> trace_ram_ranges =
+        watched_ram_ranges();
 
     const std::filesystem::path assembly = std::filesystem::path(options.output + ".native.s");
     const std::filesystem::path payload = std::filesystem::path(options.output + ".native.bin");
@@ -69,7 +70,7 @@ void MipsLinuxLowerer::lower(
         source << "movb $0, pending_load_valid(%rip)\n";
         emit_linux_instruction_body(
             source, plan, lowering_ir, address, instruction,
-            trace_ram_address);
+            trace_ram_ranges);
         source << "cmpb $0, previous_load_valid(%rip)\n";
         const std::string no_commit =
             "previous_load_skip_" + serial;
@@ -96,7 +97,7 @@ void MipsLinuxLowerer::lower(
             source << "movb $0, previous_load_valid(%rip)\n";
             emit_linux_instruction_body(
                 source, plan, lowering_ir, address, instruction,
-                trace_ram_address);
+                trace_ram_ranges);
             source << "movl $0, 0(%r12)\n";
         };
     std::set<std::uint32_t> emitted_delay_slots;
@@ -160,7 +161,6 @@ void MipsLinuxLowerer::lower(
             source << "call dispatch_pending_irq\n";
             source << "host_frame_tick_done_" << std::hex << address << std::dec << ":\n";
         }
-
         if (delay_slots.find(address) != delay_slots.end() &&
             emitted_delay_slots.find(address) == emitted_delay_slots.end()) {
             const MipsInstructionIr ir =
@@ -323,6 +323,16 @@ void MipsLinuxLowerer::lower(
                     } else {
                         source << "movl 36(%r12), %eax\n";
                     }
+                    source << "movl %eax, bios_dispatch_function(%rip)\n";
+                    source << "movl %eax, %esi\n";
+                    source << "movl $"
+                           << ((jump_target & 0xFF000000u) == 0xB0000000u
+                                   ? 0xB0u
+                                   : 0xC0u)
+                           << ", %edi\n";
+                    source << "leaq regs(%rip), %rdx\n";
+                    source << "call anyps1_host_loop_trace_bios_call\n";
+                    source << "movl bios_dispatch_function(%rip), %eax\n";
                     if ((jump_target & 0xFF000000u) == 0xB0000000u) {
                         emit_ps1_bios_dispatch(
                             source,
@@ -538,6 +548,10 @@ void MipsLinuxLowerer::lower(
                 if (!emitted_dynamic_bios_labels) {
                     emitted_dynamic_bios_labels = true;
                 source << "bios_b0_dynamic:\n";
+                source << "movl $0xB0, %edi\n";
+                source << "movl bios_dispatch_function(%rip), %esi\n";
+                source << "leaq regs(%rip), %rdx\n";
+                source << "call anyps1_host_loop_trace_bios_call\n";
                 emit_ps1_bios_dispatch(
                     source,
                     0xB0u,
@@ -647,7 +661,7 @@ void MipsLinuxLowerer::lower(
                             output << "jmp bios_dynamic_preserve_return\n6:\n";
                         } else if (function >= 0x07u && function <= 0x0du) {
                             output << "movl $1, 8(%r12)\n";
-                            output << "je bios_dynamic_return\n";
+                            output << "je bios_dynamic_preserve_return\n";
                         } else if (function == 0x37u ||
                                    (function >= 0x40u && function <= 0x43u) ||
                                    (function >= 0x12u && function <= 0x16u)) {
@@ -661,6 +675,10 @@ void MipsLinuxLowerer::lower(
                         output << "jmp unsupported_bios_exit\n";
                     });
                 source << "bios_a0_dynamic:\n";
+                source << "movl $0xA0, %edi\n";
+                source << "movl bios_dispatch_function(%rip), %esi\n";
+                source << "leaq regs(%rip), %rdx\n";
+                source << "call anyps1_host_loop_trace_bios_call\n";
                 emit_ps1_bios_dispatch(
                     source,
                     0xA0u,
@@ -836,6 +854,10 @@ void MipsLinuxLowerer::lower(
                         output << "jmp bios_dynamic_return\n";
                     });
                 source << "bios_c0_dynamic:\n";
+                source << "movl $0xC0, %edi\n";
+                source << "movl bios_dispatch_function(%rip), %esi\n";
+                source << "leaq regs(%rip), %rdx\n";
+                source << "call anyps1_host_loop_trace_bios_call\n";
                 emit_ps1_bios_dispatch(
                     source,
                     0xC0u,
@@ -973,6 +995,10 @@ void MipsLinuxLowerer::lower(
             source << "movl %edx, %eax\n";
             source << "jmp " << dispatch_label << "\n";
             source << b0_label << ":\n";
+            source << "movl $0xB0, %edi\n";
+            source << "movl bios_dispatch_function(%rip), %esi\n";
+            source << "leaq regs(%rip), %rdx\n";
+            source << "call anyps1_host_loop_trace_bios_call\n";
             emit_ps1_bios_dispatch(
                 source,
                 0xB0u,
@@ -1088,6 +1114,10 @@ void MipsLinuxLowerer::lower(
                     output << "jmp unsupported_bios_exit\n";
                 });
             source << a0_label << ":\n";
+            source << "movl $0xA0, %edi\n";
+            source << "movl bios_dispatch_function(%rip), %esi\n";
+            source << "leaq regs(%rip), %rdx\n";
+            source << "call anyps1_host_loop_trace_bios_call\n";
             emit_ps1_bios_dispatch(
                 source,
                 0xA0u,
@@ -1241,6 +1271,10 @@ void MipsLinuxLowerer::lower(
                     output << "jmp unsupported_bios_exit\n";
                 });
             source << c0_label << ":\n";
+            source << "movl $0xC0, %edi\n";
+            source << "movl bios_dispatch_function(%rip), %esi\n";
+            source << "leaq regs(%rip), %rdx\n";
+            source << "call anyps1_host_loop_trace_bios_call\n";
             emit_ps1_bios_dispatch(
                 source,
                 0xC0u,
