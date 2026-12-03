@@ -2,12 +2,19 @@
 #include "format/PsExe.h"
 #include "executable/PeWriter.h"
 #include "lowering/MipsLowerer.h"
+#include "diagnostics/DiagnosticReport.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <sstream>
+#include <iomanip>
+#include <chrono>
 #include <array>
 #include <stdexcept>
 #include <vector>
@@ -15,6 +22,112 @@
 namespace anyps1 {
 
 namespace {
+std::string json_escape(const std::string& value)
+{
+    std::ostringstream output;
+    output << '"';
+    for (const unsigned char character : value) {
+        if (character == '"' || character == '\\') {
+            output << '\\' << static_cast<char>(character);
+        } else if (character < 0x20u) {
+            output << "\\u" << std::hex << std::setw(4)
+                   << std::setfill('0') << static_cast<unsigned>(character)
+                   << std::dec;
+        } else {
+            output << static_cast<char>(character);
+        }
+    }
+    output << '"';
+    return output.str();
+}
+
+void hash_byte(std::uint64_t& hash, std::uint8_t byte)
+{
+    hash ^= byte;
+    hash *= 1099511628211ULL;
+}
+
+void hash_number(std::uint64_t& hash, std::uint64_t value)
+{
+    for (unsigned index = 0u; index < 8u; ++index) {
+        hash_byte(hash, static_cast<std::uint8_t>(value));
+        value >>= 8u;
+    }
+}
+
+void hash_bytes(
+    std::uint64_t& hash,
+    const std::vector<unsigned char>& data)
+{
+    hash_number(hash, data.size());
+    for (const unsigned char byte : data) {
+        hash_byte(hash, byte);
+    }
+}
+
+void hash_file(std::uint64_t& hash, const std::filesystem::path& path)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        throw std::runtime_error(
+            "cannot read cache identity file: " + path.string());
+    }
+    std::vector<unsigned char> bytes{
+        std::istreambuf_iterator<char>(input),
+        std::istreambuf_iterator<char>()};
+    hash_bytes(hash, bytes);
+}
+
+std::filesystem::path relinker_cache_directory(
+    const RelinkOptions& options)
+{
+    if (!options.cache_directory.empty()) {
+        return options.cache_directory;
+    }
+    const char* configured = std::getenv("ANYPS1_CACHE_DIR");
+    if (configured != nullptr && configured[0] != '\0') {
+        return configured;
+    }
+    return std::filesystem::temp_directory_path() / "anyps1-cache";
+}
+
+std::string relink_cache_key(
+    const RelinkOptions& options,
+    const std::vector<unsigned char>& data,
+    const MipsExecutablePlan& plan)
+{
+    std::uint64_t hash = 1469598103934665603ULL;
+    for (const unsigned char byte :
+         std::string("anyps1-relink-cache-v1")) {
+        hash_byte(hash, byte);
+    }
+    hash_number(hash, static_cast<std::uint64_t>(*options.target));
+    hash_number(hash, static_cast<std::uint64_t>(options.architecture));
+    std::error_code error;
+    const std::filesystem::path executable =
+        std::filesystem::canonical("/proc/self/exe", error);
+    if (error || !std::filesystem::is_regular_file(executable, error) ||
+        error) {
+        throw std::runtime_error(
+            "cannot identify relinker binary for deterministic cache");
+    }
+    hash_file(hash, executable);
+    hash_bytes(hash, data);
+    for (const MipsExecutableOverlay& overlay : plan.overlays) {
+        hash_number(hash, overlay.load_address);
+        hash_number(hash, overlay.entry_point);
+        hash_number(hash, overlay.raw_relocated ? 1u : 0u);
+        hash_bytes(hash, overlay.data);
+        hash_number(hash, overlay.entry_points.size());
+        for (const std::uint32_t entry : overlay.entry_points) {
+            hash_number(hash, entry);
+        }
+    }
+    std::ostringstream key;
+    key << std::hex << std::setw(16) << std::setfill('0') << hash;
+    return key.str();
+}
+
 void trim(std::string& value)
 {
     const auto first = value.find_first_not_of(" \t\r\n");
@@ -83,6 +196,26 @@ std::filesystem::path find_extracted_boot(
         }
     }
     throw std::runtime_error("extracted game has no boot PS-X EXE");
+}
+
+std::uint32_t manifest_boot_disc(const std::filesystem::path& root)
+{
+    std::ifstream manifest(root / "manifest.json");
+    if (!manifest) return 1u;
+    std::ostringstream text;
+    text << manifest.rdbuf();
+    const std::string contents = text.str();
+    const std::string key = "\"boot_disc\"";
+    const auto position = contents.find(key);
+    if (position == std::string::npos) return 1u;
+    const auto colon = contents.find(':', position + key.size());
+    if (colon == std::string::npos) return 1u;
+    const std::uint64_t value =
+        std::strtoull(contents.c_str() + colon + 1u, nullptr, 10);
+    return value > 0u && value <=
+        std::numeric_limits<std::uint32_t>::max()
+        ? static_cast<std::uint32_t>(value)
+        : 1u;
 }
 
 void create_output_parent(const std::string& output)
@@ -175,10 +308,113 @@ std::filesystem::path resolve_relink_input(const std::string& input)
     const std::filesystem::path path(input);
     if (std::filesystem::is_regular_file(path)) return path;
     if (std::filesystem::is_directory(path)) {
-        return find_extracted_boot(path);
+        const RelinkProject project = inspect_relink_project(path);
+        for (const RelinkDisc& disc : project.discs) {
+            if (disc.number == project.boot_disc) {
+                return disc.boot_executable;
+            }
+        }
+        throw std::runtime_error(
+            "game manifest boot disc has no executable");
     }
     throw std::runtime_error(
         "input extracted game path does not exist: " + input);
+}
+
+RelinkProject inspect_relink_project(const std::filesystem::path& input)
+{
+    RelinkProject project;
+    project.root = std::filesystem::is_directory(input)
+        ? input
+        : input.parent_path();
+    std::vector<std::pair<std::uint32_t, std::filesystem::path>> roots;
+    for (const auto& entry :
+         std::filesystem::directory_iterator(project.root)) {
+        if (!entry.is_directory()) continue;
+        const std::string name = entry.path().filename().string();
+        if (name.size() < 5u || name.compare(0u, 4u, "disc") != 0) continue;
+        char* end = nullptr;
+        const unsigned long number =
+            std::strtoul(name.c_str() + 4u, &end, 10);
+        if (end == name.c_str() + 4u || *end != '\0' ||
+            number == 0u ||
+            number > std::numeric_limits<std::uint32_t>::max()) {
+            continue;
+        }
+        roots.emplace_back(static_cast<std::uint32_t>(number), entry.path());
+    }
+    std::sort(roots.begin(), roots.end());
+    if (roots.empty()) {
+        project.discs.push_back({
+            1u,
+            project.root,
+            find_extracted_boot(project.root),
+        });
+    } else {
+        for (const auto& [number, root] : roots) {
+            project.discs.push_back({
+                number,
+                root,
+                find_extracted_boot(root),
+            });
+        }
+    }
+    project.boot_disc = manifest_boot_disc(project.root);
+    if (project.discs.empty() ||
+        std::none_of(
+            project.discs.begin(),
+            project.discs.end(),
+            [&project](const RelinkDisc& disc) {
+                return disc.number == project.boot_disc;
+            })) {
+        throw std::runtime_error(
+            "game project boot disc is not present");
+    }
+    return project;
+}
+
+std::string format_project_compatibility_report(
+    const std::filesystem::path& input,
+    TargetPlatform target)
+{
+    const RelinkProject project = inspect_relink_project(input);
+    std::ostringstream json;
+    json << "{\"schemaVersion\":1,"
+         << "\"bootDisc\":" << project.boot_disc << ",\"discs\":[";
+    bool first = true;
+    for (const RelinkDisc& disc : project.discs) {
+        if (!first) json << ',';
+        first = false;
+        json << "{\"number\":" << disc.number
+             << ",\"executable\":"
+             << json_escape(
+                    disc.boot_executable.lexically_relative(project.root)
+                        .generic_string())
+             << ',';
+        try {
+            std::ifstream input_file(
+                disc.boot_executable, std::ios::binary);
+            if (!input_file) {
+                throw std::runtime_error("cannot open boot executable");
+            }
+            const std::vector<unsigned char> data{
+                std::istreambuf_iterator<char>(input_file),
+                std::istreambuf_iterator<char>()};
+            RelinkOptions options;
+            options.input = disc.root.string();
+            options.target = target;
+            const MipsExecutablePlan plan =
+                build_mips_executable_plan(options, data);
+            json << "\"report\":"
+                 << format_diagnostic_report(
+                        {target, plan, {}, false}, "json");
+        } catch (const std::exception& error) {
+            json << "\"error\":" << json_escape(error.what());
+        }
+        json << '}';
+    }
+    json << "]}";
+    return json.str();
 }
 
 bool relink(RelinkOptions& options)
@@ -216,7 +452,64 @@ bool relink(RelinkOptions& options)
     if (load_address < 0x80000000 || load_address >= 0x80200000) throw std::runtime_error("PS-X EXE load address is outside PS1 KSEG0");
     if (initial_pc != 0 && (initial_pc < load_address || initial_pc >= load_address + file_size)) throw std::runtime_error("PS-X EXE entry point is outside the executable image");
 
+    const bool cache_disabled =
+        std::getenv("ANYPS1_DISABLE_CACHE") != nullptr;
+    std::filesystem::path cache_path;
+    if (!cache_disabled) {
+        const MipsExecutablePlan plan =
+            build_mips_executable_plan(resolved, data);
+        cache_path =
+            relinker_cache_directory(resolved) / relink_cache_key(
+                resolved, data, plan);
+        std::error_code cache_error;
+        if (std::filesystem::exists(cache_path, cache_error)) {
+            std::filesystem::copy_file(
+                cache_path,
+                resolved.output,
+                std::filesystem::copy_options::overwrite_existing,
+                cache_error);
+            if (cache_error) {
+                throw std::runtime_error(
+                    "cannot restore cached native executable: " +
+                    cache_error.message());
+            }
+            stage_extraction_package(input_path, resolved.output);
+            return true;
+        }
+        if (cache_error) {
+            throw std::runtime_error(
+                "cannot inspect native relinker cache: " +
+                cache_error.message());
+        }
+    }
     create_mips_lowerer(*resolved.target)->lower(resolved, data);
+    if (!cache_disabled) {
+        std::filesystem::create_directories(cache_path.parent_path());
+        const std::filesystem::path temporary =
+            cache_path.string() + ".tmp." +
+            std::to_string(
+                std::chrono::steady_clock::now()
+                    .time_since_epoch()
+                    .count());
+        std::error_code cache_error;
+        std::filesystem::copy_file(
+            resolved.output, temporary, cache_error);
+        if (cache_error) {
+            throw std::runtime_error(
+                "cannot stage native relinker cache entry: " +
+                cache_error.message());
+        }
+        std::filesystem::rename(temporary, cache_path, cache_error);
+        if (cache_error) {
+            std::filesystem::remove(temporary, cache_error);
+            cache_error.clear();
+            if (!std::filesystem::exists(cache_path, cache_error) ||
+                cache_error) {
+                throw std::runtime_error(
+                    "cannot publish native relinker cache entry");
+            }
+        }
+    }
     stage_extraction_package(input_path, resolved.output);
     return true;
 }

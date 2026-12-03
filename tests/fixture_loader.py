@@ -78,6 +78,57 @@ def build_relocated_overlay(description: dict) -> bytes:
     return bytes(data)
 
 
+def build_game_package(description: dict, target: Path) -> None:
+    discs = description.get("discs")
+    boot_disc = int(description.get("boot_disc", 1))
+    if (
+        not isinstance(discs, list)
+        or not discs
+        or not 1 <= boot_disc <= len(discs)
+    ):
+        raise ValueError("game package fixture requires valid discs and boot_disc")
+    target.mkdir(parents=True, exist_ok=True)
+    disc_manifests = []
+    for index, disc in enumerate(discs, start=1):
+        if not isinstance(disc, dict):
+            raise ValueError("game package disc description must be an object")
+        boot_name = str(disc.get("boot_entry", f"SCUS_{index:06d}.00"))
+        if Path(boot_name).name != boot_name:
+            raise ValueError("game package boot entry must be a file name")
+        executable = build_psx_exe(disc)
+        disc_root = target / f"disc{index}"
+        disc_root.mkdir()
+        (disc_root / boot_name).write_bytes(executable)
+        (disc_root / "SYSTEM.CNF").write_text(
+            f"BOOT=cdrom:\\{boot_name};1\n",
+            encoding="utf-8",
+        )
+        disc_manifest = {
+            "format": "AnyPS1 extracted disc",
+            "version": 1,
+            "boot_entry": boot_name,
+        }
+        (disc_root / "manifest.json").write_text(
+            json.dumps(disc_manifest, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        disc_manifests.append({
+            "number": index,
+            "manifest": f"disc{index}/manifest.json",
+            "boot_entry": boot_name,
+        })
+    (target / "manifest.json").write_text(
+        json.dumps({
+            "format": "AnyPS1 extracted game",
+            "version": 1,
+            "boot_disc": boot_disc,
+            "disc_count": len(discs),
+            "discs": disc_manifests,
+        }, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def materialize(source: Path, output: Path) -> None:
     if output.exists():
         shutil.rmtree(output)
@@ -134,6 +185,10 @@ def materialize(source: Path, output: Path) -> None:
             target = target.with_suffix(".bin")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(build_relocated_overlay(description))
+        elif kind == "game_package":
+            target = target.with_suffix("")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            build_game_package(description, target)
         else:
             raise ValueError(
                 f"unsupported fixture kind {kind!r}: {description_path}")

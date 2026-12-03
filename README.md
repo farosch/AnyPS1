@@ -149,6 +149,19 @@ and interrupt hooks. Set `ANYPS1_SDL3_DLL` to the SDL3 Windows runtime, or set
 `ANYPS1_SDL3_DIRECTORY` to a directory containing `SDL3.dll`, to stage the
 runtime beside `game.exe`.
 
+Inspect every disc independently without emitting native code:
+
+```sh
+./build/linux-x64/debug/anyps1 \
+    --analyze --target linux "/path/to/game-package"
+```
+
+The command emits one machine-readable compatibility report for each boot
+executable. The relinker also caches successfully generated native artifacts
+by target, relinker binary, primary executable, and discovered overlays.
+`ANYPS1_CACHE_DIR` selects the cache directory; set `ANYPS1_DISABLE_CACHE=1`
+for an uncached build.
+
 Native outputs select disc 1 from the neighboring package by default. Set
 `ANYPS1_DISC_NUMBER` to select another packaged disc. Without a package, the
 legacy runtime still accepts `ANYPS1_CD_RAW_TRACK`, `ANYPS1_DISC_IMAGE`, a
@@ -157,7 +170,10 @@ Guest `sim:` and `cdrom:` file paths are resolved case-insensitively in the
 selected package disc, the executable's working directory, and neighboring
 directories, including common `c:\bin\...` prefixes. Referenced payloads whose
 entry word matches an indirect RAM call slot are lowered as additional native
-code regions.
+code regions. Each overlay retains its own CFG and coverage statistics while
+its leaders are merged into the native output. The native Linux disc reader
+also accepts CUE sheets through `ANYPS1_DISC_IMAGE`, including separate
+binary and audio track files.
 
 ## Current status
 

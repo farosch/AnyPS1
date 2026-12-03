@@ -1,0 +1,26 @@
+{
+  "kind": "game_package",
+  "boot_disc": 2,
+  "discs": [
+    {
+      "kind": "psx_exe",
+      "boot_entry": "SCUS_000.01",
+      "header": {
+        "initial_pc": 2147549188,
+        "load_address": 2147549184,
+        "file_size": 8
+      },
+      "instructions": [0, 0]
+    },
+    {
+      "kind": "psx_exe",
+      "boot_entry": "SCUS_000.02",
+      "header": {
+        "initial_pc": 2147549188,
+        "load_address": 2147549184,
+        "file_size": 8
+      },
+      "instructions": [0, 0]
+    }
+  ]
+}

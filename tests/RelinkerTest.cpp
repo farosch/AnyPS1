@@ -92,7 +92,10 @@ int main(int argc, char** argv)
             if (overlay_plan.overlays.size() != 1u ||
                 std::filesystem::path(
                     overlay_plan.overlays.front().source_path).filename() !=
-                    "OVERLAY.BIN") {
+                    "OVERLAY.BIN" ||
+                overlay_plan.overlays.front().cfg.leaders.empty() ||
+                overlay_plan.overlays.front().cfg.emittable_leaders.empty() ||
+                overlay_plan.overlays.front().cfg.reachable_count == 0u) {
                 throw std::runtime_error(
                     "unreferenced executable-shaped file was discovered as an overlay");
             }

@@ -9,9 +9,88 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <cctype>
 #include <fcntl.h>
 #include <unistd.h>
 namespace anyps1 {
+namespace {
+std::string trim_copy(std::string value)
+{
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const auto last = value.find_last_not_of(" \t\r\n");
+    return value.substr(first, last - first + 1u);
+}
+
+std::string uppercase(std::string value)
+{
+    std::transform(
+        value.begin(),
+        value.end(),
+        value.begin(),
+        [](unsigned char character) {
+            return static_cast<char>(std::toupper(character));
+        });
+    return value;
+}
+
+bool parse_msf(const std::string& text, std::uint32_t& frame)
+{
+    std::uint32_t minutes = 0u;
+    std::uint32_t seconds = 0u;
+    std::uint32_t frames = 0u;
+    char trailing = '\0';
+    if (std::sscanf(
+            text.c_str(),
+            "%u:%u:%u%c",
+            &minutes,
+            &seconds,
+            &frames,
+            &trailing) != 3 ||
+        seconds >= 60u ||
+        frames >= 75u) {
+        return false;
+    }
+    frame = (minutes * 60u + seconds) * 75u + frames;
+    return true;
+}
+
+std::string cue_file_name(const std::string& line)
+{
+    const auto first_quote = line.find('"');
+    if (first_quote != std::string::npos) {
+        const auto last_quote = line.find('"', first_quote + 1u);
+        if (last_quote == std::string::npos) return {};
+        return line.substr(first_quote + 1u, last_quote - first_quote - 1u);
+    }
+    std::istringstream parser(trim_copy(line.substr(4u)));
+    std::string name;
+    parser >> name;
+    return name;
+}
+
+std::string cue_file_type(const std::string& line)
+{
+    const auto last_quote = line.find_last_of('"');
+    if (last_quote != std::string::npos) {
+        return uppercase(trim_copy(line.substr(last_quote + 1u)));
+    }
+    std::istringstream parser(trim_copy(line.substr(4u)));
+    std::string name;
+    std::string type;
+    parser >> name >> type;
+    return uppercase(type);
+}
+
+std::uint64_t checked_file_size(const std::filesystem::path& path)
+{
+    std::error_code error;
+    const auto size = std::filesystem::file_size(path, error);
+    if (error) return 0u;
+    return size;
+}
+}
+
 struct NativeFileRuntime::Impl {
     std::map<int, int> descriptors;
     int next_handle = 3;
@@ -218,6 +297,195 @@ bool DiscImageRuntime::open_disc(
     bool mode2,
     std::string& error)
 {
+    close_disc();
+    const std::filesystem::path input_path(bin_path);
+    if (uppercase(input_path.extension().string()) == ".CUE") {
+        std::ifstream cue(input_path);
+        if (!cue) {
+            error = "cannot open disc cue sheet";
+            return false;
+        }
+        std::filesystem::path current_file;
+        std::uint32_t file_base_lba = 0u;
+        std::uint32_t next_lba = 0u;
+        std::uint32_t last_file_index = 0u;
+        bool saw_file = false;
+        const auto finish_file = [&]() -> bool {
+            if (current_file.empty()) return true;
+            const std::uint64_t size = checked_file_size(current_file);
+            for (std::size_t index = last_file_index;
+                 index < tracks_.size();
+                 ++index) {
+                const std::uint64_t offset =
+                    static_cast<std::uint64_t>(
+                        tracks_[index].file_sector) *
+                    tracks_[index].sector_size;
+                if (offset > size ||
+                    (size - offset) % tracks_[index].sector_size != 0u) {
+                    error = "CUE track length is not sector-aligned";
+                    return false;
+                }
+                const std::uint32_t file_sectors =
+                    static_cast<std::uint32_t>(
+                        (size - offset) / tracks_[index].sector_size);
+                if (index + 1u < tracks_.size() &&
+                    tracks_[index + 1u].path == current_file.string()) {
+                    if (tracks_[index + 1u].file_sector <
+                        tracks_[index].file_sector) {
+                        error = "CUE track indexes are out of order";
+                        return false;
+                    }
+                    tracks_[index].sector_count =
+                        tracks_[index + 1u].file_sector -
+                        tracks_[index].file_sector;
+                } else {
+                    tracks_[index].sector_count = file_sectors;
+                }
+                const auto end =
+                    tracks_[index].start_lba +
+                    tracks_[index].sector_count;
+                next_lba = std::max(next_lba, end);
+                if (tracks_[index].sector_size == 0u ||
+                    tracks_[index].sector_count == 0u) {
+                    error = "CUE track has no readable sectors";
+                    return false;
+                }
+            }
+            return true;
+        };
+        std::string line;
+        while (std::getline(cue, line)) {
+            const std::string trimmed = trim_copy(line);
+            const std::string keyword = uppercase(trimmed);
+            if (keyword.rfind("FILE ", 0u) == 0u) {
+                if (!finish_file()) {
+                    close_disc();
+                    return false;
+                }
+                const std::string name = cue_file_name(trimmed);
+                if (name.empty() ||
+                    cue_file_type(trimmed) != "BINARY") {
+                    error = "CUE supports binary FILE entries only";
+                    close_disc();
+                    return false;
+                }
+                current_file = input_path.parent_path() / name;
+                if (!std::filesystem::is_regular_file(current_file)) {
+                    error = "CUE track file is missing: " +
+                        current_file.string();
+                    close_disc();
+                    return false;
+                }
+                file_base_lba = next_lba;
+                last_file_index = static_cast<std::uint32_t>(tracks_.size());
+                saw_file = true;
+                continue;
+            }
+            if (keyword.rfind("TRACK ", 0u) == 0u) {
+                if (current_file.empty()) {
+                    error = "CUE TRACK appears before FILE";
+                    close_disc();
+                    return false;
+                }
+                std::istringstream parser(trimmed);
+                std::string track_keyword;
+                std::uint32_t number = 0u;
+                std::string type;
+                parser >> track_keyword >> number >> type;
+                if (number == 0u ||
+                    number > track_starts_.size() ||
+                    (number > 1u && !saw_file) ||
+                    std::find_if(
+                        tracks_.begin(),
+                        tracks_.end(),
+                        [number](const Track& track) {
+                            return track.number == number;
+                        }) != tracks_.end()) {
+                    error = "CUE track number is invalid or duplicated";
+                    close_disc();
+                    return false;
+                }
+                const std::string upper_type = uppercase(type);
+                std::size_t sector_size = 0u;
+                if (upper_type == "AUDIO" ||
+                    upper_type == "MODE1/2352" ||
+                    upper_type == "MODE2/2352") {
+                    sector_size = 2352u;
+                } else if (upper_type == "MODE1/2048") {
+                    sector_size = 2048u;
+                } else {
+                    error = "unsupported CUE track type: " + type;
+                    close_disc();
+                    return false;
+                }
+                tracks_.push_back({
+                    current_file.string(),
+                    number,
+                    file_base_lba,
+                    0u,
+                    0u,
+                    sector_size,
+                });
+                continue;
+            }
+            if (keyword.rfind("INDEX ", 0u) == 0u) {
+                if (tracks_.empty()) {
+                    error = "CUE INDEX appears before TRACK";
+                    close_disc();
+                    return false;
+                }
+                std::istringstream parser(trimmed);
+                std::string index_keyword;
+                std::uint32_t index = 0u;
+                std::string msf;
+                parser >> index_keyword >> index >> msf;
+                std::uint32_t frame = 0u;
+                if (!parse_msf(msf, frame)) {
+                    error = "CUE INDEX timestamp is invalid";
+                    close_disc();
+                    return false;
+                }
+                if (index == 1u) {
+                    tracks_.back().file_sector = frame;
+                    tracks_.back().start_lba = file_base_lba + frame;
+                }
+                continue;
+            }
+            if (keyword.rfind("PREGAP ", 0u) == 0u ||
+                keyword.rfind("POSTGAP ", 0u) == 0u) {
+                error = "CUE pregap and postgap tracks are unsupported";
+                close_disc();
+                return false;
+            }
+        }
+        if (!finish_file()) {
+            close_disc();
+            return false;
+        }
+        if (tracks_.empty()) {
+            error = "CUE sheet has no tracks";
+            close_disc();
+            return false;
+        }
+        bin_path_ = input_path.string();
+        mode2_ = std::any_of(
+            tracks_.begin(),
+            tracks_.end(),
+            [](const Track& track) {
+                return track.sector_size == 2352u;
+            });
+        image_size_ = static_cast<std::uint64_t>(next_lba) *
+            (mode2_ ? 2352u : 2048u);
+        first_track_ = tracks_.front().number;
+        last_track_ = tracks_.back().number;
+        for (const Track& track : tracks_) {
+            if (track.number <= track_starts_.size()) {
+                track_starts_[track.number - 1u] = track.start_lba;
+            }
+        }
+        error.clear();
+        return true;
+    }
     std::ifstream disc(bin_path, std::ios::binary | std::ios::ate);
     if (!disc) {
         error = "cannot open disc image";
@@ -256,6 +524,14 @@ bool DiscImageRuntime::open_disc(
     bin_path_ = bin_path;
     mode2_ = mode2;
     image_size_ = static_cast<std::uint64_t>(image_size);
+    tracks_.push_back({
+        bin_path,
+        1u,
+        0u,
+        0u,
+        static_cast<std::uint32_t>(image_size_ / sector_size),
+        static_cast<std::size_t>(sector_size),
+    });
     first_track_ = last_track_ = 1u;
     track_starts_.fill(0u);
     const std::filesystem::path manifest_path =
@@ -327,28 +603,42 @@ bool DiscImageRuntime::read_sector(
     std::size_t size,
     std::string& error)
 {
-    if (bin_path_.empty() || data == nullptr || size == 0) {
+    if (tracks_.empty() || data == nullptr || size == 0) {
         error = "disc image read parameters are invalid";
         return false;
     }
+    const Track* track = nullptr;
+    for (const Track& candidate : tracks_) {
+        if (lba < candidate.start_lba) break;
+        if (lba < candidate.start_lba + candidate.sector_count) {
+            track = &candidate;
+            break;
+        }
+    }
+    if (track == nullptr) {
+        error = "disc sector read is outside disc image";
+        return false;
+    }
     const std::size_t sector_size =
-        mode2_ ? 2352u : 2048u;
+        track->sector_size;
+    const bool mode2 = sector_size == 2352u;
     const bool expand_user_sector =
-        !mode2_ && size == 2340u;
+        !mode2 && size == 2340u;
     const std::size_t read_size =
         expand_user_sector ? 2048u : size;
     const std::streamoff payload_offset =
-        mode2_
+        mode2
             ? (size == sector_size ? 0u :
                size == 2340u ? 12u : 24u)
             : 0u;
-    if ((!mode2_ && size > 2048u && !expand_user_sector) ||
-        (mode2_ && payload_offset + read_size > sector_size)) {
+    if ((!mode2 && size > 2048u && !expand_user_sector) ||
+        (mode2 && payload_offset + read_size > sector_size)) {
         error = "disc sector buffer is too large";
         return false;
     }
     const std::uint64_t absolute_sector =
-        static_cast<std::uint64_t>(lba);
+        static_cast<std::uint64_t>(
+            track->file_sector + lba - track->start_lba);
     if (absolute_sector > (std::numeric_limits<std::uint64_t>::max() /
                            sector_size)) {
         error = "disc sector LBA overflow";
@@ -359,16 +649,18 @@ bool DiscImageRuntime::read_sector(
         payload_offset;
     const std::size_t destination_offset =
         expand_user_sector ? 12u : 0u;
-    if (sector_offset < 0 ||
-        static_cast<std::uint64_t>(
-            sector_offset + static_cast<std::streamoff>(read_size)) >
-        image_size_) {
+    if (sector_offset < 0) {
         error = "disc sector read is outside disc image";
         return false;
     }
-    std::ifstream disc(bin_path_, std::ios::binary);
+    std::ifstream disc(track->path, std::ios::binary | std::ios::ate);
     if (!disc) {
         error = "cannot reopen disc image";
+        return false;
+    }
+    const std::streamoff track_size = disc.tellg();
+    if (sector_offset + static_cast<std::streamoff>(read_size) > track_size) {
+        error = "disc sector read is outside disc image";
         return false;
     }
     disc.seekg(sector_offset);
@@ -399,6 +691,10 @@ void DiscImageRuntime::close_disc()
 {
     bin_path_.clear();
     image_size_ = 0;
+    tracks_.clear();
+    track_starts_.fill(0u);
+    first_track_ = last_track_ = 1u;
+    mode2_ = false;
 }
 
 bool DiscImageRuntime::is_open() const
@@ -430,14 +726,14 @@ std::uint32_t DiscImageRuntime::track_sector(std::uint32_t track) const
 
 std::uint32_t DiscImageRuntime::sector_count() const
 {
-    const std::uint64_t sector_size = mode2_ ? 2352u : 2048u;
-    return static_cast<std::uint32_t>(
-        image_size_ / sector_size);
+    return tracks_.empty()
+        ? 0u
+        : tracks_.back().start_lba + tracks_.back().sector_count;
 }
 
 std::size_t DiscImageRuntime::sector_size() const
 {
-    return mode2_ ? 2352u : 2048u;
+    return tracks_.empty() ? 0u : tracks_.front().sector_size;
 }
 
 }

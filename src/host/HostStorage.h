@@ -8,6 +8,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 namespace anyps1 {
 
@@ -60,6 +61,15 @@ private:
 
 class DiscImageRuntime {
 public:
+    struct Track {
+        std::string path;
+        std::uint32_t number = 0u;
+        std::uint32_t start_lba = 0u;
+        std::uint32_t file_sector = 0u;
+        std::uint32_t sector_count = 0u;
+        std::size_t sector_size = 0u;
+    };
+
     bool open_disc(
         const std::string& bin_path,
         bool mode2,
@@ -82,6 +92,7 @@ private:
     std::string bin_path_;
     bool mode2_ = false;
     std::uint64_t image_size_ = 0;
+    std::vector<Track> tracks_;
     std::uint32_t first_track_ = 1u;
     std::uint32_t last_track_ = 1u;
     std::array<std::uint32_t, 100u> track_starts_{};

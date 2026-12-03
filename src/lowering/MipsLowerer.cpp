@@ -340,7 +340,7 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
             overlays.push_back(
                 {psx_load, psx_entry, psx_gp, psx_sp,
                  {psx_entry}, false, std::move(payload),
-                 entry.path().string()});
+                 entry.path().string(), {}});
             continue;
         }
         std::uint32_t selected_base = 0u;
@@ -358,7 +358,7 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
             overlays.push_back(
                 {selected_base, entry_point, 0u, 0u,
                  {entry_point}, false, std::move(overlay_data),
-                 entry.path().string()});
+                 entry.path().string(), {}});
         } else {
             diagnostics.push_back(
                 "overlay_ignored=" + entry.path().string() +
@@ -565,7 +565,7 @@ std::vector<MipsExecutableOverlay> discover_relocated_guest_overlays(
             overlays.push_back(
                 {load_address, entry_points.front(), 0u, 0u,
                  entry_points, true, std::move(overlay_data),
-                 entry.path().string()});
+                 entry.path().string(), {}});
             diagnostics.push_back(
                 "raw_overlay_discovered=" + entry.path().string() +
                 " load=0x" + std::to_string(load_address));
@@ -1006,9 +1006,8 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
             discovered.end(),
             std::make_move_iterator(relocated.begin()),
             std::make_move_iterator(relocated.end()));
-        for (const MipsExecutableOverlay& overlay : discovered) {
+        for (MipsExecutableOverlay overlay : discovered) {
             if (overlay.raw_relocated) {
-                plan.overlays.push_back(overlay);
                 constexpr std::uint32_t window_words = 16u;
                 const std::uint32_t word_count =
                     static_cast<std::uint32_t>(
@@ -1036,9 +1035,17 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                         build_mips_instruction_ir(
                             address, read_u32(overlay.data, offset));
                     if (!instruction.supported) continue;
+                    overlay.cfg.leaders.insert(address);
+                    overlay.cfg.emittable_leaders.insert(address);
                     plan.leaders.insert(address);
                     plan.emittable_leaders.insert(address);
                 }
+                overlay.cfg.reachable_count =
+                    static_cast<std::uint32_t>(
+                        overlay.cfg.emittable_leaders.size());
+                overlay.cfg.supported_count =
+                    overlay.cfg.reachable_count;
+                plan.overlays.push_back(std::move(overlay));
                 plan.native_host_loop_required = true;
                 continue;
             }
@@ -1067,7 +1074,24 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
             const MipsExecutablePlan overlay_plan =
                 build_mips_executable_plan_impl(
                     options, synthetic, false);
-            plan.overlays.push_back(overlay);
+            overlay.cfg.unsupported_count =
+                overlay_plan.unsupported_count;
+            overlay.cfg.reachable_count =
+                overlay_plan.reachable_count;
+            overlay.cfg.supported_count =
+                overlay_plan.supported_count;
+            overlay.cfg.embedded_data_count =
+                overlay_plan.embedded_data_count;
+            overlay.cfg.unknown_region_count =
+                overlay_plan.unknown_region_count;
+            overlay.cfg.call_edges = overlay_plan.call_edges;
+            overlay.cfg.unresolved_indirect_transfers =
+                overlay_plan.unresolved_indirect_transfers;
+            overlay.cfg.leaders = overlay_plan.leaders;
+            overlay.cfg.delay_slots = overlay_plan.delay_slots;
+            overlay.cfg.emittable_leaders =
+                overlay_plan.emittable_leaders;
+            plan.overlays.push_back(std::move(overlay));
             plan.diagnostics.insert(
                 plan.diagnostics.end(),
                 overlay_plan.diagnostics.begin(),

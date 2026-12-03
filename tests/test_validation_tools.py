@@ -50,31 +50,39 @@ class ReproducibilityTest(unittest.TestCase):
             self.fail("required build artifacts are not available")
 
         hashes = []
-        for run in range(2):
-            with tempfile.TemporaryDirectory(prefix="anyps1-repro-") as temp:
-                folder = Path(temp)
-                (folder / "SCUS_941.63").write_bytes(fixture.read_bytes())
-                (folder / "SYSTEM.CNF").write_text(
-                    "BOOT=cdrom:\\SCUS_941.63;1\n",
-                    encoding="utf-8",
-                )
-                completed = subprocess.run(
-                    [
-                        str(relinker),
-                        "--target",
-                        "windows" if os.name == "nt" else "linux",
-                        str(folder),
-                    ],
-                    capture_output=True,
-                    check=False,
-                )
-                self.assertEqual(completed.returncode, 0)
-                artifact = folder / (
-                    "game.exe" if os.name == "nt" else "game.elf")
-                self.assertTrue(artifact.is_file())
-                hashes.append(
-                    hashlib.sha256(artifact.read_bytes()).hexdigest())
-        self.assertEqual(hashes[0], hashes[1])
+        with tempfile.TemporaryDirectory(prefix="anyps1-cache-") as cache:
+            cache_directory = Path(cache)
+            for run in range(2):
+                with tempfile.TemporaryDirectory(prefix="anyps1-repro-") as temp:
+                    folder = Path(temp)
+                    (folder / "SCUS_941.63").write_bytes(fixture.read_bytes())
+                    (folder / "SYSTEM.CNF").write_text(
+                        "BOOT=cdrom:\\SCUS_941.63;1\n",
+                        encoding="utf-8",
+                    )
+                    completed = subprocess.run(
+                        [
+                            str(relinker),
+                            "--target",
+                            "windows" if os.name == "nt" else "linux",
+                            str(folder),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        env={
+                            **os.environ,
+                            "ANYPS1_CACHE_DIR": str(cache_directory),
+                        },
+                    )
+                    self.assertEqual(completed.returncode, 0)
+                    artifact = folder / (
+                        "game.exe" if os.name == "nt" else "game.elf")
+                    self.assertTrue(artifact.is_file())
+                    hashes.append(
+                        hashlib.sha256(artifact.read_bytes()).hexdigest())
+            self.assertEqual(hashes[0], hashes[1])
+            self.assertEqual(
+                len(list(cache_directory.glob("*"))), 1)
 
 
 class MalformedHeaderFuzzTest(unittest.TestCase):

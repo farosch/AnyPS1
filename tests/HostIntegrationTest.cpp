@@ -1692,6 +1692,38 @@ int main()
             throw std::runtime_error(
                 "raw disc payload extraction failed: " + host_error);
         }
+        const std::filesystem::path cue_sheet =
+            std::filesystem::path(__FILE__).parent_path() /
+            "fixtures" / "cue" / "separate" / "Game.cue";
+        anyps1::DiscImageRuntime cue_disc_runtime;
+        if (!cue_disc_runtime.open_disc(
+                cue_sheet.string(), false, host_error)) {
+            throw std::runtime_error(
+                "CUE disc open failed: " + host_error);
+        }
+        std::array<std::uint8_t, 2352u> cue_sector{};
+        if (cue_disc_runtime.first_track() != 1u ||
+            cue_disc_runtime.last_track() != 3u ||
+            cue_disc_runtime.track_sector(1u) != 0u ||
+            cue_disc_runtime.track_sector(2u) != 10u ||
+            cue_disc_runtime.track_sector(3u) != 15u ||
+            cue_disc_runtime.sector_count() != 18u ||
+            !cue_disc_runtime.read_sector(
+                17u, cue_sector.data(), cue_sector.size(), host_error)) {
+            throw std::runtime_error(
+                "CUE disc track mapping failed: " + host_error);
+        }
+        const std::filesystem::path empty_multitrack =
+            std::filesystem::path(__FILE__).parent_path() /
+            "fixtures" / "cue" / "multitrack" / "Game.cue";
+        anyps1::DiscImageRuntime invalid_cue_runtime;
+        if (invalid_cue_runtime.open_disc(
+                empty_multitrack.string(), false, host_error) ||
+            host_error.find("no readable sectors") ==
+                std::string::npos) {
+            throw std::runtime_error(
+                "empty CUE tracks did not fail explicitly");
+        }
         const std::filesystem::path user_track =
             std::filesystem::current_path() /
             "fixtures" / "disc" / "user-data-sector.bin";
@@ -1728,6 +1760,8 @@ int main()
         }
         disc_runtime.close_disc();
         auto_raw_disc_runtime.close_disc();
+        cue_disc_runtime.close_disc();
+        invalid_cue_runtime.close_disc();
         user_data_disc_runtime.close_disc();
         {
             anyps1::CdStatusPort port;

@@ -188,6 +188,9 @@ static bool open_configured_disc(
     std::vector<std::pair<std::filesystem::path, bool>> candidates;
     for (const auto& root : roots) {
         candidates.emplace_back(
+            root / "game.anyps1" / directory / "disc.cue", false);
+        candidates.emplace_back(root / directory / "disc.cue", false);
+        candidates.emplace_back(
             root / "game.anyps1" / directory / "disc.bin", true);
         candidates.emplace_back(root / directory / "disc.bin", true);
         candidates.emplace_back(root / "disc.bin", false);

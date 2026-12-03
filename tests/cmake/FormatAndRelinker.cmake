@@ -13,6 +13,16 @@ add_executable(anyps1_relinker_test RelinkerTest.cpp)
 target_include_directories(anyps1_relinker_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(anyps1_relinker_test PRIVATE anyps1_relinker)
 add_dependencies(anyps1_relinker_test generate_test_fixtures)
+add_executable(anyps1_relinker_project_test RelinkerProjectTest.cpp)
+target_include_directories(
+    anyps1_relinker_project_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(
+    anyps1_relinker_project_test PRIVATE anyps1_relinker)
+add_dependencies(anyps1_relinker_project_test generate_test_fixtures)
+add_test(
+    NAME relinker_multidisc_project
+    COMMAND anyps1_relinker_project_test
+        ${FIXTURE_OUTPUT_DIR}/packages/two-disc)
 if(WIN32)
     add_custom_command(TARGET anyps1_relinker_test POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different

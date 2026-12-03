@@ -1,5 +1,11 @@
 # TODO
 
+## Disc containers
+
+- [ ] Add CHD support behind the shared sector-reader interface. CHD is not
+  required for executable relinking; BIN/CUE and extracted packages remain
+  the primary inputs.
+
 ## Gameplay startup
 
 - [ ] Verify cross-game first gameplay frames for Tekken, Tony Hawk, Spyro,

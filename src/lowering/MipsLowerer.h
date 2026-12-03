@@ -12,6 +12,19 @@ namespace anyps1 {
 struct RelinkOptions;
 enum class TargetPlatform;
 
+struct MipsExecutableCfg {
+    std::uint32_t unsupported_count = 0;
+    std::uint32_t reachable_count = 0;
+    std::uint32_t supported_count = 0;
+    std::uint32_t embedded_data_count = 0;
+    std::uint32_t unknown_region_count = 0;
+    std::uint32_t call_edges = 0;
+    std::uint32_t unresolved_indirect_transfers = 0;
+    std::set<std::uint32_t> leaders;
+    std::set<std::uint32_t> delay_slots;
+    std::set<std::uint32_t> emittable_leaders;
+};
+
 struct MipsExecutableOverlay {
     std::uint32_t load_address = 0;
     std::uint32_t entry_point = 0;
@@ -21,6 +34,7 @@ struct MipsExecutableOverlay {
     bool raw_relocated = false;
     std::vector<unsigned char> data;
     std::string source_path;
+    MipsExecutableCfg cfg;
 };
 
 struct MipsExecutablePlan {
