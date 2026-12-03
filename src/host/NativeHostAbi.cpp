@@ -372,6 +372,15 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
+    if (std::getenv("ANYPS1_TRACE_SPU") != nullptr &&
+        address >= 0x1F801C00u &&
+        address < 0x1F801E00u) {
+        std::fprintf(
+            stderr,
+            "runtime_spu_read address=0x%08x value=0x%08x\n",
+            static_cast<unsigned>(address),
+            static_cast<unsigned>(value));
+    }
     if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
         address >= 0x1F801800u &&
         address <= 0x1F801803u) {

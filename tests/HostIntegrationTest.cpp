@@ -21,6 +21,7 @@
 #include <fstream>
 #include <filesystem>
 #include <vector>
+#include <cstdlib>
 
 int main()
 {
@@ -808,6 +809,28 @@ int main()
                         ? "native host loop initialization failed"
                         : host_error);
             }
+#ifdef _WIN32
+            _putenv_s("ANYPS1_TEST_PRESS_CROSS", "1");
+#else
+            setenv("ANYPS1_TEST_PRESS_CROSS", "1", 1);
+#endif
+            for (std::uint32_t tick = 0u; tick < 299u; ++tick) {
+                if (runtime.tick(0u) != 0) {
+                    throw std::runtime_error(
+                        "scripted Cross pre-press tick failed");
+                }
+            }
+            if ((runtime.controller_state() & (1u << 14u)) == 0u ||
+                runtime.tick(0u) != 0 ||
+                (runtime.controller_state() & (1u << 14u)) != 0u) {
+                throw std::runtime_error(
+                    "scripted Cross is not active-low after its delay");
+            }
+#ifdef _WIN32
+            _putenv_s("ANYPS1_TEST_PRESS_CROSS", "");
+#else
+            unsetenv("ANYPS1_TEST_PRESS_CROSS");
+#endif
             if (runtime.tick(anyps1::HostTiming::native_frame_cycles) != 0 ||
                 runtime.vblank_count() == 0u) {
                 throw std::runtime_error("native host tick did not progress VBlank");

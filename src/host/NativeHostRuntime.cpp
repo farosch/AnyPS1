@@ -317,9 +317,9 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
             impl_->headless &&
             environment_value("ANYPS1_TEST_PRESS_CROSS").empty() == false;
         if (press_cross && impl_->headless_frames < 300u) {
-            impl_->input_state.buttons &= ~(1u << 14u);
+            impl_->input_state.buttons |= 1u << 14u;
         } else {
-            impl_->input_state.buttons |= (1u << 14u);
+            impl_->input_state.buttons &= ~(1u << 14u);
         }
         if (impl_->headless_frames >=
             (press_cross ? 600u : 1u)) {
@@ -949,9 +949,9 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         !environment_value("ANYPS1_TEST_PRESS_CROSS").empty()) {
         ++impl_->headless_frames;
         if (impl_->headless_frames < 300u) {
-            impl_->input_state.buttons &= ~(1u << 14u);
-        } else {
             impl_->input_state.buttons |= 1u << 14u;
+        } else {
+            impl_->input_state.buttons &= ~(1u << 14u);
         }
     }
     impl_->devices.set_controller_state(
