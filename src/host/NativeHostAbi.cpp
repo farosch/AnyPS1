@@ -12,6 +12,11 @@
 #include <memory>
 #include <string>
 #include <utility>
+#ifndef _WIN32
+#include <csignal>
+#include <ucontext.h>
+#include <unistd.h>
+#endif
 
 #if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
 #define ANYPS1_NATIVE_ABI __attribute__((force_align_arg_pointer))
@@ -52,9 +57,64 @@ bool should_trace_runtime_state(std::size_t slot)
     return true;
 }
 
+#ifndef _WIN32
+void write_fault_hex(std::uint64_t value)
+{
+    char digits[18]{};
+    digits[0] = '0';
+    digits[1] = 'x';
+    for (int index = 17; index >= 2; --index) {
+        const unsigned nibble = value & 0xfu;
+        digits[index] = static_cast<char>(
+            nibble < 10u ? '0' + nibble : 'a' + nibble - 10u);
+        value >>= 4u;
+    }
+    ::write(STDERR_FILENO, digits, sizeof(digits));
+}
+
+void native_fault_handler(int signal, siginfo_t* info, void* context)
+{
+    static const char prefix[] = "runtime_native_fault signal=0x";
+    ::write(STDERR_FILENO, prefix, sizeof(prefix) - 1u);
+    write_fault_hex(static_cast<std::uint64_t>(signal));
+    static const char address_prefix[] = " address=";
+    ::write(STDERR_FILENO, address_prefix, sizeof(address_prefix) - 1u);
+    write_fault_hex(reinterpret_cast<std::uintptr_t>(info->si_addr));
+    static const char rip_prefix[] = " rip=";
+    ::write(STDERR_FILENO, rip_prefix, sizeof(rip_prefix) - 1u);
+    const auto* state = static_cast<ucontext_t*>(context);
+    write_fault_hex(static_cast<std::uint64_t>(
+        state->uc_mcontext.gregs[REG_RIP]));
+    static const char suffix[] = "\n";
+    ::write(STDERR_FILENO, suffix, sizeof(suffix) - 1u);
+    _exit(128 + signal);
+}
+#endif
+
 }
 
 extern "C" {
+
+ANYPS1_NATIVE_ABI int anyps1_host_loop_install_fault_diagnostics()
+{
+#ifndef _WIN32
+    struct sigaction action{};
+    action.sa_sigaction = native_fault_handler;
+    action.sa_flags = SA_SIGINFO;
+    sigemptyset(&action.sa_mask);
+    for (const int signal : {SIGSEGV, SIGBUS, SIGILL}) {
+        if (sigaction(signal, &action, nullptr) != 0) {
+            std::fprintf(
+                stderr,
+                "host_runtime_error=cannot install native fault diagnostic "
+                "for signal %d\n",
+                signal);
+            return host_runtime_error();
+        }
+    }
+#endif
+    return 0;
+}
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
 {
@@ -1014,7 +1074,9 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_gpu_state()
         static_cast<unsigned>(native_host_loop->gpu_display_height()));
 }
 
-ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(
+    std::uint32_t guest_pc,
+    const std::uint32_t* registers)
 {
     runtime_diagnostics.observe_pc(guest_pc);
     runtime_diagnostics.emit(
@@ -1024,6 +1086,22 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc)
     if (!should_trace_runtime_state(3u)) return;
     std::fprintf(stderr, "runtime_guest_pc=0x%08x\n",
                  static_cast<unsigned>(guest_pc));
+    if (registers != nullptr &&
+        std::getenv("ANYPS1_TRACE_STATE") != nullptr) {
+        std::fprintf(
+            stderr,
+            "runtime_guest_registers pc=0x%08x "
+            "v0=0x%08x v1=0x%08x a0=0x%08x s0=0x%08x "
+            "s2=0x%08x sp=0x%08x ra=0x%08x\n",
+            static_cast<unsigned>(guest_pc),
+            static_cast<unsigned>(registers[2]),
+            static_cast<unsigned>(registers[3]),
+            static_cast<unsigned>(registers[4]),
+            static_cast<unsigned>(registers[16]),
+            static_cast<unsigned>(registers[18]),
+            static_cast<unsigned>(registers[29]),
+            static_cast<unsigned>(registers[31]));
+    }
 }
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_termination(

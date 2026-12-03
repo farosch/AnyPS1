@@ -601,6 +601,12 @@ struct Ps1GpuRenderer {
     int write_gp0(unsigned short* target_vram, unsigned word)
     {
         vram = target_vram;
+        if (upload_remaining == 0u &&
+            packet_words == 0u &&
+            word == 0xffffffffu) {
+            packet_size = 0u;
+            return 0;
+        }
         if (upload_remaining != 0u) {
             const unsigned count = upload_remaining < 2u
                 ? upload_remaining : 2u;

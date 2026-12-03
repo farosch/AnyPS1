@@ -255,6 +255,8 @@ void emit_linux_runtime_prelude(
     source << "leaq regs(%rip), %r12\n";
     source << "movl $0, 0(%r12)\n";
     source << "movl $1, bios_random_seed(%rip)\n";
+    source << "call anyps1_host_loop_install_fault_diagnostics\n";
+    source << "testl %eax, %eax\njne host_runtime_exit\n";
     source << "movl $0x" << std::hex << initial_sp << std::dec << ", 116(%r12)\n";
     source << "movl $0x" << std::hex << initial_gp << std::dec << ", 112(%r12)\n";
     source << "movl $0x401, cop0+48(%rip)\n";

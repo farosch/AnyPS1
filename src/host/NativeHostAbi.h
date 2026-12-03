@@ -5,6 +5,7 @@
 namespace anyps1 {
 extern "C" {
 int anyps1_host_loop_init(const char* title);
+int anyps1_host_loop_install_fault_diagnostics();
 void anyps1_host_loop_set_external_framebuffer(int enabled);
 int anyps1_host_loop_poll();
 int anyps1_host_loop_present(
@@ -113,7 +114,9 @@ std::uint32_t anyps1_host_loop_gpu_vram_write_count();
 void anyps1_host_loop_trace_dma_state();
 void anyps1_host_loop_trace_audio_state();
 void anyps1_host_loop_trace_gpu_state();
-void anyps1_host_loop_trace_guest_pc(std::uint32_t guest_pc);
+void anyps1_host_loop_trace_guest_pc(
+    std::uint32_t guest_pc,
+    const std::uint32_t* registers);
 void anyps1_host_loop_trace_termination(
     std::uint32_t kind,
     std::uint32_t guest_pc);

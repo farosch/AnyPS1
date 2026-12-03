@@ -1097,6 +1097,22 @@ int main()
                 devices.gpu_command_count_value() != 1u) {
                 throw std::runtime_error("native GPU work counter failed");
             }
+            if (devices.gpu_write(
+                    0x1F801810u, 0xffffffffu) != 0 ||
+                devices.gpu_write(
+                    0x1F801810u, 0x01000000u) != 0) {
+                throw std::runtime_error(
+                    "native GPU all-ones packet sentinel failed");
+            }
+            if (devices.gpu_write(0x1F801810u, 0xA0000000u) != 0 ||
+                devices.gpu_write(0x1F801810u, 0x00000000u) != 0 ||
+                devices.gpu_write(0x1F801810u, 0x00010002u) != 0 ||
+                devices.gpu_write(0x1F801810u, 0xffffffffu) != 0 ||
+                devices.gpu_vram_data()[0] != 0xffffu ||
+                devices.gpu_vram_data()[1] != 0xffffu) {
+                throw std::runtime_error(
+                    "GP0 packet sentinel corrupted VRAM upload payload");
+            }
             if ((devices.read(0x1F801814u) & 0x1C000000u) !=
                 0x1C000000u) {
                 throw std::runtime_error("native GPU ready status failed");
@@ -1399,8 +1415,11 @@ int main()
             dma_ram[(0x110u >> 2u)] = 0x1234ABCDu;
             devices.write(0x1F8010A0u, 0x00000100u);
             devices.write(0x1F8010A8u, 0x00000401u);
+            const std::uint32_t vram_writes_before_rejected_dma =
+                devices.gpu_vram_write_count_value();
             if (devices.execute_dma_channel(2u, dma_ram.data()) != 17 ||
-                devices.gpu_vram_write_count_value() != 0u) {
+                devices.gpu_vram_write_count_value() !=
+                    vram_writes_before_rejected_dma) {
                 throw std::runtime_error("DMA started with CHCR start bit clear");
             }
             devices.write(0x1F8010A8u, 0x01000401u);

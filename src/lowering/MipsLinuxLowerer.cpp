@@ -153,6 +153,7 @@ void MipsLinuxLowerer::lower(
             source << "testl %eax, %eax\n";
             source << "jne host_runtime_exit\n";
             source << "movl $" << address << ", %edi\n";
+            source << "leaq regs(%rip), %rsi\n";
             source << "call anyps1_host_loop_trace_guest_pc\n";
             source << "call anyps1_host_loop_trace_dma_state\n";
             source << "call anyps1_host_loop_trace_audio_state\n";

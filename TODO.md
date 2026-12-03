@@ -47,9 +47,13 @@
     running through additional changed frames. Linux continues to fail
     explicitly for these raw relocated modules. Continue tracing menu/input
     and guest state progression toward the first gameplay frame.
-  - **Tomorrow Never Dies:** remains in a timer-poll loop around
-    `0x80016DD8` with GP1 setup only, no CD or input activity, and no GPU/SPU
-    payload writes.
+  - **Tomorrow Never Dies:** advances through repeated IRQ dispatch, real
+    24,592-word SPU-DMA upload, GPU linked-list traffic, 70+ changed frames,
+    and sustained mixed-audio sampling. A standalone `0xFFFFFFFF` GP0 padding
+    marker is now accepted as a no-op while the same value remains valid
+    transfer payload. The current blocker is absence of a keyed SPU voice
+    (mixed-audio output remains at peak zero), not the earlier timer loop or
+    GPU termination.
   - **MGS discs 1–2:** stop on unsupported C0 `SysInitMemory` function `0x08`
     from `0x8009AECC`; implement the shared BIOS semantic state needed by this
     startup path.
