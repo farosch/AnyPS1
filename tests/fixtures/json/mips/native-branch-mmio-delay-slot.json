@@ -1,0 +1,23 @@
+{
+  "kind": "psx_exe",
+  "description": "An MMIO store in a branch delay slot must not overwrite the saved branch result.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 36,
+    "initial_sp_base": 2149580784,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    1007165312,
+    604569603,
+    604639796,
+    623509503,
+    354484222,
+    2768902160,
+    12,
+    1006764032,
+    12
+  ]
+}

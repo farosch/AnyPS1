@@ -533,7 +533,9 @@ static uint32_t mix_native_spu_audio(){
     source << "#include \"host/JoyPort.h\"\nstatic anyps1::JoyPort joy_port;\n";
     source << "static uint32_t irq_last_status;\n";
     source << "extern \"C\" uint32_t anyps1_host_loop_controller_state(void);\n";
+    source << "static uint32_t cache_control_native;\n";
     source << "static uint32_t host_mmio_read(uint32_t address){\n";
+    source << "if(address==0x1FFE0130u)return cache_control_native;\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(anyps1::JoyPort::handles(address)){\n";
     source << "joy_port.set_controller_buttons(anyps1_host_loop_controller_state());\n";
@@ -552,6 +554,7 @@ static uint32_t mix_native_spu_audio(){
     source << "static int host_mmio_write(uint32_t address,uint32_t value);\n";
     source << "#include \"host/GpuDma.h\"\n";
     source << "static int host_mmio_write(uint32_t address,uint32_t value){\n";
+    source << "if(address==0x1FFE0130u){cache_control_native=value;return 0;}\n";
     source << "if(address==0x1F801824u){mdec.write_control(value);return 0;}\n";
     source << "if(address==0x1F801820u){int error=mdec.write_word(value);if(error)write_windows_trace(\"unsupported_mdec_word=\",value);return error;}\n";
     source << "if(anyps1::JoyPort::handles(address)){int status=joy_port.write(address,value);if(status==0&&joy_port.irq_pending)mmio_state[0x70u>>2u]|=0x80u;return status;}\n";
@@ -1314,6 +1317,15 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         const uint32_t ea=(regs[rs]+(int16_t)immediate)&0x1fffffffu, opcode=word>>26;
         const bool load=kind==18;
         uint32_t value=regs[rt];
+        if(ea==0x1ffe0130u){
+            if(load)regs[rt]=host_mmio_read(ea);
+            else{
+                if(opcode==0x28u)value&=0xffu;
+                else if(opcode==0x29u)value&=0xffffu;
+                if(host_mmio_write(ea,value))ExitProcess(17u);
+            }
+            return;
+        }
         if(ea>=0x1fc00000u){if(load)regs[rt]=0;return;}
         if(ea>=0x1f801000u && ea<0x1f802000u){
             if(opcode==0x22u || opcode==0x26u || opcode==0x2au || opcode==0x2eu){

@@ -775,6 +775,7 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 delay_address < plan.load_address + plan.file_size) {
                 plan.delay_slots.insert(delay_address);
                 plan.leaders.insert(delay_address);
+                work.push(delay_address);
             }
         }
     }

@@ -17,6 +17,7 @@ void NativeMediaRuntime::set_controller_state(std::uint32_t buttons)
 
 std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 {
+    if (address == 0x1FFE0130u) return cache_control;
     if (address >= 0x1F801000u && address <= 0x1F801020u &&
         (address & 3u) == 0u) {
         return memory_control[(address - 0x1F801000u) >> 2u];
@@ -50,6 +51,10 @@ int NativeMediaRuntime::write(
     std::uint32_t* ram,
     std::uint32_t* scratchpad)
 {
+    if (address == 0x1FFE0130u) {
+        cache_control = value;
+        return 0;
+    }
     if (address >= 0x1F801000u && address <= 0x1F801020u &&
         (address & 3u) == 0u) {
         memory_control[(address - 0x1F801000u) >> 2u] = value;

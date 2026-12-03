@@ -1,0 +1,22 @@
+{
+  "kind": "psx_exe",
+  "description": "PS1 cache-control register reads and writes must use the native latch.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 32,
+    "initial_sp_base": 2149580784,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    1007222782,
+    889717040,
+    2366177280,
+    891881476,
+    2903048192,
+    2366242816,
+    12,
+    0
+  ]
+}

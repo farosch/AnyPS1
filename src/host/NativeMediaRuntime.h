@@ -93,6 +93,7 @@ struct NativeMediaRuntime
     PadRuntime pad_runtime;
     std::array<std::uint32_t, 9u> memory_control{};
     std::uint32_t ram_size_config = 0;
+    std::uint32_t cache_control = 0;
     MdecPort mdec;
 
     NativeMediaRuntime()

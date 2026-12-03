@@ -50,6 +50,12 @@ add_test(NAME relinker_native_wrap_arithmetic COMMAND anyps1_relinker_test ${FIX
 add_test(NAME relinker_zero_register COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/zero-register.ps-exe)
 add_test(NAME relinker_taken_delay_slot COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/delay-slot-taken.ps-exe)
 add_test(NAME relinker_delay_slot_data_boundary COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/delay-slot-data-boundary.ps-exe)
+add_test(NAME relinker_branch_mmio_delay_slot
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-branch-mmio-delay-slot.ps-exe)
+add_test(NAME relinker_cache_control
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-cache-control.ps-exe)
 add_test(NAME relinker_memory_boundary COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/memory-boundary.ps-exe)
 add_test(NAME relinker_platform_parity
     COMMAND anyps1_relinker_test
@@ -128,6 +134,8 @@ set_tests_properties(
     relinker_zero_register
     relinker_taken_delay_slot
     relinker_delay_slot_data_boundary
+    relinker_branch_mmio_delay_slot
+    relinker_cache_control
     relinker_memory_boundary
     relinker_platform_parity
     relinker_native_cfg_cop0

@@ -64,6 +64,12 @@ Ps1AddressInfo classify_ps1_address(
 Ps1MmioInfo map_ps1_mmio(std::uint32_t address)
 {
     normalize_ps1_address(address);
+    if (address == 0x1FFE0130u) {
+        return {Ps1MmioKind::MemoryControl,
+                address,
+                address + 4u,
+                "native cache-control latch"};
+    }
     if ((address >= 0x1F801000u && address <= 0x1F801020u) ||
         address == 0x1F801060u) {
         return {Ps1MmioKind::MemoryControl,

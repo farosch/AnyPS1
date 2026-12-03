@@ -1154,6 +1154,11 @@ int main()
                 throw std::runtime_error(
                     "GP0 packet sentinel corrupted VRAM upload payload");
             }
+            if (devices.write(0x1FFE0130u, 0x0804u) != 0 ||
+                devices.read(0x1FFE0130u) != 0x0804u) {
+                throw std::runtime_error(
+                    "native cache-control register did not latch");
+            }
             if ((devices.read(0x1F801814u) & 0x1C000000u) !=
                 0x1C000000u) {
                 throw std::runtime_error("native GPU ready status failed");
