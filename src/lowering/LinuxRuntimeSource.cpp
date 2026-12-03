@@ -1570,7 +1570,8 @@ void emit_linux_instruction_body(
             if (access_size == 1u) source << "andl $0xff, %esi\n";
             else if (access_size == 2u) source << "andl $0xffff, %esi\n";
             source << "leaq ram(%rip), %rdx\n";
-            source << "call anyps1_host_loop_mmio_write\n";
+            source << "leaq scratchpad(%rip), %rcx\n";
+            source << "call anyps1_host_loop_mmio_write_scratchpad\n";
             source << "cmpl $0, %eax\n";
             source << "jne host_runtime_exit\n";
             source << "cmpl $0x1F801070, %r15d\n";

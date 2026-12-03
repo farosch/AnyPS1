@@ -1289,6 +1289,7 @@ int main()
             devices.cd_port.fifo[1] = 0x56u;
             devices.cd_port.fifo[2] = 0x34u;
             devices.cd_port.fifo[3] = 0x12u;
+            std::array<std::uint32_t, 256u> cd_scratchpad{};
             devices.write(0x1F8010B0u, 0x00000400u);
             devices.write(0x1F8010B4u, 0x00000001u);
             if (devices.write(
@@ -1303,6 +1304,33 @@ int main()
                     0x11000000u) != 0u) {
                 throw std::runtime_error(
                     "started DMA3 did not complete CD-to-RAM delivery");
+            }
+            devices.cd_port.data_requested = true;
+            devices.cd_port.sector_size = 4u;
+            devices.cd_port.cursor = 0u;
+            devices.cd_port.fifo[0] = 0x78u;
+            devices.cd_port.fifo[1] = 0x56u;
+            devices.cd_port.fifo[2] = 0x34u;
+            devices.cd_port.fifo[3] = 0x12u;
+            if (devices.write(
+                    0x1F8010B0u,
+                    0x1F8001E8u,
+                    cd_dma_ram.data(),
+                    cd_scratchpad.data()) != 0 ||
+                devices.write(
+                    0x1F8010B4u,
+                    0x00000001u,
+                    cd_dma_ram.data(),
+                    cd_scratchpad.data()) != 0 ||
+                devices.write(
+                    0x1F8010B8u,
+                    0x11000000u,
+                    cd_dma_ram.data(),
+                    cd_scratchpad.data()) != 0 ||
+                cd_scratchpad[0x1E8u >> 2u] != 0x12345678u ||
+                devices.dma_channel_source_value(3u) != 0x8001ECu) {
+                throw std::runtime_error(
+                    "DMA3 did not deliver CD data to scratchpad");
             }
             devices.cd_port.data_requested = true;
             devices.cd_port.sector_size = 8u;

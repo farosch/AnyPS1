@@ -920,7 +920,8 @@ std::uint32_t NativeHostLoopRuntime::mmio_read(std::uint32_t address)
 int NativeHostLoopRuntime::mmio_write(
     std::uint32_t address,
     std::uint32_t value,
-    const std::uint32_t* ram)
+    std::uint32_t* ram,
+    std::uint32_t* scratchpad)
 {
     if (address >= 0x1F801C00u && address < 0x1F801E00u) {
         return spu_write(address, value);
@@ -938,7 +939,7 @@ int NativeHostLoopRuntime::mmio_write(
         }
         return status;
     }
-    return impl_->devices.write(address, value, ram);
+    return impl_->devices.write(address, value, ram, scratchpad);
 }
 
 int NativeHostLoopRuntime::tick(std::uint32_t cycles)

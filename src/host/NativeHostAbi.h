@@ -39,6 +39,11 @@ int anyps1_host_loop_mmio_write(
     std::uint32_t address,
     std::uint32_t value,
     const std::uint32_t* ram);
+int anyps1_host_loop_mmio_write_scratchpad(
+    std::uint32_t address,
+    std::uint32_t value,
+    std::uint32_t* ram,
+    std::uint32_t* scratchpad);
 int anyps1_host_loop_tick(std::uint32_t cycles);
 int anyps1_host_loop_plan_interrupt_dispatch(
     std::uint32_t active,

@@ -235,6 +235,18 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows CD DMA must use shared transfer semantics",
         )
         self.assertIn(
+            "dma_runtime.transfer_cd(\n"
+            "                3u,ram,scratchpad,cd_port",
+            windows_text,
+            "Windows CD DMA must route scratchpad destinations through "
+            "the shared runtime",
+        )
+        self.assertIn(
+            "anyps1_host_loop_mmio_write_scratchpad",
+            linux_text,
+            "Linux CD DMA must pass both guest memory regions to the host",
+        )
+        self.assertIn(
             "NativeDeviceSchedulerState : TimerRuntime",
             native_media_header,
             "Linux timers must consume the shared timer runtime",

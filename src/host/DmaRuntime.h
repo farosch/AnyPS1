@@ -182,6 +182,7 @@ struct DmaRuntime {
     int transfer_cd(
         const uint32_t channel,
         uint32_t* ram,
+        uint32_t* scratchpad,
         Cd& cd,
         uint32_t& interrupt_status)
     {
@@ -198,17 +199,33 @@ struct DmaRuntime {
                     ? 65536u
                     : dma_channel_bcr[channel] >> 16u)
                 : 1u;
-        if (ram == 0 ||
-            (mode != 0u && mode != 1u) ||
+        if ((mode != 0u && mode != 1u) ||
             block_word_count == 0u ||
             block_count > cd.sector_size / 4u / block_word_count ||
             !cd.data_requested)
             return 17;
 
         const uint32_t words = block_word_count * block_count;
-        uint32_t address = dma_channel_source[channel];
-        if (address > 0x00200000u ||
-            words > (0x00200000u - address) / 4u)
+        const uint32_t source = dma_channel_source[channel];
+        uint32_t address = source;
+        uint32_t capacity = 0x00200000u;
+        uint32_t* destination = ram;
+        if (source >= 0x800000u && source < 0x800400u) {
+            if (scratchpad == 0) return 17;
+            destination = scratchpad;
+            address -= 0x800000u;
+            capacity = 0x400u;
+        } else if (source >= 0x1F800000u &&
+                   source < 0x1F800400u) {
+            if (scratchpad == 0) return 17;
+            destination = scratchpad;
+            address -= 0x1F800000u;
+            capacity = 0x400u;
+        } else if (ram == 0) {
+            return 17;
+        }
+        if (address > capacity ||
+            words > (capacity - address) / 4u)
             return 17;
         for (uint32_t word = 0u; word < words; ++word) {
             uint32_t packed = 0u;
@@ -216,7 +233,7 @@ struct DmaRuntime {
                 packed |=
                     static_cast<uint32_t>(cd.read_data()) <<
                     (byte * 8u);
-            ram[address >> 2u] = packed;
+            destination[address >> 2u] = packed;
             address += 4u;
         }
         dma_channel_source[channel] =

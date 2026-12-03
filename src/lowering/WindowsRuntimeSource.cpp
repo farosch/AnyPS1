@@ -593,7 +593,7 @@ static uint32_t mix_native_spu_audio(){
                 dma_runtime.dma_channel_bcr[3]);
             int status=dma_runtime.write_channel(address,value);
             if(status==0)status=dma_runtime.transfer_cd(
-                3u,ram,cd_port,mmio_state[0x70u>>2u]);
+                3u,ram,scratchpad,cd_port,mmio_state[0x70u>>2u]);
             write_windows_trace(
                 "runtime_cd_dma_words=",
                 (uint32_t)dma_runtime.dma_channel_words[3u]);

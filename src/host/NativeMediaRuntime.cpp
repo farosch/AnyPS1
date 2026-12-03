@@ -44,7 +44,11 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
     return 0u;
 }
 
-int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const std::uint32_t* ram)
+int NativeMediaRuntime::write(
+    std::uint32_t address,
+    std::uint32_t value,
+    std::uint32_t* ram,
+    std::uint32_t* scratchpad)
 {
     if (address >= 0x1F801000u && address <= 0x1F801020u &&
         (address & 3u) == 0u) {
@@ -95,7 +99,8 @@ int NativeMediaRuntime::write(std::uint32_t address, std::uint32_t value, const 
                 const std::uint32_t channel =
                     DmaRuntime::channel_for(address);
                 if (ram != nullptr && (value & (1u << 24u))) {
-                    const int status = execute_dma_channel(channel, ram);
+                    const int status =
+                        execute_dma_channel(channel, ram, scratchpad);
                     return status;
                 }
             }
@@ -118,7 +123,8 @@ std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
 
 int NativeMediaRuntime::execute_dma_channel(
     std::uint32_t channel,
-    const std::uint32_t* ram)
+    const std::uint32_t* ram,
+    std::uint32_t* scratchpad)
 {
     if (channel >= 7u) return 17;
     std::uint32_t& source = dma_channel_source[channel];
@@ -161,7 +167,7 @@ int NativeMediaRuntime::execute_dma_channel(
         const std::size_t word_count =
             (bcr & 0xFFFFu) == 0u ? 65536u : bcr & 0xFFFFu;
         status = DmaRuntime::transfer_cd(
-            channel, const_cast<std::uint32_t*>(ram), cd_port,
+            channel, const_cast<std::uint32_t*>(ram), scratchpad, cd_port,
             interrupt_status);
         if (status == 0 && std::getenv("ANYPS1_TRACE_CD") != nullptr &&
             destination <= 0x00200000u &&

@@ -403,10 +403,11 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address
     return value;
 }
 
-ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write(
+ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write_scratchpad(
     std::uint32_t address,
     std::uint32_t value,
-    const std::uint32_t* ram)
+    std::uint32_t* ram,
+    std::uint32_t* scratchpad)
 {
     if (!native_host_loop) return host_runtime_error();
     const auto category =
@@ -477,7 +478,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write(
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    const int status = native_host_loop->mmio_write(address, value, ram);
+    const int status = native_host_loop->mmio_write(
+        address, value, ram, scratchpad);
     if (status) {
         runtime_diagnostics.emit(
             anyps1::DiagnosticCategory::Error,
@@ -495,6 +497,18 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write(
         return status;
     }
     return status;
+}
+
+ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write(
+    std::uint32_t address,
+    std::uint32_t value,
+    const std::uint32_t* ram)
+{
+    return anyps1_host_loop_mmio_write_scratchpad(
+        address,
+        value,
+        const_cast<std::uint32_t*>(ram),
+        nullptr);
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_tick(std::uint32_t cycles)
