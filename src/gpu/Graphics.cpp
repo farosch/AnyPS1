@@ -244,7 +244,7 @@ GraphicsIr lower_gp0_gp1(
                     widths[parameter & 3u];
             }
             result.display_height =
-                (parameter & 0x10u) != 0u ? 480u : 240u;
+                (parameter & 0x04u) != 0u ? 480u : 240u;
             lowered.state = result.state;
             result.state = lowered.state;
             break;

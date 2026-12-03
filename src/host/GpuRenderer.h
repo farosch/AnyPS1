@@ -26,6 +26,7 @@ struct Ps1GpuRenderer {
     unsigned display_y = 0;
     unsigned display_width = 320;
     unsigned display_height = 240;
+    bool display_pal = false;
     bool display_24bit = false;
     bool display_interlaced = false;
     bool display_enabled = true;
@@ -664,7 +665,6 @@ struct Ps1GpuRenderer {
         } else if (command == 0x01u) {
             packet_words = packet_size = 0;
         } else if (command == 0x00u) {
-            reset();
             packet_words = packet_size = 0;
         } else {
             finish_packet();
@@ -692,8 +692,9 @@ struct Ps1GpuRenderer {
         } else if (command == 0x06u) {
         } else if (command == 0x07u) {
         } else if (command == 0x08u) {
-            display_24bit = (parameter & 0x08u) != 0u;
-            display_interlaced = (parameter & 0x10u) != 0u;
+            display_pal = (parameter & 0x08u) != 0u;
+            display_24bit = (parameter & 0x10u) != 0u;
+            display_interlaced = (parameter & 0x20u) != 0u;
             if ((parameter & 0x40u) != 0u) {
                 display_width = 368u;
             } else {
@@ -702,7 +703,7 @@ struct Ps1GpuRenderer {
                 };
                 display_width = widths[parameter & 3u];
             }
-            display_height = (parameter & 0x10u) ? 480u : 240u;
+            display_height = (parameter & 0x04u) ? 480u : 240u;
         } else if (command == 0x10u) {
             if (parameter == 0x02u) {
                 gp0_read_value =
@@ -765,6 +766,7 @@ struct Ps1GpuRenderer {
         display_x = display_y = 0;
         display_width = 320;
         display_height = 240;
+        display_pal = false;
         display_24bit = false;
         display_interlaced = false;
         display_enabled = true;

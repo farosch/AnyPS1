@@ -194,11 +194,33 @@ bool SdlHostRuntime::present_framebuffer(
             std::string(SDL_GetError());
         return false;
     }
+    int output_width = 0;
+    int output_height = 0;
+    if (!SDL_GetRenderOutputSize(
+            impl_->renderer, &output_width, &output_height)) {
+        error = "cannot query SDL framebuffer output size: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    const float width_scale =
+        static_cast<float>(output_width) / static_cast<float>(width);
+    const float height_scale =
+        static_cast<float>(output_height) / static_cast<float>(height);
+    const float scale =
+        width_scale < height_scale ? width_scale : height_scale;
+    const SDL_FRect destination{
+        (static_cast<float>(output_width) -
+         static_cast<float>(width) * scale) / 2.0f,
+        (static_cast<float>(output_height) -
+         static_cast<float>(height) * scale) / 2.0f,
+        static_cast<float>(width) * scale,
+        static_cast<float>(height) * scale
+    };
     if (!SDL_RenderTexture(
             impl_->renderer,
             impl_->framebuffer,
             nullptr,
-            nullptr)) {
+            &destination)) {
         error = "cannot render SDL framebuffer: " +
             std::string(SDL_GetError());
         return false;

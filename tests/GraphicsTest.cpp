@@ -39,6 +39,17 @@ int main()
             graphics.display_height != 240) {
             throw std::runtime_error("unexpected graphics IR");
         }
+        const anyps1::GraphicsIr pal_graphics =
+            anyps1::lower_gp0_gp1({}, {0x0800000Bu});
+        const anyps1::GraphicsIr ntsc_interlaced_graphics =
+            anyps1::lower_gp0_gp1({}, {0x08000036u});
+        if (pal_graphics.display_width != 640u ||
+            pal_graphics.display_height != 240u ||
+            ntsc_interlaced_graphics.display_width != 512u ||
+            ntsc_interlaced_graphics.display_height != 480u) {
+            throw std::runtime_error(
+                "PAL and NTSC GPU display modes lowered incorrectly");
+        }
         const anyps1::GraphicsIr primitive_graphics =
             anyps1::lower_gp0_gp1(
                 {
@@ -207,9 +218,10 @@ int main()
         native_vram[0] = 0x0201u;
         native_vram[1] = 0x0403u;
         native_vram[2] = 0x0605u;
-        if (renderer.write_gp1(0x0800001Au) != 0 ||
+        if (renderer.write_gp1(0x08000036u) != 0 ||
             !renderer.display_24bit ||
             !renderer.display_interlaced ||
+            renderer.display_pal ||
             renderer.display_width != 512u ||
             renderer.display_height != 480u) {
             throw std::runtime_error(
@@ -223,6 +235,26 @@ int main()
             scanout[1] != 0xFF060504u) {
             throw std::runtime_error("GPU 24-bit scanout failed");
         }
+        if (renderer.write_gp1(0x0800000Bu) != 0 ||
+            renderer.display_24bit ||
+            renderer.display_interlaced ||
+            !renderer.display_pal ||
+            renderer.display_width != 640u ||
+            renderer.display_height != 240u) {
+            throw std::runtime_error(
+                "GPU 640x240 15-bit PAL display mode was not latched");
+        }
+        renderer.display_width = 2u;
+        if (renderer.write_gp0(native_vram.data(), 0u) != 0 ||
+            renderer.display_24bit ||
+            renderer.display_width != 2u ||
+            renderer.display_height != 240u ||
+            !renderer.display_pal) {
+            throw std::runtime_error(
+                "GP0 NOP unexpectedly reset display state");
+        }
+        renderer.write_gp1(0x08000036u);
+        renderer.display_width = 2u;
         native_vram[1024u + 0u] = 0x0908u;
         native_vram[1024u + 1u] = 0x0B0Au;
         native_vram[1024u + 2u] = 0x0D0Cu;
