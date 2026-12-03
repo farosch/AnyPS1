@@ -107,7 +107,16 @@ void write_pe_ir(
     const RelinkOptions& options,
     const NativeLoweringIr& ir)
 {
+    std::filesystem::path selected_sdl_dll;
     std::filesystem::path selected_sdl_directory;
+    if (const char* configured =
+            std::getenv("ANYPS1_SDL3_DLL")) {
+        selected_sdl_dll = configured;
+    }
+    if (const char* configured =
+            std::getenv("ANYPS1_SDL3_DIRECTORY")) {
+        selected_sdl_directory = configured;
+    }
     if (ir.target != TargetPlatform::Windows) {
         throw std::runtime_error(
             "cannot emit a Windows PE image from a non-Windows lowering IR");
@@ -269,10 +278,14 @@ void write_pe_ir(
                      : std::string(": ") + tool_error));
     }
     std::vector<std::filesystem::path> sdl_dll_candidates;
+    if (!selected_sdl_dll.empty()) {
+        sdl_dll_candidates.push_back(selected_sdl_dll);
+    }
     if (!selected_sdl_directory.empty()) {
         sdl_dll_candidates.push_back(
             selected_sdl_directory / "SDL3.dll");
     }
+    bool staged_sdl_dll = false;
     for (const std::filesystem::path& candidate : sdl_dll_candidates) {
         if (!std::filesystem::is_regular_file(candidate)) continue;
         const std::filesystem::path output_dll =
@@ -288,7 +301,13 @@ void write_pe_ir(
                 "cannot copy SDL3.dll beside native Windows executable: " +
                 copy_error.message());
         }
+        staged_sdl_dll = true;
         break;
+    }
+    if ((!selected_sdl_dll.empty() || !selected_sdl_directory.empty()) &&
+        !staged_sdl_dll) {
+        throw std::runtime_error(
+            "configured SDL3 Windows runtime is unavailable");
     }
     const char* keep_environment = std::getenv("ANYPS1_KEEP_ASSEMBLY");
     const std::string keep_value =

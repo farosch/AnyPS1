@@ -138,13 +138,16 @@ Windows conversion emits a PE32+ console artifact with native Windows host
 diagnostics:
 
 ```sh
-./build/linux-x64/release/anyps1 --target windows "/path/to/game-package"
+ANYPS1_SDL3_DLL="/path/to/SDL3.dll" \
+    ./build/linux-x64/release/anyps1 --target windows "/path/to/game-package"
 ```
 
 Windows output is PE32+ and uses the same native lowering IR, host-device
 catalog, and explicit unsupported-state reporting as Linux. It has fixture
 coverage for native instructions, BIOS dispatch, GPU/VRAM, CD-ROM, DMA/MMIO,
-and interrupt hooks.
+and interrupt hooks. Set `ANYPS1_SDL3_DLL` to the SDL3 Windows runtime, or set
+`ANYPS1_SDL3_DIRECTORY` to a directory containing `SDL3.dll`, to stage the
+runtime beside `game.exe`.
 
 Native outputs select disc 1 from the neighboring package by default. Set
 `ANYPS1_DISC_NUMBER` to select another packaged disc. Without a package, the

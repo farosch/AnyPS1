@@ -145,11 +145,9 @@ struct DmaRuntime {
                 if (ram_address >= 0x00200000u)
                     return 17;
                 const size_t spu_address =
-                    static_cast<size_t>(spu.transfer_address) +
-                    static_cast<size_t>(transferred) * 4u;
-                if (spu_address > Spu::ram_size ||
-                    Spu::ram_size - spu_address < 4u)
-                    return 17;
+                    (static_cast<size_t>(spu.transfer_address) +
+                     static_cast<size_t>(transferred) * 4u) %
+                    Spu::ram_size;
                 if ((control & 1u) != 0u) {
                     const uint32_t value =
                         ram[ram_address >> 2u];

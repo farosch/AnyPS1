@@ -27,6 +27,7 @@ struct Ps1GpuRenderer {
     unsigned display_width = 320;
     unsigned display_height = 240;
     bool display_24bit = false;
+    bool display_interlaced = false;
     bool display_enabled = true;
     int draw_offset_x = 0;
     int draw_offset_y = 0;
@@ -113,6 +114,8 @@ struct Ps1GpuRenderer {
         }
         const unsigned active_width = display_width ? display_width : 320u;
         const unsigned active_height = display_height ? display_height : 240u;
+        const unsigned source_height =
+            display_interlaced ? (active_height + 1u) / 2u : active_height;
         for (unsigned y = 0u; y < framebuffer_height; ++y) {
             for (unsigned x = 0u; x < framebuffer_width; ++x) {
                 unsigned pixel = 0xFF000000u;
@@ -122,7 +125,7 @@ struct Ps1GpuRenderer {
                          x * active_width / framebuffer_width) & 1023u;
                     const unsigned source_y =
                         (display_y +
-                         y * active_height / framebuffer_height) & 511u;
+                         y * source_height / framebuffer_height) & 511u;
                     if (display_24bit) {
                         const unsigned pixel_byte = x * active_width /
                             framebuffer_width * 3u;
@@ -684,6 +687,7 @@ struct Ps1GpuRenderer {
         } else if (command == 0x07u) {
         } else if (command == 0x08u) {
             display_24bit = (parameter & 0x08u) != 0u;
+            display_interlaced = (parameter & 0x10u) != 0u;
             if ((parameter & 0x40u) != 0u) {
                 display_width = 368u;
             } else {
@@ -756,6 +760,7 @@ struct Ps1GpuRenderer {
         display_width = 320;
         display_height = 240;
         display_24bit = false;
+        display_interlaced = false;
         display_enabled = true;
         draw_offset_x = draw_offset_y = 0;
         draw_x1 = draw_y1 = 0;

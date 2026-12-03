@@ -41,9 +41,8 @@ if [[ "$skip_tests" != "1" ]]; then
 fi
 
 docker run --rm \
-   --user "$(id -u):$(id -g)" \
    -e HOME=/tmp \
-   -v "$root:$root" \
-   -w "$root" \
+   -v "$root:/work" \
+   -w /work \
    "$image" \
    bash -lc "$command"

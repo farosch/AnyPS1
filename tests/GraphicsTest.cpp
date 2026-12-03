@@ -209,6 +209,7 @@ int main()
         native_vram[2] = 0x0605u;
         if (renderer.write_gp1(0x0800001Au) != 0 ||
             !renderer.display_24bit ||
+            !renderer.display_interlaced ||
             renderer.display_width != 512u ||
             renderer.display_height != 480u) {
             throw std::runtime_error(
@@ -221,6 +222,24 @@ int main()
         if (scanout[0] != 0xFF030201u ||
             scanout[1] != 0xFF060504u) {
             throw std::runtime_error("GPU 24-bit scanout failed");
+        }
+        native_vram[1024u + 0u] = 0x0908u;
+        native_vram[1024u + 1u] = 0x0B0Au;
+        native_vram[1024u + 2u] = 0x0D0Cu;
+        renderer.display_height = 4u;
+        std::array<std::uint32_t, 2u * 4u> interlaced{};
+        renderer.render_scanout(
+            native_vram.data(), interlaced.data(), 2u, 4u);
+        if (interlaced[0] != 0xFF030201u ||
+            interlaced[1] != 0xFF060504u ||
+            interlaced[2] != 0xFF030201u ||
+            interlaced[3] != 0xFF060504u ||
+            interlaced[4] != 0xFF0A0908u ||
+            interlaced[5] != 0xFF0D0C0Bu ||
+            interlaced[6] != 0xFF0A0908u ||
+            interlaced[7] != 0xFF0D0C0Bu) {
+            throw std::runtime_error(
+                "GPU interlaced scanout did not repeat fields");
         }
 
         std::vector<std::uint32_t> vram(1024u * 512u, 0u);

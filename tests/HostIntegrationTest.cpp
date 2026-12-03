@@ -1246,6 +1246,24 @@ int main()
                 throw std::runtime_error(
                     "SPU DMA-backed voice ADSR output did not progress");
             }
+            for (uint32_t index = 0u; index < 8u; ++index) {
+                voice_ram[(0x300u >> 2u) + index] =
+                    0x01010101u * (index + 1u);
+            }
+            devices.spu_write(0x1F801DA6u, 0xFFFEu);
+            devices.write(0x1F8010C0u, 0x00000300u);
+            devices.write(0x1F8010C4u, 0x00010008u);
+            if (devices.write(
+                    0x1F8010C8u,
+                    0x01000201u,
+                    voice_ram.data()) != 0 ||
+                devices.spu_ram[0x7FFF0u] != 0x01u ||
+                devices.spu_ram[0x7FFF3u] != 0x01u ||
+                devices.spu_ram[0] != 0x05u ||
+                devices.spu_ram[15u] != 0x08u) {
+                throw std::runtime_error(
+                    "SPU DMA4 did not wrap the end of SPU RAM");
+            }
             devices.spu_write(0x1F801D8Cu, 1u);
             std::vector<std::uint32_t> cd_dma_ram(524288u, 0u);
             devices.cd_port.data_requested = true;

@@ -22,15 +22,20 @@
   - **Spyro:** now advances through VBlank callbacks after correct branch
     closure/load-delay lowering, materialized BIOS vector tables, wrapped
     packed-arithmetic operations, and preserved native-call guest stacks. The
-    full 512x480 24-bit display is visible. Current runs reach 12 GPU
-    transfers, four linked-list nodes, eight changed frames, and 0x144E
-    nonzero VRAM texels. BIOS file writes to handles 1 and 2 now use
-    host stdout/stderr so unsupported-handle retries do not mask later guest
-    event and menu/input progress. CD sectors now observe a shared media-rate
-    interval after each whole-sector transfer, removing the repeated
-    `CdRead: sector error` retry loop. HookEntryInt contexts now keep the
-    dedicated handler stack separate from the interrupted guest stack. Continue
-    tracing the remaining static frame state after valid CD and IRQ progress.
+    full 512x480 24-bit display is visible. Interlaced 480i scanout now
+    repeats the 240 stored rows instead of exposing unrelated VRAM, and the
+    logo sequence remains readable through the next transfer sequence. Current
+    native Windows runs reach 39 GPU transfers, four linked-list nodes, and
+    0x196EF nonzero VRAM texels. SPU DMA4 also wraps at the 512 KiB SPU RAM
+    boundary, and Windows PE output can stage an explicitly configured
+    `SDL3.dll`. BIOS file writes to handles 1 and 2 now use host stdout/stderr
+    so unsupported-handle retries do not mask later guest event and menu/input
+    progress. CD sectors observe a shared media-rate interval after each
+    whole-sector transfer. HookEntryInt contexts keep the dedicated handler
+    stack separate from the interrupted guest stack. Current runs then exit
+    explicitly at undispatched PC `0x8008159C`, outside the statically lowered
+    executable. Add generic support for CD-loaded executable overlays before
+    continuing menu/input progression.
   - **Tomorrow Never Dies:** remains in a timer-poll loop around
     `0x80016DD8` with GP1 setup only, no CD or input activity, and no GPU/SPU
     payload writes.
