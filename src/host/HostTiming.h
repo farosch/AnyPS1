@@ -6,7 +6,7 @@
 namespace anyps1 {
 
 struct HostTiming {
-    static constexpr uint32_t native_frame_cycles = 524288u;
+    static constexpr uint32_t native_frame_cycles = 262144u;
 };
 
 }
