@@ -11,6 +11,9 @@ namespace anyps1 {
 
 void NativeMediaRuntime::set_controller_state(std::uint32_t buttons)
 {
+    if (buttons != controller_buttons) {
+        bios_events.deliver_event(0xF0000009u, 0x20u);
+    }
     controller_buttons = buttons;
     joy_port.set_controller_buttons(buttons);
 }
@@ -239,6 +242,7 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
     while (frame_cycles >= HostTiming::native_frame_cycles) {
         frame_cycles -= HostTiming::native_frame_cycles;
         ++presented_vblank_count;
+        bios_events.deliver_event(0xF0000003u, 0x20u);
         interrupt_status |= 1u;
     }
     return 0;

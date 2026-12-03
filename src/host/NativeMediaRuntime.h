@@ -7,6 +7,7 @@
 #include "host/SpuRuntime.h"
 #include "host/DmaRuntime.h"
 #include "host/TimerRuntime.h"
+#include "host/BiosEventRuntime.h"
 #include "input/PadRuntime.h"
 
 #include <cstddef>
@@ -95,6 +96,7 @@ struct NativeMediaRuntime
     std::uint32_t ram_size_config = 0;
     std::uint32_t cache_control = 0;
     MdecPort mdec;
+    BiosEventRuntime bios_events;
 
     NativeMediaRuntime()
     {

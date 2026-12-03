@@ -678,8 +678,15 @@ void MipsLinuxLowerer::lower(
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n6:\n";
                         } else if (function >= 0x07u && function <= 0x0du) {
-                            output << "movl $1, 8(%r12)\n";
-                            output << "je bios_dynamic_preserve_return\n";
+                            output << "jne 74f\n";
+                            output << "movl $" << function << ", %edi\n";
+                            output << "movl 16(%r12), %esi\n";
+                            output << "movl 20(%r12), %edx\n";
+                            output << "movl 24(%r12), %ecx\n";
+                            output << "movl 28(%r12), %r8d\n";
+                            output << "call anyps1_host_loop_bios_event\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n74:\n";
                         } else if (function == 0x37u ||
                                    (function >= 0x40u && function <= 0x43u) ||
                                    (function >= 0x12u && function <= 0x16u)) {
@@ -1135,6 +1142,18 @@ void MipsLinuxLowerer::lower(
                         output << "movl $-1, %eax\n26:\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n16:\n";
+                    } else if (function >= 0x07u &&
+                               function <= 0x0du) {
+                        output << "jne 66f\n";
+                        output << "movl $" << function << ", %edi\n";
+                        output << "movl 16(%r12), %esi\n";
+                        output << "movl 20(%r12), %edx\n";
+                        output << "movl 24(%r12), %ecx\n";
+                        output << "movl 28(%r12), %r8d\n";
+                        output << "call anyps1_host_loop_bios_event\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label
+                               << "\n66:\n";
                     } else {
                         output << "je " << return_label << "\n";
                     }

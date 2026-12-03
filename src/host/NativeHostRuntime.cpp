@@ -874,6 +874,37 @@ int NativeHostLoopRuntime::update_pad(std::uint32_t* ram)
         impl_->devices.controller_buttons);
 }
 
+std::uint32_t NativeHostLoopRuntime::call_bios_event(
+    std::uint32_t function,
+    std::uint32_t argument0,
+    std::uint32_t argument1,
+    std::uint32_t argument2,
+    std::uint32_t argument3)
+{
+    BiosEventRuntime& events = impl_->devices.bios_events;
+    switch (function) {
+    case 0x07u:
+        return events.deliver_event(argument0, argument1);
+    case 0x08u:
+        return events.open_event(
+            argument0, argument1, argument2, argument3);
+    case 0x09u:
+        return events.close_event(argument0);
+    case 0x0Au:
+        return events.test_event(argument0);
+    case 0x0Bu:
+        return events.test_event(argument0);
+    case 0x0Cu:
+        return events.enable_event(argument0);
+    case 0x0Du:
+        return events.disable_event(argument0);
+    case 0x20u:
+        return events.undeliver_event(argument0, argument1);
+    default:
+        return 0u;
+    }
+}
+
 std::uint32_t NativeHostLoopRuntime::read(std::uint32_t address)
 {
     return address >= 0x1F801C00u && address < 0x1F801E00u

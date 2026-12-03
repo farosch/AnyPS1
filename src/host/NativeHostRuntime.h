@@ -123,6 +123,12 @@ public:
     void start_pad();
     void stop_pad();
     int update_pad(std::uint32_t* ram);
+    std::uint32_t call_bios_event(
+        std::uint32_t function,
+        std::uint32_t argument0,
+        std::uint32_t argument1,
+        std::uint32_t argument2,
+        std::uint32_t argument3);
     std::uint32_t read(std::uint32_t address);
     int write(std::uint32_t address, std::uint32_t value);
     int spu_write(std::uint32_t address, std::uint32_t value);

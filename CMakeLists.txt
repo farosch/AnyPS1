@@ -120,6 +120,7 @@ install(FILES
     src/audio/XaAdpcm.h
     DESTINATION ${CMAKE_INSTALL_DATADIR}/anyps1/native-runtime/audio)
 install(FILES
+    src/host/BiosEventRuntime.h
     src/host/BiosTableRuntime.h
     src/host/CdStatusPort.h
     src/host/DmaRuntime.h

@@ -1,6 +1,7 @@
 #include "gpu/Graphics.h"
 #include "host/HostServices.h"
 #include "host/BiosTableRuntime.h"
+#include "host/BiosEventRuntime.h"
 #include "host/GuestFileRuntime.h"
 #include "host/GuestMemoryRuntime.h"
 #include "host/HostTiming.h"
@@ -26,6 +27,21 @@
 int main()
 {
     try {
+        anyps1::BiosEventRuntime event_runtime;
+        const std::uint32_t controller_event =
+            event_runtime.open_event(
+                0xF0000009u, 0x20u, 0x2000u, 0u);
+        if (controller_event == 0u ||
+            event_runtime.test_event(controller_event) != 0u ||
+            event_runtime.enable_event(controller_event) != 1u ||
+            event_runtime.deliver_event(0xF0000009u, 0x20u) != 1u ||
+            event_runtime.test_event(controller_event) != 1u ||
+            event_runtime.test_event(controller_event) != 0u ||
+            event_runtime.disable_event(controller_event) != 1u ||
+            event_runtime.close_event(controller_event) != 1u) {
+            throw std::runtime_error(
+                "BIOS event lifecycle did not match handle semantics");
+        }
         {
             constexpr std::uint32_t enabled_status = 0x40000401u;
             constexpr std::uint32_t exception_status =

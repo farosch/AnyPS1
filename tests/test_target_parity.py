@@ -555,6 +555,16 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux BIOS tail calls must unwind matching native continuations",
         )
         self.assertIn(
+            "anyps1_host_loop_bios_event",
+            linux_text,
+            "Linux event BIOS calls must use shared event state",
+        )
+        self.assertIn(
+            "BiosEventRuntime",
+            windows_text,
+            "Windows event BIOS calls must use shared event state",
+        )
+        self.assertIn(
             'static const unsigned jump_regs[]='
             '{31,29,30,16,17,18,19,20,21,22,23,28};',
             windows_text,

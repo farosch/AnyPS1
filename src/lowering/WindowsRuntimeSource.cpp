@@ -290,6 +290,8 @@ void emit_windows_runtime_source(
     source << "#include \"host/InterruptRuntime.h\"\n";
     source << "#include \"host/BiosTableRuntime.h\"\n"
            << "static anyps1::BiosTableRuntime bios_tables;\n";
+    source << "#include \"host/BiosEventRuntime.h\"\n"
+           << "static anyps1::BiosEventRuntime bios_events;\n";
     source << "#include \"host/HostTiming.h\"\n";
     source << "#include \"host/GuestFileRuntime.h\"\n";
     source << "#include \"host/GuestMemoryRuntime.h\"\n";
@@ -1207,7 +1209,17 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }else if(vector==0xc0u&&function==0x0au){
         regs[2]=0;
     }else     if(vector==0xb0u&&(function>=0x07u&&function<=0x0du)){
-        regs[2]=1;
+        regs[2]=function==0x07u
+            ? bios_events.deliver_event(regs[4],regs[5])
+            : function==0x08u
+            ? bios_events.open_event(regs[4],regs[5],regs[6],regs[7])
+            : function==0x09u
+            ? bios_events.close_event(regs[4])
+            : function==0x0au||function==0x0bu
+            ? bios_events.test_event(regs[4])
+            : function==0x0cu
+            ? bios_events.enable_event(regs[4])
+            : bios_events.disable_event(regs[4]);
         if(trace_bios_events_native)
             write_windows_trace("runtime_bios_event_v0=",regs[2]);
         next_pc=resume;delay_remaining=0;return;
@@ -1581,7 +1593,8 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "return 0;}\n";
     source << "static uint32_t host_closed_native;\n";
     source << "extern \"C\" uint32_t anyps1_host_loop_controller_state(void){return controller_state_native;}\n";
-    source << "extern \"C\" int anyps1_host_loop_poll(void){uint32_t event[32];while(SDL_PollEvent(event)){if(event[0]==0x100u)host_closed_native=1u;if(event[0]==0x300u||event[0]==0x301u){uint32_t mask=0u;switch(event[6]){case 40u:mask=1u<<3u;break;case 26u:case 82u:mask=1u<<4u;break;case 7u:case 79u:mask=1u<<5u;break;case 22u:case 81u:mask=1u<<6u;break;case 4u:case 80u:mask=1u<<7u;break;case 12u:mask=1u<<12u;break;case 14u:mask=1u<<13u;break;case 13u:mask=1u<<14u;break;case 24u:mask=1u<<15u;break;}if(mask){if(event[0]==0x300u)controller_state_native&=~mask;else controller_state_native|=mask;}}}return host_closed_native?1:0;}\n";
+    source << "static uint32_t delivered_controller_state_native=0xffffffffu;\n";
+    source << "extern \"C\" int anyps1_host_loop_poll(void){uint32_t event[32];while(SDL_PollEvent(event)){if(event[0]==0x100u)host_closed_native=1u;if(event[0]==0x300u||event[0]==0x301u){uint32_t mask=0u;switch(event[6]){case 40u:mask=1u<<3u;break;case 26u:case 82u:mask=1u<<4u;break;case 7u:case 79u:mask=1u<<5u;break;case 22u:case 81u:mask=1u<<6u;break;case 4u:case 80u:mask=1u<<7u;break;case 12u:mask=1u<<12u;break;case 14u:mask=1u<<13u;break;case 13u:mask=1u<<14u;break;case 24u:mask=1u<<15u;break;}if(mask){if(event[0]==0x300u)controller_state_native&=~mask;else controller_state_native|=mask;}}}if(controller_state_native!=delivered_controller_state_native){delivered_controller_state_native=controller_state_native;bios_events.deliver_event(0xf0000009u,0x20u);}return host_closed_native?1:0;}\n";
     source << "extern \"C\" int anyps1_host_loop_tick(uint32_t){if(!host_headless_native)SDL_Delay(16u);return 0;}\n";
     source << "static int anyps1_host_fps_update(void){uint64_t now=SDL_GetTicks();if(host_fps_start_native==0u)host_fps_start_native=now;++host_fps_frames_native;if(now-host_fps_start_native<1000u)return 0;uint64_t fps=(uint64_t)host_fps_frames_native*1000u/(now-host_fps_start_native);host_fps_start_native=now;host_fps_frames_native=0u;char text[96];uint32_t position=0;while(host_title_native[position]&&position<64u){text[position]=host_title_native[position];++position;}text[position++]=' ';text[position++]='(';char digits[24];uint32_t count=0;do{digits[count++]=(char)('0'+fps%10u);fps/=10u;}while(fps!=0u&&count<sizeof(digits));while(count>0u)text[position++]=digits[--count];text[position++]=' ';text[position++]='F';text[position++]='P';text[position++]='S';text[position++]=')';text[position]=0;if(SDL_SetWindowTitle(host_window_native,text)==0){write_windows_sdl_error(\"SDL_SetWindowTitle failed\");return 18;}return 0;}\n";
     source << "extern \"C\" int anyps1_host_loop_present(const uint32_t* pixels,uint32_t width,uint32_t height){if(!pixels||host_renderer_native==0||width==0u||height==0u){write_windows_sdl_error(\"SDL host presentation state invalid\");return 18;}if(!host_texture_native||host_texture_width_native!=width||host_texture_height_native!=height){void* replacement=SDL_CreateTexture(host_renderer_native,0x16762004u,1,(int)width,(int)height);if(!replacement){write_windows_sdl_error(\"SDL texture resize failed\");return 18;}if(host_texture_native)SDL_DestroyTexture(host_texture_native);host_texture_native=replacement;host_texture_width_native=width;host_texture_height_native=height;}if(SDL_UpdateTexture(host_texture_native,0,pixels,(int)(width*4u))==0){write_windows_sdl_error(\"SDL_UpdateTexture failed\");return 18;}if(SDL_RenderClear(host_renderer_native)==0){write_windows_sdl_error(\"SDL_RenderClear failed\");return 18;}if(SDL_RenderTexture(host_renderer_native,host_texture_native,0,0)==0){write_windows_sdl_error(\"SDL_RenderTexture failed\");return 18;}if(SDL_RenderPresent(host_renderer_native)==0){write_windows_sdl_error(\"SDL_RenderPresent failed\");return 18;}return anyps1_host_fps_update();}\n";
@@ -1651,6 +1664,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "write_windows_trace(\"runtime_cd_command=\",cd_port.last_command);write_windows_trace(\"runtime_cd_flags=\",cd_port.flags);write_windows_trace(\"runtime_cd_enable=\",cd_port.enable);write_windows_trace(\"runtime_irq_status=\",mmio_state[0x70u>>2]);write_windows_trace(\"runtime_irq_mask=\",mmio_state[0x74u>>2]);\n";
     source << "write_windows_trace(\"runtime_cd_next_lba=\",cd_port.next_lba);write_windows_trace(\"runtime_cd_sector_size=\",cd_port.sector_size);write_windows_trace(\"runtime_cd_staged_size=\",cd_port.staged_size);write_windows_trace(\"runtime_dma3_address=\",dma_runtime.dma_channel_source[3]);\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
+    source << "bios_events.deliver_event(0xf0000003u,0x20u);\n";
     source << "write_windows_trace(\"runtime_irq_entries=\",irq_count);\n";
     source << "if(anyps1_host_loop_tick(headless_native&&!host_fast_headless_native?1024u:anyps1::HostTiming::native_frame_cycles)!=0)ExitProcess(18u);\n";
     source << "if(native_present_frame()!=0)ExitProcess(18u);\n";

@@ -596,6 +596,18 @@ anyps1_host_loop_select_interrupt_stack(
         hook_stack, interrupted_stack);
 }
 
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_bios_event(
+    std::uint32_t function,
+    std::uint32_t argument0,
+    std::uint32_t argument1,
+    std::uint32_t argument2,
+    std::uint32_t argument3)
+{
+    if (native_host_loop == nullptr) return 0u;
+    return native_host_loop->call_bios_event(
+        function, argument0, argument1, argument2, argument3);
+}
+
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
 {
     std::fprintf(stderr, "runtime_irq_entries=0x%08x\n", count);
