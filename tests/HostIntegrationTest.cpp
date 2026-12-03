@@ -606,6 +606,13 @@ int main()
             throw std::runtime_error(
                 "shared interrupt dispatch plan diverged");
         }
+        if (anyps1::select_ps1_interrupt_stack(
+                0x8007AE24u, 0x1F800010u) != 0x8007AE24u ||
+            anyps1::select_ps1_interrupt_stack(
+                0x801FFFD0u, 0x801FFFF8u) != 0x801FFFD0u) {
+            throw std::runtime_error(
+                "interrupt stack selection did not compare physical ranges");
+        }
         anyps1::NativeFileRuntime files;
         std::string host_error;
         const std::filesystem::path temp =

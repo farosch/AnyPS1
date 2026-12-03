@@ -52,7 +52,10 @@ inline uint32_t select_ps1_interrupt_stack(
     uint32_t hook_stack,
     uint32_t interrupted_stack)
 {
-    return hook_stack < interrupted_stack
+    const uint32_t hook_physical = hook_stack & 0x1FFFFFFFu;
+    const uint32_t interrupted_physical =
+        interrupted_stack & 0x1FFFFFFFu;
+    return hook_physical < interrupted_physical
         ? hook_stack
         : interrupted_stack;
 }
