@@ -478,6 +478,13 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux IRQ dispatch must remove its non-returning trampoline frame",
         )
         self.assertIn(
+            'source << "pushq %r10\\n";\n'
+            '    source << "call anyps1_host_loop_trace_irq_entry\\n";\n'
+            '    source << "popq %r10\\n";',
+            linux_text,
+            "Linux IRQ dispatch must preserve the saved-stack index",
+        )
+        self.assertIn(
             "irq_saved_pending_load_valid",
             linux_text,
             "Linux IRQ state must preserve MIPS load-delay scheduling",
@@ -515,7 +522,7 @@ class LoweringInventoryTest(unittest.TestCase):
         )
         self.assertIn(
             'static const unsigned jump_regs[]='
-            '{31,28,29,16,17,18,19,20,21,22,23,30};',
+            '{31,29,30,16,17,18,19,20,21,22,23,28};',
             windows_text,
             "HookEntryInt contexts must use the dedicated stack register layout",
         )

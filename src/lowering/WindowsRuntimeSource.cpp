@@ -775,6 +775,7 @@ static void dispatch_pending_irq(){
     memcpy(irq_saved_regs[depth],regs,sizeof(regs));
     irq_saved_hi[depth]=hi_value;irq_saved_lo[depth]=lo_value;irq_saved_status[depth]=cop0[12];
     for(unsigned i=0;i<sizeof(jump_regs)/sizeof(jump_regs[0]);++i)regs[jump_regs[i]]=context[i];
+    regs[29]=anyps1::select_ps1_interrupt_stack(context[1],irq_saved_regs[depth][29]);
     regs[2]=1;pc=regs[31];next_pc=pc+4;cop0[12]=anyps1::enter_ps1_exception_status(cop0[12]);
     ++irq_active;++irq_count;
 }

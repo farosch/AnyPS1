@@ -46,6 +46,9 @@ int anyps1_host_loop_plan_interrupt_dispatch(
     std::uint32_t cop0_status,
     std::uint32_t irq_buffer,
     std::uint32_t delay_remaining);
+std::uint32_t anyps1_host_loop_select_interrupt_stack(
+    std::uint32_t hook_stack,
+    std::uint32_t interrupted_stack);
 void anyps1_host_loop_trace_irq_entry(std::uint32_t count);
 void anyps1_host_loop_trace_runtime_gap(
     std::uint32_t status,

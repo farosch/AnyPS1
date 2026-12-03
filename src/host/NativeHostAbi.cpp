@@ -504,6 +504,15 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_plan_interrupt_dispatch(
     return action;
 }
 
+ANYPS1_NATIVE_ABI std::uint32_t
+anyps1_host_loop_select_interrupt_stack(
+    std::uint32_t hook_stack,
+    std::uint32_t interrupted_stack)
+{
+    return anyps1::select_ps1_interrupt_stack(
+        hook_stack, interrupted_stack);
+}
+
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
 {
     std::fprintf(stderr, "runtime_irq_entries=0x%08x\n", count);

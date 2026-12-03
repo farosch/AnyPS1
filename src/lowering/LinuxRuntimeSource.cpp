@@ -440,8 +440,13 @@ void emit_linux_runtime_prelude(
     source << "leaq irq_context(%rip), %rbx\n";
     source << "movl 0(%rbx), %ecx\n";
     source << "movl %ecx, 124(%r12)\n";
-    source << "movl 4(%rbx), %ecx\n";
-    source << "movl %ecx, 116(%r12)\n";
+    source << "movl 4(%rbx), %edi\n";
+    source << "movl 116(%r12), %esi\n";
+    source << "pushq %r10\n";
+    source << "call anyps1_host_loop_select_interrupt_stack\n";
+    source << "popq %r10\n";
+    source << "interrupt_stack_selected:\n";
+    source << "movl %eax, 116(%r12)\n";
     source << "movl 8(%rbx), %ecx\n";
     source << "movl %ecx, 120(%r12)\n";
     source << "movl 12(%rbx), %ecx\n";
@@ -475,7 +480,9 @@ void emit_linux_runtime_prelude(
     source << "movl $1, 8(%r12)\n";
     source << "incl irq_count(%rip)\n";
     source << "movl irq_count(%rip), %edi\n";
+    source << "pushq %r10\n";
     source << "call anyps1_host_loop_trace_irq_entry\n";
+    source << "popq %r10\n";
     source << "movl cop0+48(%rip), %eax\n";
     source << "movl %eax, %edx\n";
     source << "andl $-64, %edx\n";

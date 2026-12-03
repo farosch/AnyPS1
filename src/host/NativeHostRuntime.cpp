@@ -9,7 +9,6 @@
 #include "platform/Environment.h"
 #include "host/NativeMediaRuntime.h"
 #include "host/GuestFileRuntime.h"
-#include "host/HostTiming.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -79,7 +78,6 @@ struct NativeHostLoopRuntime::Impl {
     std::uint32_t presented_frames = 0;
     std::uint32_t changed_frames = 0;
     std::uint64_t presented_frame_checksum = 2166136261u;
-    std::uint32_t vblank_count = 0;
     std::uint64_t queued_audio_samples = 0;
     std::chrono::steady_clock::time_point last_frame_time{};
     std::string window_title;
@@ -88,8 +86,6 @@ struct NativeHostLoopRuntime::Impl {
     std::uint32_t last_rendered_gpu_command_count = 0u;
     std::uint32_t last_rendered_gpu_write_count = 0u;
     bool rendered_initial_frame = false;
-    std::uint32_t presentation_cycles = 0u;
-
     bool record_presented_frame(std::string& error)
     {
         std::uint64_t checksum = 1469598103934665603u;
@@ -1054,11 +1050,6 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             }
         }
     }
-    impl_->presentation_cycles += cycles;
-    if (impl_->presentation_cycles < HostTiming::native_frame_cycles) {
-        return should_close() ? 1 : 0;
-    }
-    impl_->presentation_cycles -= HostTiming::native_frame_cycles;
     constexpr std::size_t audio_frames = 735u;
     std::array<std::int16_t, audio_frames> left_samples{};
     std::array<std::int16_t, audio_frames> right_samples{};
@@ -1091,8 +1082,6 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             impl_->devices.set_controller_state(
                 static_cast<std::uint32_t>(impl_->input_state.buttons));
         }
-        impl_->vblank_count +=
-            cycles / HostTiming::native_frame_cycles;
         return should_close() ? 1 : 0;
     }
     const std::uint32_t gpu_command_count =
@@ -1104,8 +1093,6 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         gpu_command_count != impl_->last_rendered_gpu_command_count ||
         gpu_write_count != impl_->last_rendered_gpu_write_count;
     if (!gpu_frame_dirty && impl_->headless) {
-        impl_->vblank_count +=
-            cycles / HostTiming::native_frame_cycles;
         return should_close() ? 1 : 0;
     }
     const std::uint32_t framebuffer_width =
@@ -1144,8 +1131,6 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         ++impl_->presented_frames;
         if (!impl_->record_presented_frame(presentation_error)) return 18;
     }
-    impl_->vblank_count +=
-        cycles / HostTiming::native_frame_cycles;
     return should_close() ? 1 : 0;
 }
 
@@ -1171,7 +1156,7 @@ std::uint64_t NativeHostLoopRuntime::presented_frame_checksum() const
 
 std::uint32_t NativeHostLoopRuntime::vblank_count() const
 {
-    return impl_->vblank_count;
+    return impl_->devices.presented_vblank_count;
 }
 
 std::uint64_t NativeHostLoopRuntime::queued_audio_samples() const
