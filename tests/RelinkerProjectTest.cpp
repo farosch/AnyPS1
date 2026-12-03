@@ -25,17 +25,6 @@ int main(int argc, char** argv)
             throw std::runtime_error(
                 "multi-disc project executables were not kept independent");
         }
-        const std::string report =
-            anyps1::format_project_compatibility_report(
-                argv[1], anyps1::TargetPlatform::Linux);
-        if (report.find("\"bootDisc\":2") == std::string::npos ||
-            report.find("\"number\":1") == std::string::npos ||
-            report.find("\"number\":2") == std::string::npos ||
-            report.find("\"schemaVersion\":1") == std::string::npos ||
-            report.find("\"error\"") != std::string::npos) {
-            throw std::runtime_error(
-                "multi-disc compatibility report is incomplete");
-        }
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

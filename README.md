@@ -149,16 +149,14 @@ and interrupt hooks. Set `ANYPS1_SDL3_DLL` to the SDL3 Windows runtime, or set
 `ANYPS1_SDL3_DIRECTORY` to a directory containing `SDL3.dll`, to stage the
 runtime beside `game.exe`.
 
-Inspect every disc independently without emitting native code:
+Debug-generated native executables automatically emit an embedded
+`ANYPS1_DEBUG_REPORT=<json>` document containing static lowering, CFG,
+overlay, blocker, and runtime-state fields. Release executables retain the
+compact human-readable summary. The report travels with the generated
+executable instead of being produced by a separate relinker analysis command.
 
-```sh
-./build/linux-x64/debug/anyps1 \
-    --analyze --target linux "/path/to/game-package"
-```
-
-The command emits one machine-readable compatibility report for each boot
-executable. The relinker also caches successfully generated native artifacts
-by target, relinker binary, primary executable, and discovered overlays.
+The relinker caches successfully generated native artifacts by target,
+relinker binary, primary executable, and discovered overlays.
 `ANYPS1_CACHE_DIR` selects the cache directory; set `ANYPS1_DISABLE_CACHE=1`
 for an uncached build.
 

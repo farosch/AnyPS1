@@ -2,7 +2,6 @@
 #include "format/PsExe.h"
 #include "executable/PeWriter.h"
 #include "lowering/MipsLowerer.h"
-#include "diagnostics/DiagnosticReport.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -13,7 +12,6 @@
 #include <iterator>
 #include <limits>
 #include <sstream>
-#include <iomanip>
 #include <chrono>
 #include <array>
 #include <stdexcept>
@@ -22,25 +20,6 @@
 namespace anyps1 {
 
 namespace {
-std::string json_escape(const std::string& value)
-{
-    std::ostringstream output;
-    output << '"';
-    for (const unsigned char character : value) {
-        if (character == '"' || character == '\\') {
-            output << '\\' << static_cast<char>(character);
-        } else if (character < 0x20u) {
-            output << "\\u" << std::hex << std::setw(4)
-                   << std::setfill('0') << static_cast<unsigned>(character)
-                   << std::dec;
-        } else {
-            output << static_cast<char>(character);
-        }
-    }
-    output << '"';
-    return output.str();
-}
-
 void hash_byte(std::uint64_t& hash, std::uint8_t byte)
 {
     hash ^= byte;
@@ -371,50 +350,6 @@ RelinkProject inspect_relink_project(const std::filesystem::path& input)
             "game project boot disc is not present");
     }
     return project;
-}
-
-std::string format_project_compatibility_report(
-    const std::filesystem::path& input,
-    TargetPlatform target)
-{
-    const RelinkProject project = inspect_relink_project(input);
-    std::ostringstream json;
-    json << "{\"schemaVersion\":1,"
-         << "\"bootDisc\":" << project.boot_disc << ",\"discs\":[";
-    bool first = true;
-    for (const RelinkDisc& disc : project.discs) {
-        if (!first) json << ',';
-        first = false;
-        json << "{\"number\":" << disc.number
-             << ",\"executable\":"
-             << json_escape(
-                    disc.boot_executable.lexically_relative(project.root)
-                        .generic_string())
-             << ',';
-        try {
-            std::ifstream input_file(
-                disc.boot_executable, std::ios::binary);
-            if (!input_file) {
-                throw std::runtime_error("cannot open boot executable");
-            }
-            const std::vector<unsigned char> data{
-                std::istreambuf_iterator<char>(input_file),
-                std::istreambuf_iterator<char>()};
-            RelinkOptions options;
-            options.input = disc.root.string();
-            options.target = target;
-            const MipsExecutablePlan plan =
-                build_mips_executable_plan(options, data);
-            json << "\"report\":"
-                 << format_diagnostic_report(
-                        {target, plan, {}, false}, "json");
-        } catch (const std::exception& error) {
-            json << "\"error\":" << json_escape(error.what());
-        }
-        json << '}';
-    }
-    json << "]}";
-    return json.str();
 }
 
 bool relink(RelinkOptions& options)

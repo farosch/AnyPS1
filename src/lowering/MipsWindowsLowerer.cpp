@@ -67,14 +67,22 @@ void MipsWindowsLowerer::lower(
                 << "next_runtime_blocker=Windows MIPS execution loop completion\n";
         }
     }
-    const std::string mode = get_diagnostic_mode();
+#ifdef ANYPS1_DEBUG_BUILD
+    const std::string mode = "json";
+#else
+    const std::string mode = "summary";
+#endif
     DiagnosticReport report{
         TargetPlatform::Windows,
         plan,
         {},
         plan.native_host_loop_required,
     };
-    diagnostics << "\n" << format_diagnostic_report(report, mode);
+    diagnostics << "\n";
+#ifdef ANYPS1_DEBUG_BUILD
+    diagnostics << "ANYPS1_DEBUG_REPORT=";
+#endif
+    diagnostics << format_diagnostic_report(report, mode) << "\n";
     for (const std::string& diagnostic : plan.diagnostics) {
         diagnostics << diagnostic << "\n";
     }

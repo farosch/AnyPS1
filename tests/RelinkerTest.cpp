@@ -295,6 +295,15 @@ int main(int argc, char** argv)
         const int capture_status = pclose(executable);
         const int exit_status =
             WIFEXITED(capture_status) ? WEXITSTATUS(capture_status) : -1;
+#ifndef NDEBUG
+        if (terminal_output.find("ANYPS1_DEBUG_REPORT=") ==
+                std::string::npos ||
+            terminal_output.find("\"overlays\":") ==
+                std::string::npos) {
+            throw std::runtime_error(
+                "debug native ELF did not emit its embedded JSON report");
+        }
+#endif
         const bool partial_fixture =
             std::string(fixture_path).find("native-unsupported.ps-exe") != std::string::npos
             || std::string(fixture_path).find("coprocessor-coverage.ps-exe") != std::string::npos
@@ -437,6 +446,17 @@ int main(int argc, char** argv)
             std::istreambuf_iterator<char>()
         };
         pe.close();
+#ifndef NDEBUG
+        const std::string debug_prefix = "ANYPS1_DEBUG_REPORT=";
+        if (std::search(
+                pe_bytes.begin(),
+                pe_bytes.end(),
+                debug_prefix.begin(),
+                debug_prefix.end()) == pe_bytes.end()) {
+            throw std::runtime_error(
+                "debug Windows PE lacks the embedded JSON report");
+        }
+#endif
         if (pe_bytes.size() < 392
             || pe_bytes[0] != 'M'
             || pe_bytes[1] != 'Z') {

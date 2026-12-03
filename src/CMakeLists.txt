@@ -45,7 +45,8 @@ add_library(anyps1_lowering
     lowering/PayloadRegion.cpp
 )
 target_compile_definitions(anyps1_lowering PRIVATE
-    ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}")
+    ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}"
+    $<$<CONFIG:Debug>:ANYPS1_DEBUG_BUILD>)
 add_library(anyps1_gte
     lowering/GteRuntime.cpp
 )
@@ -128,6 +129,6 @@ target_link_libraries(anyps1_lowering PUBLIC anyps1_format)
 target_link_libraries(anyps1_lowering PUBLIC anyps1_executable)
 target_link_libraries(anyps1_lowering PUBLIC anyps1_host)
 target_link_libraries(anyps1_relinker
-    PUBLIC anyps1_format anyps1_executable anyps1_lowering anyps1_diagnostics
+    PUBLIC anyps1_format anyps1_executable anyps1_lowering
 )
 

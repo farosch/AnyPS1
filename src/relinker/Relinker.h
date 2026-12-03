@@ -28,7 +28,4 @@ struct RelinkProject {
 bool relink(RelinkOptions& options);
 RelinkProject inspect_relink_project(const std::filesystem::path& input);
 std::filesystem::path resolve_relink_input(const std::string& input);
-std::string format_project_compatibility_report(
-    const std::filesystem::path& input,
-    TargetPlatform target);
 }

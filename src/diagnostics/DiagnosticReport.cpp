@@ -117,6 +117,46 @@ std::string format_diagnostic_report(
              << "\"hostLoopCapable\":"
              << (report.host_loop_capable ? "true" : "false")
              << "},"
+             << "\"overlays\":[";
+        bool first_overlay = true;
+        for (const MipsExecutableOverlay& overlay : plan.overlays) {
+            if (!first_overlay) json << ',';
+            first_overlay = false;
+            const std::uint64_t overlay_coverage =
+                overlay.cfg.reachable_count == 0u
+                    ? 0u
+                    : (static_cast<std::uint64_t>(
+                           overlay.cfg.supported_count) *
+                       1000u) /
+                        overlay.cfg.reachable_count;
+            json << "{"
+                 << "\"source\":" << json_string(overlay.source_path) << ","
+                 << "\"loadAddress\":" << json_string(hex32(
+                     overlay.load_address)) << ","
+                 << "\"entryPoint\":" << json_string(hex32(
+                     overlay.entry_point)) << ","
+                 << "\"size\":" << overlay.data.size() << ","
+                 << "\"rawRelocated\":"
+                 << (overlay.raw_relocated ? "true" : "false") << ","
+                 << "\"cfg\":{"
+                 << "\"reachableWords\":" << overlay.cfg.reachable_count << ","
+                 << "\"supportedWords\":" << overlay.cfg.supported_count << ","
+                 << "\"unsupportedInstructions\":"
+                 << overlay.cfg.unsupported_count << ","
+                 << "\"embeddedDataWords\":"
+                 << overlay.cfg.embedded_data_count << ","
+                 << "\"unknownRegionWords\":"
+                 << overlay.cfg.unknown_region_count << ","
+                 << "\"callEdges\":" << overlay.cfg.call_edges << ","
+                 << "\"unresolvedTransfers\":"
+                 << overlay.cfg.unresolved_indirect_transfers << ","
+                 << "\"leaders\":" << overlay.cfg.leaders.size() << ","
+                 << "\"emittableLeaders\":"
+                 << overlay.cfg.emittable_leaders.size() << ","
+                 << "\"coveragePermille\":" << overlay_coverage
+                 << "}}";
+        }
+        json << "],"
              << "\"runtime\":{"
              << "\"observed\":" << (report.runtime.observed ? "true" : "false") << ","
              << "\"frames\":" << report.runtime.frame_count << ","

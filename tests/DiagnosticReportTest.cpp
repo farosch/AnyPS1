@@ -89,6 +89,7 @@ int main()
             anyps1::format_diagnostic_report(report, "json");
         if (json.find("\"target\":\"windows\"") == std::string::npos ||
             json.find("\"schemaVersion\":1") == std::string::npos ||
+            json.find("\"overlays\":[]") == std::string::npos ||
             json.find("\"observed\":true") == std::string::npos ||
             json.find("\"frames\":60") == std::string::npos ||
             json.find("\"firstUnsupportedAddress\":\"0x80010010\"") == std::string::npos ||

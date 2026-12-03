@@ -133,7 +133,11 @@ void emit_linux_runtime_prelude(
         " vulkan=" + std::to_string(host_loop.vulkan) +
         " memory_card=" + std::to_string(host_loop.memory_card) +
         " disc=" + std::to_string(host_loop.disc) + "\n";
-    const std::string mode = get_diagnostic_mode();
+#ifdef ANYPS1_DEBUG_BUILD
+    const std::string mode = "json";
+#else
+    const std::string mode = "summary";
+#endif
     DiagnosticReport report{
         TargetPlatform::Linux,
         plan,
@@ -142,6 +146,10 @@ void emit_linux_runtime_prelude(
     };
     std::string formatted_report =
         format_diagnostic_report(report, mode);
+#ifdef ANYPS1_DEBUG_BUILD
+    formatted_report =
+        "ANYPS1_DEBUG_REPORT=" + formatted_report + "\n";
+#endif
     for (const std::string& diagnostic : plan.diagnostics) {
         formatted_report += diagnostic + "\n";
     }
