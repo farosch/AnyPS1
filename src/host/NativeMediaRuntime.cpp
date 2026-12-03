@@ -81,7 +81,14 @@ int NativeMediaRuntime::write(
     }
     if (address >= 0x1F801800u && address <= 0x1F801803u) {
         ++cd_write_count;
-        return cd_port.write(address & 3u, value, interrupt_status);
+        const std::uint32_t previous_flags = cd_port.flags;
+        const int status =
+            cd_port.write(address & 3u, value, interrupt_status);
+        if (status == 0 && cd_port.flags != previous_flags &&
+            cd_port.flags != 0u) {
+            deliver_cd_interrupt(cd_port.flags);
+        }
+        return status;
     }
     if (address == 0x1F801070u) {
         interrupt_status &= value;
@@ -122,6 +129,11 @@ int NativeMediaRuntime::write(
 int NativeMediaRuntime::spu_write(std::uint32_t address, std::uint32_t value)
 {
     return SpuRuntime::write(address, value);
+}
+
+void NativeMediaRuntime::deliver_cd_interrupt(std::uint32_t interrupt)
+{
+    bios_events.deliver_cd_interrupt(interrupt);
 }
 
 std::uint32_t NativeMediaRuntime::spu_read(std::uint32_t address) const
@@ -236,7 +248,13 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 
 int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
-    if (cycles) cd_port.advance(interrupt_status);
+    if (cycles) {
+        const std::uint32_t previous_flags = cd_port.flags;
+        cd_port.advance(interrupt_status);
+        if (cd_port.flags != previous_flags && cd_port.flags != 0u) {
+            deliver_cd_interrupt(cd_port.flags);
+        }
+    }
     TimerRuntime::tick(cycles, interrupt_status);
     frame_cycles += cycles;
     while (frame_cycles >= HostTiming::native_frame_cycles) {

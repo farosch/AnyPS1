@@ -14,6 +14,7 @@ struct BiosEventRuntime {
         bool open = false;
         bool enabled = false;
         bool delivered = false;
+        bool callback_pending = false;
     };
 
     Entry entries[32]{};
@@ -61,6 +62,7 @@ struct BiosEventRuntime {
         if (!entry.open) return 0u;
         entry.enabled = false;
         entry.delivered = false;
+        entry.callback_pending = false;
         return 1u;
     }
 
@@ -83,6 +85,10 @@ struct BiosEventRuntime {
                 continue;
             }
             entry.delivered = true;
+            if ((entry.mode & 0x1000u) != 0u &&
+                entry.callback != 0u) {
+                entry.callback_pending = true;
+            }
             ++delivered;
         }
         return delivered ? 1u : 0u;
@@ -98,9 +104,55 @@ struct BiosEventRuntime {
                 continue;
             }
             entry.delivered = false;
+            entry.callback_pending = false;
             ++changed;
         }
         return changed ? 1u : 0u;
+    }
+
+    uint32_t take_event_callback(uint32_t event_class, uint32_t spec)
+    {
+        for (Entry& entry : entries) {
+            if (!entry.open || !entry.enabled ||
+                !entry.callback_pending ||
+                entry.event_class != event_class ||
+                entry.spec != spec ||
+                (entry.mode & 0x1000u) == 0u ||
+                entry.callback == 0u) {
+                continue;
+            }
+            const uint32_t callback = entry.callback;
+            entry.callback_pending = false;
+            return callback;
+        }
+        return 0u;
+    }
+
+    uint32_t take_pending_event_callback()
+    {
+        for (Entry& entry : entries) {
+            if (!entry.open || !entry.enabled ||
+                !entry.callback_pending) {
+                continue;
+            }
+            entry.callback_pending = false;
+            return entry.callback;
+        }
+        return 0u;
+    }
+
+    uint32_t deliver_cd_interrupt(uint32_t interrupt)
+    {
+        uint32_t spec = 0u;
+        switch (interrupt) {
+        case 1u: spec = 0x0004u; break;
+        case 2u: spec = 0x8000u; break;
+        case 3u: spec = 0x0100u; break;
+        case 4u: spec = 0x2000u; break;
+        default: return 0u;
+        }
+        return deliver_event(0xF4000001u, spec) |
+               deliver_event(0xF0000011u, spec);
     }
 };
 

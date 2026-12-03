@@ -110,6 +110,7 @@ struct NativeMediaRuntime
         std::uint32_t value,
         std::uint32_t* ram = nullptr,
         std::uint32_t* scratchpad = nullptr);
+    void deliver_cd_interrupt(std::uint32_t interrupt);
     int spu_write(std::uint32_t address, std::uint32_t value);
     std::uint32_t spu_read(std::uint32_t address) const;
     int gpu_write(std::uint32_t address, std::uint32_t value);

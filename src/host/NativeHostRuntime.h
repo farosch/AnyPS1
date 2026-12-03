@@ -129,6 +129,10 @@ public:
         std::uint32_t argument1,
         std::uint32_t argument2,
         std::uint32_t argument3);
+    std::uint32_t take_bios_event_callback(
+        std::uint32_t event_class,
+        std::uint32_t spec);
+    std::uint32_t take_pending_bios_event_callback();
     std::uint32_t read(std::uint32_t address);
     int write(std::uint32_t address, std::uint32_t value);
     int spu_write(std::uint32_t address, std::uint32_t value);

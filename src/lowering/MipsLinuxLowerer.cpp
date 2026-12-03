@@ -1152,6 +1152,26 @@ void MipsLinuxLowerer::lower(
                         output << "movl 28(%r12), %r8d\n";
                         output << "call anyps1_host_loop_bios_event\n";
                         output << "movl %eax, 8(%r12)\n";
+                        if (function == 0x07u) {
+                            output << "movl 16(%r12), %edi\n";
+                            output << "movl 20(%r12), %esi\n";
+                            output << "call "
+                                      "anyps1_host_loop_take_bios_event_callback\n";
+                            output << "testl %eax, %eax\n";
+                            output << "jz 67f\n";
+                            output << "movl 124(%r12), %edx\n";
+                            output << "movl %edx, "
+                                      "bios_event_callback_resume_pc(%rip)\n";
+                            output << "leaq "
+                                      "bios_event_callback_saved_regs(%rip), "
+                                      "%rdi\n";
+                            output << "leaq regs(%rip), %rsi\n";
+                            output << "mov $34, %ecx\n";
+                            output << "rep movsl\n";
+                            output << "movl $0xfffffffc, 124(%r12)\n";
+                            output << "jmp indirect_jump\n";
+                            output << "67:\n";
+                        }
                         output << "jmp " << preserve_return_label
                                << "\n66:\n";
                     } else {

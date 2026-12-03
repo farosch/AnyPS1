@@ -42,6 +42,35 @@ int main()
             throw std::runtime_error(
                 "BIOS event lifecycle did not match handle semantics");
         }
+        const std::uint32_t callback_event =
+            event_runtime.open_event(
+                0xF4000001u, 0x0004u, 0x1000u, 0x80012340u);
+        if (callback_event == 0u ||
+            event_runtime.enable_event(callback_event) != 1u ||
+            event_runtime.take_event_callback(
+                0xF4000001u, 0x0004u) != 0u ||
+            event_runtime.deliver_event(
+                0xF4000001u, 0x0004u) != 1u ||
+            event_runtime.test_event(callback_event) != 1u ||
+            event_runtime.take_event_callback(
+                0xF4000001u, 0x0004u) != 0x80012340u ||
+            event_runtime.take_pending_event_callback(
+                ) != 0u) {
+            throw std::runtime_error(
+                "BIOS callback event was not delivered exactly once");
+        }
+        const std::uint32_t cd_complete_event =
+            event_runtime.open_event(
+                0xF0000011u, 0x8000u, 0x2000u, 0u);
+        if (cd_complete_event == 0u ||
+            event_runtime.enable_event(cd_complete_event) != 1u ||
+            event_runtime.deliver_cd_interrupt(2u) != 1u ||
+            event_runtime.test_event(cd_complete_event) != 1u ||
+            event_runtime.deliver_cd_interrupt(3u) != 0u ||
+            event_runtime.test_event(cd_complete_event) != 0u) {
+            throw std::runtime_error(
+                "CD interrupt was not delivered through its event spec");
+        }
         {
             constexpr std::uint32_t enabled_status = 0x40000401u;
             constexpr std::uint32_t exception_status =

@@ -905,6 +905,20 @@ std::uint32_t NativeHostLoopRuntime::call_bios_event(
     }
 }
 
+std::uint32_t NativeHostLoopRuntime::take_bios_event_callback(
+    std::uint32_t event_class,
+    std::uint32_t spec)
+{
+    return impl_->devices.bios_events.take_event_callback(
+        event_class, spec);
+}
+
+std::uint32_t
+NativeHostLoopRuntime::take_pending_bios_event_callback()
+{
+    return impl_->devices.bios_events.take_pending_event_callback();
+}
+
 std::uint32_t NativeHostLoopRuntime::read(std::uint32_t address)
 {
     return address >= 0x1F801C00u && address < 0x1F801E00u
@@ -994,6 +1008,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     if (impl_->devices.cd_port.reading) {
         const std::uint32_t staged_lba =
             impl_->devices.cd_port.next_lba;
+        const std::uint32_t previous_flags =
+            impl_->devices.cd_port.flags;
         std::string disc_error;
         const int cd_status =
             impl_->devices.cd_port.advance_read_timed(
@@ -1013,6 +1029,11 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                                      disc_error.c_str());
             impl_->disc.close_disc();
             return cd_status;
+        }
+        if (impl_->devices.cd_port.flags != previous_flags &&
+            impl_->devices.cd_port.flags != 0u) {
+            impl_->devices.deliver_cd_interrupt(
+                impl_->devices.cd_port.flags);
         }
         if (impl_->devices.cd_port.next_lba != staged_lba &&
             impl_->disc.is_open() &&

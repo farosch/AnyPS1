@@ -61,6 +61,10 @@ std::uint32_t anyps1_host_loop_bios_event(
     std::uint32_t argument1,
     std::uint32_t argument2,
     std::uint32_t argument3);
+std::uint32_t anyps1_host_loop_take_bios_event_callback(
+    std::uint32_t event_class,
+    std::uint32_t spec);
+std::uint32_t anyps1_host_loop_take_pending_bios_event_callback();
 void anyps1_host_loop_trace_irq_entry(std::uint32_t count);
 void anyps1_host_loop_trace_runtime_gap(
     std::uint32_t status,

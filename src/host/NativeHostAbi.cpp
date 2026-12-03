@@ -608,6 +608,23 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_bios_event(
         function, argument0, argument1, argument2, argument3);
 }
 
+ANYPS1_NATIVE_ABI std::uint32_t
+anyps1_host_loop_take_bios_event_callback(
+    std::uint32_t event_class,
+    std::uint32_t spec)
+{
+    if (native_host_loop == nullptr) return 0u;
+    return native_host_loop->take_bios_event_callback(
+        event_class, spec);
+}
+
+ANYPS1_NATIVE_ABI std::uint32_t
+anyps1_host_loop_take_pending_bios_event_callback()
+{
+    if (native_host_loop == nullptr) return 0u;
+    return native_host_loop->take_pending_bios_event_callback();
+}
+
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
 {
     std::fprintf(stderr, "runtime_irq_entries=0x%08x\n", count);
