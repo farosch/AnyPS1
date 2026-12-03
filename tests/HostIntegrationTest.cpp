@@ -59,6 +59,18 @@ int main()
             throw std::runtime_error(
                 "BIOS callback event was not delivered exactly once");
         }
+        const std::uint32_t vblank_callback =
+            event_runtime.open_event(
+                0xF2000003u, 0x0002u, 0x1000u, 0x80047718u);
+        if (vblank_callback == 0u ||
+            event_runtime.enable_event(vblank_callback) != 1u ||
+            event_runtime.deliver_event(
+                0xF2000003u, 0x0002u) != 1u ||
+            event_runtime.take_pending_event_callback() !=
+                0x80047718u) {
+            throw std::runtime_error(
+                "VBlank callback event encoding was not dispatched");
+        }
         const std::uint32_t cd_complete_event =
             event_runtime.open_event(
                 0xF0000011u, 0x8000u, 0x2000u, 0u);

@@ -1701,6 +1701,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "write_windows_trace(\"runtime_cd_next_lba=\",cd_port.next_lba);write_windows_trace(\"runtime_cd_sector_size=\",cd_port.sector_size);write_windows_trace(\"runtime_cd_staged_size=\",cd_port.staged_size);write_windows_trace(\"runtime_dma3_address=\",dma_runtime.dma_channel_source[3]);\n";
     source << "mmio_state[(0x1070u-0x1000u)>>2u]|=1u;\n";
     source << "bios_events.deliver_event(0xf0000003u,0x20u);\n";
+    source << "bios_events.deliver_event(0xf2000003u,0x02u);\n";
     source << "write_windows_trace(\"runtime_irq_entries=\",irq_count);\n";
     source << "if(anyps1_host_loop_tick(headless_native&&!host_fast_headless_native?1024u:anyps1::HostTiming::native_frame_cycles)!=0)ExitProcess(18u);\n";
     source << "if(native_present_frame()!=0)ExitProcess(18u);\n";

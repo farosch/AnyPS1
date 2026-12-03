@@ -261,6 +261,7 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
         frame_cycles -= HostTiming::native_frame_cycles;
         ++presented_vblank_count;
         bios_events.deliver_event(0xF0000003u, 0x20u);
+        bios_events.deliver_event(0xF2000003u, 0x02u);
         interrupt_status |= 1u;
     }
     return 0;
