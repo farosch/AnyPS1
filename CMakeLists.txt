@@ -131,6 +131,7 @@ install(FILES
     src/host/JoyPort.h
     src/host/MdecPort.h
     src/host/SpuRuntime.h
+    src/host/SpuGaussian.inc
     src/host/TimerRuntime.h
     DESTINATION ${CMAKE_INSTALL_DATADIR}/anyps1/native-runtime/host)
 install(FILES

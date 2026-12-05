@@ -269,6 +269,14 @@ bool SdlHostRuntime::queue_audio(
         error.clear();
         return true;
     }
+    constexpr int maximum_queued_bytes =
+        44100 * 4;
+    const int queued =
+        SDL_GetAudioStreamQueued(impl_->audio);
+    if (queued >= maximum_queued_bytes) {
+        error.clear();
+        return true;
+    }
     if (!SDL_PutAudioStreamData(
             impl_->audio,
             samples,
@@ -280,6 +288,13 @@ bool SdlHostRuntime::queue_audio(
     SDL_ResumeAudioStreamDevice(impl_->audio);
     error.clear();
     return true;
+}
+
+bool SdlHostRuntime::audio_queue_full() const
+{
+    return impl_->initialized &&
+        impl_->audio != nullptr &&
+        SDL_GetAudioStreamQueued(impl_->audio) >= 44100 * 4;
 }
 
 void SdlHostRuntime::shutdown()

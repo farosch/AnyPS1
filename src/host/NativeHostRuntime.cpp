@@ -53,6 +53,8 @@ struct NativeHostLoopRuntime::Impl {
     NativeFileRuntime files;
     MemoryCardRuntime memory_card;
     DiscImageRuntime disc;
+    XaDecoderState xa_decoder;
+    XaResamplerState xa_resampler;
     VulkanSwapchainRuntime vulkan;
     std::array<std::uint32_t, 0x200u> spu_registers{};
     std::vector<std::int16_t> spu_output;
@@ -360,8 +362,14 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
             environment_value("ANYPS1_TEST_PRESS_CROSS").empty() == false;
         impl_->input_state.buttons = update_scripted_cross(
             impl_->input_state.buttons, impl_->headless_frames, press_cross);
-        if (impl_->headless_frames >=
-            (press_cross ? 600u : 1u)) {
+        unsigned headless_limit = press_cross ? 600u : 1u;
+        const std::string configured_limit =
+            environment_value("ANYPS1_TEST_HEADLESS_FRAMES");
+        if (!configured_limit.empty()) {
+            headless_limit =
+                static_cast<unsigned>(std::stoul(configured_limit));
+        }
+        if (impl_->headless_frames >= headless_limit) {
             impl_->headless_closed = true;
         }
         error.clear();
@@ -466,6 +474,10 @@ bool NativeHostLoopRuntime::queue_audio(
             return false;
         }
         impl_->queued_audio_samples += sample_count;
+        error.clear();
+        return true;
+    }
+    if (impl_->host.audio_queue_full()) {
         error.clear();
         return true;
     }
@@ -878,6 +890,8 @@ bool NativeHostLoopRuntime::open_disc(
     std::string& error)
 {
     if (!impl_->disc.open_disc(bin_path, mode2, error)) return false;
+    impl_->xa_decoder = {};
+    impl_->xa_resampler = {};
     std::array<std::uint32_t, 100u> starts{};
     const std::uint32_t first = impl_->disc.first_track();
     const std::uint32_t last = impl_->disc.last_track();
@@ -903,6 +917,8 @@ bool NativeHostLoopRuntime::read_disc(
 void NativeHostLoopRuntime::close_disc()
 {
     impl_->disc.close_disc();
+    impl_->xa_decoder = {};
+    impl_->xa_resampler = {};
 }
 
 std::uint32_t NativeHostLoopRuntime::disc_first_track() const
@@ -1161,8 +1177,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                     sector.data(),
                     disc_sector_size,
                     disc_error)) {
-                std::int16_t left[735]{};
-                std::int16_t right[735]{};
+                std::int16_t left[4704]{};
+                std::int16_t right[4704]{};
                 std::size_t frame_count = 0u;
                 if (impl_->devices.cd_port.audio_sector_xa &&
                     impl_->devices.cd_port.accepts_audio_sector(
@@ -1171,28 +1187,34 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                     impl_->devices.note_xa_sector();
                     XaAudioFormat format{};
                     const std::size_t decoded_frames =
-                        decode_xa_adpcm_sector(
+                        decode_xa_adpcm_sector_stateful(
                             sector.data(),
                             sector.size(),
                             left,
                             right,
-                            735u,
-                            format);
-                    frame_count = resample_audio_stereo(
+                            4704u,
+                            format,
+                            impl_->xa_decoder);
+                    frame_count = resample_audio_stereo_stateful(
                         left,
                         right,
                         decoded_frames,
                         format.sample_rate,
                         44100u,
-                        735u);
+                        4704u,
+                        impl_->xa_resampler);
                 } else if (disc_sector_size == 2352u) {
                     impl_->devices.note_cd_da_sector();
-                    frame_count = disc_sector_size / 4u;
+                    const std::size_t stride =
+                        (impl_->devices.cd_port.mode &
+                         0x80u) != 0u ? 2u : 1u;
+                    frame_count = disc_sector_size / 4u / stride;
                     if (frame_count > 735u) frame_count = 735u;
                     for (std::size_t frame = 0u;
                          frame < frame_count;
                          ++frame) {
-                        const std::size_t offset = frame * 4u;
+                        const std::size_t offset =
+                            frame * 4u * stride;
                         left[frame] = static_cast<std::int16_t>(
                             sector[offset] |
                             (sector[offset + 1u] << 8));
@@ -1201,8 +1223,12 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                             (sector[offset + 3u] << 8));
                     }
                 }
-                impl_->devices.submit_cd_audio(
-                    left, right, frame_count);
+                if (impl_->devices.cd_port.audio_sector_xa)
+                    impl_->devices.submit_xa_audio(
+                        left, right, frame_count);
+                else
+                    impl_->devices.submit_cd_audio(
+                        left, right, frame_count);
                 impl_->devices.cd_port.release_audio_sector();
                 ++impl_->cd_lba;
             } else {
@@ -1214,15 +1240,16 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             }
         }
     }
-    constexpr std::size_t audio_frames = 735u;
-    std::array<std::int16_t, audio_frames> left_samples{};
-    std::array<std::int16_t, audio_frames> right_samples{};
-    const std::uint32_t audio_peak =
+    const std::size_t audio_frames =
+        impl_->devices.spu_sample_capacity_for_cycles(cycles);
+    std::vector<std::int16_t> left_samples(audio_frames);
+    std::vector<std::int16_t> right_samples(audio_frames);
+    (void)
         impl_->devices.mix_spu(
             left_samples.data(),
             right_samples.data(),
             audio_frames);
-    if (audio_peak != 0u) {
+    if (audio_frames) {
         impl_->spu_output.assign(audio_frames * 2u, 0);
         for (std::size_t frame = 0; frame < audio_frames; ++frame) {
             impl_->spu_output[frame * 2u] = left_samples[frame];
@@ -1460,6 +1487,8 @@ void NativeHostLoopRuntime::remove_cd()
 {
     impl_->cd_read_active = false;
     impl_->devices.cd_port.remove();
+    impl_->xa_decoder = {};
+    impl_->xa_resampler = {};
 }
 
 int NativeHostLoopRuntime::vulkan_init(

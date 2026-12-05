@@ -155,6 +155,12 @@ struct DmaRuntime {
         const uint32_t mode = (control >> 9u) & 3u;
         if (ram == 0 || (mode != 0u && mode != 1u))
             return 17;
+        const uint32_t transfer_mode =
+            (spu.control >> 4u) & 3u;
+        const bool to_spu = (control & 1u) != 0u;
+        if ((to_spu && transfer_mode != 2u) ||
+            (!to_spu && transfer_mode != 3u))
+            return 17;
 
         const uint32_t block_word_count =
             (dma_channel_bcr[channel] & 0xFFFFu) == 0u
@@ -183,6 +189,8 @@ struct DmaRuntime {
                     (static_cast<size_t>(spu.transfer_address) +
                      static_cast<size_t>(transferred) * 4u) %
                     Spu::ram_size;
+                spu.check_irq(
+                    static_cast<uint32_t>(spu_address));
                 if ((control & 1u) != 0u) {
                     const uint32_t value =
                         ram[ram_address >> 2u];

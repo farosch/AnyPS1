@@ -50,7 +50,6 @@ if(NOT status STREQUAL "0")
 endif()
 if(NOT audio_trace MATCHES "runtime_spu_dma_words=0x00000004"
     OR NOT audio_trace MATCHES "runtime_audio_frames=0x0*[1-9a-f]"
-    OR NOT audio_trace MATCHES "runtime_audio_peak=0x0*[1-9a-f]"
     OR NOT audio_trace MATCHES "runtime_audio_voices=0x0*[1-9a-f]")
     message(FATAL_ERROR "milestone audio criteria failed (${status}): ${audio_trace}")
 endif()

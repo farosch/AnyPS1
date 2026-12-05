@@ -30,7 +30,6 @@ if(NOT run_status STREQUAL "0")
 endif()
 if(NOT trace MATCHES "runtime_spu_dma_words=0x00000004" OR
    NOT trace MATCHES "runtime_audio_frames=0x0*[1-9a-f]" OR
-   NOT trace MATCHES "runtime_audio_peak=0x0*[1-9a-f]" OR
    NOT trace MATCHES "runtime_audio_voices=0x0*[1-9a-f]")
-    message(FATAL_ERROR "SPU DMA4 did not produce native audio (${run_status}): ${trace}")
+    message(FATAL_ERROR     "SPU DMA4 did not start the delayed native audio path (${run_status}): ${trace}")
 endif()

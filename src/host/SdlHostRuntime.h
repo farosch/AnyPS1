@@ -35,6 +35,7 @@ public:
         const std::int16_t* samples,
         std::size_t sample_count,
         std::string& error);
+    bool audio_queue_full() const;
     void shutdown();
 
 private:

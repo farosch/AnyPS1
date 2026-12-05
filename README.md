@@ -182,6 +182,14 @@ atomically after valid sector writes. `ANYPS1_MEMORY_CARD_1` and
 without overwriting the original file. Set `ANYPS1_MEMORY_CARD_1_READONLY=1`
 or `ANYPS1_MEMORY_CARD_2_READONLY=1` to expose a card as write-protected.
 
+Audio lowering uses a shared 44.1 kHz, 768-CPU-cycle SPU sample scheduler for
+Linux and generated Windows outputs. Voice ADPCM, ADSR, KON/KOFF, ENDX,
+modulation/noise/reverb enables, SPU IRQ9, capture RAM, and DMA transfer
+readiness are represented in the generated runtime. CD-XA decoding preserves
+predictor history across sectors, decodes all 4-bit/8-bit sound groups, and
+feeds a bounded CD FIFO into the SPU. SDL output queues bounded audio including
+silence, so host slowdown does not alter emulated sample generation.
+
 CD-ROM lowering shares one register state between Linux and generated Windows
 outputs. It models queued CD interrupts, BFRD-gated positional sector DMA,
 cooked and raw Mode 1/2 payloads, XA filtering, CD-DA/XA audio separation,

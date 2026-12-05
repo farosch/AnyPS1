@@ -159,7 +159,9 @@ int NativeMediaRuntime::write(
 
 int NativeMediaRuntime::spu_write(std::uint32_t address, std::uint32_t value)
 {
-    return SpuRuntime::write(address, value);
+    const int status = SpuRuntime::write(address, value);
+    if (irq_asserted) interrupt_status |= 0x200u;
+    return status;
 }
 
 void NativeMediaRuntime::deliver_cd_interrupt(std::uint32_t interrupt)
@@ -202,6 +204,7 @@ int NativeMediaRuntime::execute_dma_channel(
     } else if (channel == 4u) {
         status = DmaRuntime::transfer_spu(
             ram, static_cast<SpuRuntime&>(*this), interrupt_status);
+        if (irq_asserted) interrupt_status |= 0x200u;
     } else if (channel == 6u) {
         status = DmaRuntime::transfer_otc(ram, interrupt_status);
     } else if (channel == 2u) {
@@ -527,6 +530,14 @@ void NativeMediaRuntime::submit_cd_audio(
     SpuRuntime::submit_cd_audio(left, right, frame_count);
 }
 
+void NativeMediaRuntime::submit_xa_audio(
+    const std::int16_t* left,
+    const std::int16_t* right,
+    std::size_t frame_count)
+{
+    SpuRuntime::submit_xa_audio(left, right, frame_count);
+}
+
 std::uint32_t NativeMediaRuntime::spu_write_count_value() const
 {
     return write_count;
@@ -542,8 +553,17 @@ std::uint32_t NativeMediaRuntime::mix_spu(
     std::int16_t* right,
     std::size_t frame_count)
 {
-    return SpuRuntime::mix(
+    const uint32_t peak = SpuRuntime::mix(
         left, right, frame_count, cd_port.muted);
+    if (irq_asserted) interrupt_status |= 0x200u;
+    return peak;
+
+}
+
+std::uint32_t NativeMediaRuntime::spu_sample_capacity_for_cycles(
+    std::uint32_t cycles)
+{
+    return sample_capacity_for_cycles(cycles);
 }
 
 }

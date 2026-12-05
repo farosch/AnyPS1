@@ -1427,12 +1427,70 @@ int main()
                 devices.spu_read(0x1F801D82u) != 0x3000u) {
                 throw std::runtime_error("native SPU main volume state failed");
             }
+            anyps1::SpuRuntime cycle_audio;
+            if (cycle_audio.sample_capacity_for_cycles(767u) != 0u ||
+                cycle_audio.sample_capacity_for_cycles(1u) != 1u ||
+                cycle_audio.sample_capacity_for_cycles(768u) != 1u) {
+                throw std::runtime_error(
+                    "SPU sample scheduler did not use 768 CPU cycles per frame");
+            }
+            if (cycle_audio.write(0x1F801D90u, 0x1234u) ||
+                cycle_audio.read(0x1F801D90u) != 0x1234u ||
+                cycle_audio.write(0x1F801D94u, 0x5678u) ||
+                cycle_audio.read(0x1F801D94u) != 0x5678u ||
+                cycle_audio.write(0x1F801D98u, 0x9ABCu) ||
+                cycle_audio.read(0x1F801D98u) != 0x9ABCu ||
+                cycle_audio.write(0x1F801DB4u, 0x1357u) ||
+                cycle_audio.read(0x1F801DB4u) != 0x1357u ||
+                cycle_audio.write(0x1F801DC0u, 0x2468u) ||
+                cycle_audio.read(0x1F801DC0u) != 0x2468u) {
+                throw std::runtime_error(
+                    "SPU modulation/noise/reverb register state was not retained");
+            }
+            cycle_audio.write(0x1F801D80u, 0x4000u);
+            cycle_audio.write(0x1F801D82u, 0x4000u);
+            cycle_audio.write(0x1F801C00u, 0x4000u);
+            cycle_audio.write(0x1F801C02u, 0x4000u);
+            cycle_audio.write(0x1F801C04u, 0x1000u);
+            cycle_audio.write(0x1F801C08u, 0u);
+            cycle_audio.write(0x1F801C0Au, 0u);
+            cycle_audio.write(0x1F801C06u, 0x20u);
+            cycle_audio.write(0x1F801C0Eu, 0u);
+            cycle_audio.write(0x1F801DAAu, 0xC000u);
+            cycle_audio.spu_ram[0x100u] = 0u;
+            cycle_audio.spu_ram[0x101u] = 3u;
+            for (unsigned i = 2u; i < 16u; ++i)
+                cycle_audio.spu_ram[0x100u + i] = 0x11u;
+            cycle_audio.write(0x1F801D88u, 1u);
+            std::int16_t end_left[36]{};
+            std::int16_t end_right[36]{};
+            (void)cycle_audio.mix(
+                end_left, end_right, 36u, true);
+            if ((cycle_audio.read(0x1F801D9Cu) & 1u) == 0u ||
+                !cycle_audio.voice_active[0]) {
+                throw std::runtime_error(
+                    "SPU ENDX/repeat loop state did not latch");
+            }
+            cycle_audio.spu_ram[0x101u] = 1u;
+            cycle_audio.voice_block_address[0] = 0x100u;
+            cycle_audio.voice_block_loaded[0] = false;
+            cycle_audio.voice_phase[0] = 0u;
+            cycle_audio.voice_endx[0] = false;
+            (void)cycle_audio.mix(
+                end_left, end_right, 36u, true);
+            if (cycle_audio.voice_active[0] ||
+                (cycle_audio.read(0x1F801D9Cu) & 1u) == 0u) {
+                throw std::runtime_error(
+                    "one-shot SPU loop did not stop with ENDX set");
+            }
             devices.spu_write(0x1F801DB0u, 0x4000u);
             devices.spu_write(0x1F801DB2u, 0x4000u);
             std::int16_t cd_left[735]{};
             std::int16_t cd_right[735]{};
             cd_left[0] = 12000;
             cd_right[0] = -12000;
+            cd_left[1] = 6000;
+            cd_right[1] = -6000;
             devices.submit_cd_audio(cd_left, cd_right, 735u);
             if (devices.cd_da_sample_frame_count_value() != 735u) {
                 throw std::runtime_error(
@@ -1475,12 +1533,13 @@ int main()
             xa_sector[19] = 0u;
             for (std::size_t group = 0u; group < 18u; ++group) {
                 xa_sector[24u + group * 128u] = 0x01u;
-                for (std::size_t nibble = 0u; nibble < 14u; ++nibble) {
-                    xa_sector[24u + group * 128u + 2u + nibble] = 0x11u;
+                xa_sector[28u + group * 128u] = 0x01u;
+                for (std::size_t byte = 0u; byte < 112u; ++byte) {
+                    xa_sector[24u + group * 128u + 16u + byte] = 0x11u;
                 }
             }
-            std::int16_t xa_left[735]{};
-            std::int16_t xa_right[735]{};
+            std::int16_t xa_left[4032]{};
+            std::int16_t xa_right[4032]{};
             anyps1::XaAudioFormat xa_format{};
             const std::size_t xa_frames =
                 anyps1::decode_xa_adpcm_sector(
@@ -1488,16 +1547,22 @@ int main()
                     xa_sector.size(),
                     xa_left,
                     xa_right,
-                    735u,
+                    4032u,
                     xa_format);
-            if (xa_frames != 504u ||
+            if (xa_frames != 4032u ||
                 xa_format.channels != 1u ||
                 xa_format.sample_rate != 37800u ||
                 xa_left[0] == 0 ||
-                xa_left[503] == 0 ||
-                xa_left[503] != xa_right[503]) {
+                xa_left[4031] == 0 ||
+                xa_left[4031] != xa_right[4031]) {
                 throw std::runtime_error(
-                    "XA-ADPCM sector did not decode deterministically");
+                    "XA-ADPCM sector did not decode deterministically: "
+                    "frames=" + std::to_string(xa_frames) +
+                    " channels=" + std::to_string(xa_format.channels) +
+                    " rate=" + std::to_string(xa_format.sample_rate) +
+                    " first=" + std::to_string(xa_left[0]) +
+                    " last=" + std::to_string(xa_left[4031]) +
+                    " right=" + std::to_string(xa_right[4031]));
             }
             xa_sector[19] = 4u;
             const std::size_t xa_half_rate_frames =
@@ -1506,9 +1571,9 @@ int main()
                     xa_sector.size(),
                     xa_left,
                     xa_right,
-                    735u,
+                    4032u,
                     xa_format);
-            if (xa_half_rate_frames != 252u ||
+            if (xa_half_rate_frames != 2016u ||
                 xa_format.sample_rate != 18900u ||
                 anyps1::resample_audio_stereo(
                     xa_left,
@@ -1516,9 +1581,62 @@ int main()
                     xa_half_rate_frames,
                     xa_format.sample_rate,
                     44100u,
-                    735u) != 588u) {
+                    4704u) != 4704u) {
                 throw std::runtime_error(
                     "XA-ADPCM half-rate resampling was not 44.1 kHz");
+            }
+            xa_sector[19] = 0x10u;
+            anyps1::XaDecoderState xa_state{};
+            const std::size_t xa_eight_bit_frames =
+                anyps1::decode_xa_adpcm_sector_stateful(
+                    xa_sector.data(),
+                    xa_sector.size(),
+                    xa_left,
+                    xa_right,
+                    4032u,
+                    xa_format,
+                    xa_state);
+            if (xa_eight_bit_frames != 2016u ||
+                xa_format.channels != 1u ||
+                xa_format.sample_rate != 37800u) {
+                throw std::runtime_error(
+                    "8-bit XA-ADPCM sound groups were not decoded");
+            }
+            xa_sector[19] = 1u;
+            const std::size_t xa_stereo_frames =
+                anyps1::decode_xa_adpcm_sector_stateful(
+                    xa_sector.data(),
+                    xa_sector.size(),
+                    xa_left,
+                    xa_right,
+                    4032u,
+                    xa_format,
+                    xa_state);
+            if (xa_stereo_frames != 2016u ||
+                xa_format.channels != 2u) {
+                throw std::runtime_error(
+                    "stereo XA-ADPCM L/R units were not paired");
+            }
+            anyps1::XaDecoderState persistent{};
+            xa_sector[19] = 0u;
+            const std::size_t first_history_frames =
+                anyps1::decode_xa_adpcm_sector_stateful(
+                    xa_sector.data(), xa_sector.size(),
+                    xa_left, xa_right, 4032u,
+                    xa_format, persistent);
+            const std::int16_t first_end = xa_left[
+                first_history_frames - 1u];
+            const std::size_t second_history_frames =
+                anyps1::decode_xa_adpcm_sector_stateful(
+                    xa_sector.data(), xa_sector.size(),
+                    xa_left, xa_right, 4032u,
+                    xa_format, persistent);
+            if (first_history_frames != 4032u ||
+                second_history_frames != 4032u ||
+                first_end == 0 ||
+                persistent.old[0] == 0) {
+                throw std::runtime_error(
+                    "XA predictor history did not persist across sectors");
             }
             if (devices.gpu_write(0x1F801810u, 0u) != 0 ||
                 devices.gpu_command_count_value() != 1u) {
@@ -1657,12 +1775,33 @@ int main()
             voice_ram[0x108u >> 2u] = 0x11111111u;
             voice_ram[0x10Cu >> 2u] = 0x11111111u;
             devices.spu_write(0x1F801DA6u, 0u);
+            devices.spu_write(0x1F801DAAu, 0xC010u);
             devices.spu_write(0x1F801DA8u, 0x1111u);
             if (devices.spu_direct_word_count_value() != 1u) {
                 throw std::runtime_error(
                     "direct SPU RAM FIFO transfer was not counted");
             }
+            devices.spu_write(0x1F801DAAu, 0xC410u);
+            devices.spu_write(0x1F801DA4u, 0u);
             devices.spu_write(0x1F801DA6u, 0u);
+            devices.spu_write(0x1F801DA8u, 0x2222u);
+            if ((devices.read(0x1F801070u) & 0x200u) == 0u ||
+                (devices.spu_read(0x1F801DAEu) & 0x40u) == 0u) {
+                throw std::runtime_error(
+                    "SPU IRQ address transfer did not assert IRQ9/status");
+            }
+            devices.spu_write(0x1F801DAEu, 0xffffu);
+            if ((devices.spu_read(0x1F801DAEu) & 0x40u) == 0u) {
+                throw std::runtime_error(
+                    "SPUSTAT accepted a destructive write");
+            }
+            devices.spu_write(0x1F801DAAu, 0x8010u);
+            if ((devices.spu_read(0x1F801DAEu) & 0x40u) != 0u) {
+                throw std::runtime_error(
+                    "clearing SPU IRQ9 enable did not acknowledge status");
+            }
+            devices.spu_write(0x1F801DA6u, 0u);
+            devices.spu_write(0x1F801DAAu, 0xC020u);
             devices.write(0x1F8010C0u, 0x00000100u);
             devices.write(0x1F8010C4u, 0x00010004u);
             if (devices.write(0x1F8010C8u, 0x01000201u, voice_ram.data()) != 0) {
@@ -1681,7 +1820,7 @@ int main()
             devices.spu_write(0x1F801C0Eu, 0u);
             devices.spu_write(0x1F801D80u, 0x4000u);
             devices.spu_write(0x1F801D82u, 0x4000u);
-            devices.spu_write(0x1F801DAAu, 0x8000u);
+            devices.spu_write(0x1F801DAAu, 0xC000u);
             devices.spu_write(0x1F801D88u, 1u);
             std::array<std::int16_t, 28u> voice_left{};
             std::array<std::int16_t, 28u> voice_right{};
@@ -1699,6 +1838,7 @@ int main()
                     0x01010101u * (index + 1u);
             }
             devices.spu_write(0x1F801DA6u, 0xFFFEu);
+            devices.spu_write(0x1F801DAAu, 0xC020u);
             devices.write(0x1F8010C0u, 0x00000300u);
             devices.write(0x1F8010C4u, 0x00010008u);
             if (devices.write(

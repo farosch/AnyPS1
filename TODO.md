@@ -104,3 +104,7 @@
     timer, CD, IRQ, and audio progression.
   - Continue menu/input/control-flow work until a guest performs a gameplay
     key-on with SPU output enabled, then verify audio frames, peak, and checksum.
+  - The relinker now schedules SPU samples from CPU cycles, decodes complete
+    XA sound groups with persistent predictors, and retains CD audio in a
+    bounded FIFO. Remaining verification is actual gameplay output and
+    reference comparisons, not missing register or transport infrastructure.

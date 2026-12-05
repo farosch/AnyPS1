@@ -162,10 +162,16 @@ struct NativeMediaRuntime
         const std::int16_t* left,
         const std::int16_t* right,
         std::size_t frame_count);
+    void submit_xa_audio(
+        const std::int16_t* left,
+        const std::int16_t* right,
+        std::size_t frame_count);
     std::uint32_t mix_spu(
         std::int16_t* left,
         std::int16_t* right,
         std::size_t frame_count);
+    std::uint32_t spu_sample_capacity_for_cycles(
+        std::uint32_t cycles);
 };
 
 }
