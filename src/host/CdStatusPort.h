@@ -659,6 +659,10 @@ struct CdStatusPort {
             cd_volume_write_mask |= 2u;
             return 0;
         }
+        if (index == 3u && port == 1) {
+            cd_volume_write_mask |= 0x10u;
+            return 0;
+        }
         if (index == 3u && port == 2) {
             cd_volume_right_to_right = value;
             cd_volume_write_mask |= 4u;

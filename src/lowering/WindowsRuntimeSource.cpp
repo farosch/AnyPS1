@@ -756,7 +756,7 @@ static void flush_memory_cards_native(){
         const bool previous_cd_data_requested=cd_port.data_requested;
         const uint32_t previous_cd_sector_size=cd_port.sector_size;
         int status=cd_port.write(address&3u,value,mmio_state[0x70u>>2]);
-        if(status==0&&cd_port.index>=2u&&cd_port.cd_volume_write_mask==15u)spu_runtime.set_cd_matrix(
+        if(status==0&&cd_port.index>=2u&&(cd_port.cd_volume_write_mask&15u)==15u)spu_runtime.set_cd_matrix(
             (uint8_t)cd_port.cd_volume_left_to_left,
             (uint8_t)cd_port.cd_volume_left_to_right,
             (uint8_t)cd_port.cd_volume_right_to_right,

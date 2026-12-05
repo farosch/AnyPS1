@@ -208,9 +208,6 @@ struct SpuRuntime {
         else if (address == 0x1F801DA6u)
             transfer_address = (value & 0xFFFFu) * 8u;
         else if (address == 0x1F801DA8u) {
-            const uint32_t mode =
-                (control >> 4u) & 3u;
-            if (mode != 1u) return 17;
             if (transfer_address >= ram_size ||
                 ram_size - transfer_address < 2u) {
                 return 17;

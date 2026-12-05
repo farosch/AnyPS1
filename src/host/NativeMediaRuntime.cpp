@@ -87,7 +87,7 @@ int NativeMediaRuntime::write(
         const int status =
             cd_port.write(address & 3u, value, interrupt_status);
         if (status == 0 && cd_port.index >= 2u &&
-            cd_port.cd_volume_write_mask == 0x0fu) {
+            (cd_port.cd_volume_write_mask & 0x0fu) == 0x0fu) {
             set_cd_matrix(
                 static_cast<std::uint8_t>(
                     cd_port.cd_volume_left_to_left),

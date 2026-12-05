@@ -155,13 +155,6 @@ struct DmaRuntime {
         const uint32_t mode = (control >> 9u) & 3u;
         if (ram == 0 || (mode != 0u && mode != 1u))
             return 17;
-        const uint32_t transfer_mode =
-            (spu.control >> 4u) & 3u;
-        const bool to_spu = (control & 1u) != 0u;
-        if ((to_spu && transfer_mode != 2u) ||
-            (!to_spu && transfer_mode != 3u))
-            return 17;
-
         const uint32_t block_word_count =
             (dma_channel_bcr[channel] & 0xFFFFu) == 0u
                 ? 65536u
