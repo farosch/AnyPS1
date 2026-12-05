@@ -147,7 +147,20 @@ struct VulkanPresentationResourcePlan {
     std::uint32_t vertex_buffer_count = 1;
     std::uint32_t pixel_buffer_count = 1;
     std::uint32_t descriptor_set_count = 1;
+    std::uint32_t primitive_pipeline_count = 2;
+    std::uint32_t primitive_buffer_count = 1;
     std::uint32_t synchronization_object_count = 3;
+};
+
+struct VulkanPrimitiveVertex {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct VulkanPrimitiveBatch {
+    bool line = false;
+    std::uint32_t color15 = 0;
+    std::vector<VulkanPrimitiveVertex> vertices;
 };
 
 struct SpirvShader {
@@ -170,6 +183,10 @@ public:
         const std::uint32_t* rgba,
         std::uint32_t width,
         std::uint32_t height,
+        std::string& error);
+    bool submit_draw(
+        const GraphicsCommand& command,
+        std::uint16_t* vram,
         std::string& error);
     void shutdown();
 
@@ -214,6 +231,9 @@ VulkanResourcePlan lower_graphics_ir_to_vulkan(
     VulkanBackendPlatform platform);
 VulkanPresentationResourcePlan lower_vulkan_presentation_resources(
     std::uint32_t framebuffer_count);
+VulkanPrimitiveBatch build_vulkan_primitive_batch(
+    const GraphicsCommand& command);
+bool can_vulkan_render_primitive(const GraphicsCommand& command);
 
 SpirvShader emit_spirv_shader(
     GraphicsPrimitive primitive,

@@ -114,6 +114,8 @@ int main()
             presentation.vertex_buffer_count != 1u ||
             presentation.pixel_buffer_count != 1u ||
             presentation.descriptor_set_count != 1u ||
+            presentation.primitive_pipeline_count != 2u ||
+            presentation.primitive_buffer_count != 1u ||
             presentation.synchronization_object_count != 3u) {
             throw std::runtime_error(
                 "Vulkan presentation resource setup plan is incomplete");
@@ -312,6 +314,72 @@ int main()
             masked_write.commands[0].third != 1024u) {
             throw std::runtime_error(
                 "GP0 transfer dimension fields were not 10/9-bit masked");
+
+        const anyps1::VulkanPrimitiveBatch triangle_batch =
+            anyps1::build_vulkan_primitive_batch(
+                primitive_graphics.commands[0u]);
+        const anyps1::GraphicsCommand line_command =
+            anyps1::lower_gp0_gp1(
+                {0x40FF0000u, 0x00010002u, 0x00030004u},
+                {}).commands[0u];
+        const anyps1::VulkanPrimitiveBatch line_batch =
+            anyps1::build_vulkan_primitive_batch(line_command);
+        if (triangle_batch.line ||
+            triangle_batch.vertices.size() != 6u ||
+            !line_batch.line ||
+            line_batch.vertices.size() != 2u ||
+            triangle_batch.vertices.front().x != 0.0f ||
+            triangle_batch.vertices.back().y != 16.0f ||
+            line_batch.color15 != 0x7c00u) {
+            throw std::runtime_error(
+                "Vulkan primitive batch triangulation is incorrect");
+        }
+        anyps1::GraphicsCommand wrapped_command{};
+        wrapped_command.type = anyps1::GraphicsCommandType::Draw;
+        wrapped_command.primitive = anyps1::GraphicsPrimitive::Polygon;
+        wrapped_command.state.draw_area = {0u, 0u, 1024u, 512u};
+        wrapped_command.state.draw_offset_x = 100;
+        wrapped_command.vertices = {
+            {static_cast<std::int16_t>(0x07ffu), 0, 0, 0, 0x00ff0000u},
+            {0, 0, 0, 0, 0x00ff0000u},
+            {0, 10, 0, 0, 0x00ff0000u},
+            {10, 10, 0, 0, 0x00ff0000u}
+        };
+        const anyps1::VulkanPrimitiveBatch wrapped_batch =
+            anyps1::build_vulkan_primitive_batch(wrapped_command);
+        if (wrapped_batch.vertices[0].x != 99.0f ||
+            wrapped_batch.vertices[3].x != 100.0f ||
+            wrapped_batch.vertices[3].y != 0.0f) {
+            throw std::runtime_error(
+                "Vulkan primitive coordinates or quad split diverged");
+        }
+        anyps1::GraphicsCommand direct_command = line_command;
+        direct_command.state.draw_area = {0u, 0u, 1024u, 512u};
+        if (!anyps1::can_vulkan_render_primitive(direct_command)) {
+            throw std::runtime_error(
+                "flat opaque primitive did not select Vulkan");
+        }
+        const anyps1::GraphicsCommand lowered_line =
+            anyps1::lower_gp0_gp1(
+                {0x40FF0000u, 0x00010002u, 0x00030004u},
+                {}).commands[0u];
+        anyps1::GraphicsCommand line_with_state =
+            anyps1::lower_gp0_gp1(
+                {0xE3000000u, 0xE407FFFFu,
+                 0x40FF0000u, 0x00010002u, 0x00030004u},
+                {}).commands.back();
+        if (lowered_line.state.draw_area.width != 0u ||
+            line_with_state.state.draw_area.width != 1024u ||
+            !anyps1::can_vulkan_render_primitive(line_with_state)) {
+            throw std::runtime_error(
+                "line draw did not preserve Vulkan drawing state");
+        }
+        anyps1::GraphicsCommand textured_fallback = direct_command;
+        textured_fallback.textured = true;
+        if (anyps1::can_vulkan_render_primitive(textured_fallback)) {
+            throw std::runtime_error(
+                "textured primitives must retain CPU fallback");
+        }
         }
 
         anyps1::Ps1GpuRenderer renderer;

@@ -31,6 +31,12 @@ constexpr std::uint32_t headless_frame_width = 1024u;
 constexpr std::uint32_t headless_frame_height = 512u;
 constexpr std::uint32_t desktop_frame_width = 640u;
 constexpr std::uint32_t desktop_frame_height = 480u;
+
+struct VulkanDrawCallbackContext {
+    NativeMediaRuntime* devices = nullptr;
+    VulkanSwapchainRuntime* vulkan = nullptr;
+    bool* enabled = nullptr;
+};
 }
 
 HostLoopPlan plan_native_host_loop()
@@ -75,6 +81,8 @@ struct NativeHostLoopRuntime::Impl {
     bool headless = false;
     bool external_framebuffer = false;
     bool trace_viewport = false;
+    bool vulkan_enabled = false;
+    VulkanDrawCallbackContext vulkan_draw_context;
     bool headless_closed = false;
     std::uint32_t headless_frames = 0;
     std::uint32_t frame_count = 0;
@@ -125,6 +133,83 @@ struct NativeHostLoopRuntime::Impl {
             error);
     }
 };
+
+static int submit_vulkan_primitive(
+    void* context,
+    unsigned,
+    const unsigned* packet,
+    unsigned packet_words)
+{
+    VulkanDrawCallbackContext* draw =
+        static_cast<VulkanDrawCallbackContext*>(context);
+    if (draw == nullptr || draw->enabled == nullptr ||
+        !*draw->enabled || packet == nullptr ||
+        packet_words == 0u) {
+        return 0;
+    }
+    if ((packet[0] >> 24) == 0x48u ||
+        (packet[0] >> 24) == 0x49u ||
+        (packet[0] >> 24) == 0x4au ||
+        (packet[0] >> 24) == 0x4bu ||
+        (packet[0] >> 24) == 0x58u ||
+        (packet[0] >> 24) == 0x59u ||
+        (packet[0] >> 24) == 0x5au ||
+        (packet[0] >> 24) == 0x5bu) {
+        return 0;
+    }
+    Ps1GpuRenderer& renderer = draw->devices->gpu_renderer;
+    std::vector<std::uint32_t> words{
+        0xE1000000u |
+            (renderer.texture_page_x / 64u) |
+            ((renderer.texture_page_y / 256u) << 4u) |
+            (renderer.blend_mode << 5u) |
+            (renderer.texture_depth << 7u) |
+            (renderer.dithering ? 0x200u : 0u),
+        0xE2000000u |
+            (renderer.texture_window_mask_x / 8u) |
+            ((renderer.texture_window_mask_y / 8u) << 5u) |
+            ((renderer.texture_window_offset_x / 8u) << 10u) |
+            ((renderer.texture_window_offset_y / 8u) << 15u),
+        0xE3000000u |
+            renderer.draw_x1 |
+            (renderer.draw_y1 << 10u),
+        0xE4000000u |
+            renderer.draw_x2 |
+            (renderer.draw_y2 << 10u),
+        0xE5000000u |
+            static_cast<unsigned>(renderer.draw_offset_x & 0x7ffu) |
+            (static_cast<unsigned>(renderer.draw_offset_y & 0x7ffu) << 11u),
+        0xE6000000u |
+            (renderer.draw_mask ? 1u : 0u) |
+            (renderer.draw_mask_check ? 2u : 0u),
+    };
+    words.insert(
+        words.end(), packet, packet + packet_words);
+    try {
+        const GraphicsIr ir = lower_gp0_gp1(words, {});
+        if (ir.commands.empty() ||
+            !can_vulkan_render_primitive(ir.commands.back())) {
+            return 0;
+        }
+        std::string error;
+        if (!draw->vulkan->submit_draw(
+                ir.commands.back(), renderer.vram, error)) {
+            std::fprintf(
+                stderr, "runtime_vulkan_draw_error=%s\n",
+                error.c_str());
+            *draw->enabled = false;
+            return 0;
+        }
+        ++renderer.write_count;
+        return 1;
+    } catch (const std::exception& error) {
+        std::fprintf(
+            stderr, "runtime_vulkan_draw_decode_error=%s\n",
+            error.what());
+        *draw->enabled = false;
+        return 0;
+    }
+}
 
 static bool open_configured_memory_cards(
     MemoryCardRuntime& cards,
@@ -236,6 +321,13 @@ static bool open_configured_disc(
 NativeHostLoopRuntime::NativeHostLoopRuntime()
     : impl_(std::make_unique<Impl>())
 {
+    impl_->vulkan_draw_context.devices = &impl_->devices;
+    impl_->vulkan_draw_context.vulkan = &impl_->vulkan;
+    impl_->vulkan_draw_context.enabled = &impl_->vulkan_enabled;
+    impl_->devices.gpu_renderer.draw_callback_context =
+        &impl_->vulkan_draw_context;
+    impl_->devices.gpu_renderer.draw_callback =
+        &submit_vulkan_primitive;
 }
 
 NativeHostLoopRuntime::~NativeHostLoopRuntime()
@@ -1497,12 +1589,29 @@ int NativeHostLoopRuntime::vulkan_init(
     std::uint32_t height,
     std::string& error)
 {
-    return impl_->vulkan.initialize(title, width, height, error) ? 0 : 18;
+    impl_->vulkan_enabled =
+        impl_->vulkan.initialize(title, width, height, error);
+    return impl_->vulkan_enabled ? 0 : 18;
 }
 
 int NativeHostLoopRuntime::vulkan_present(std::string& error)
 {
-    return impl_->vulkan.present(error) ? 0 : 18;
+    if (!impl_->vulkan_enabled) {
+        error = "Vulkan swapchain is not initialized";
+        return 18;
+    }
+    impl_->gpu_vram.assign(
+        desktop_frame_width * desktop_frame_height, 0u);
+    impl_->devices.render_framebuffer(
+        impl_->gpu_vram.data(),
+        desktop_frame_width,
+        desktop_frame_height);
+    return impl_->vulkan.present(
+               impl_->gpu_vram.data(),
+               desktop_frame_width,
+               desktop_frame_height,
+               error)
+        ? 0 : 18;
 }
 
 void NativeHostLoopRuntime::shutdown()

@@ -95,6 +95,35 @@ void test_polyline_and_masking()
             "mask write did not preserve or check pixel state");
 }
 
+void test_draw_callback()
+{
+    anyps1::Ps1GpuRenderer renderer;
+    struct CallbackState {
+        unsigned command = 0u;
+        unsigned words = 0u;
+    } state;
+    renderer.draw_callback_context = &state;
+    renderer.draw_callback =
+        [](void* context, unsigned command, const unsigned*, unsigned words) {
+            CallbackState& callback =
+                *static_cast<CallbackState*>(context);
+            callback.command = command;
+            callback.words = words;
+            return 1;
+        };
+    std::array<std::uint16_t, 1024u * 512u> vram{};
+    require(gpu_words(
+                renderer, vram.data(),
+                {0x20FF0000u, 0u, 0x00100000u, 0x00100010u}) == 0 &&
+                state.command == 0x20u &&
+                state.words == 4u,
+            "completed GP0 draw did not reach Vulkan submission callback");
+    renderer.write_gp1(0x00000000u);
+    require(renderer.draw_callback != nullptr &&
+                renderer.packet_words == 0u,
+            "GP1 reset discarded Vulkan draw callback");
+}
+
 void test_transfer_semantics()
 {
     std::array<std::uint16_t, 1024u * 512u> vram{};
@@ -213,6 +242,7 @@ int main()
     try {
         test_status_and_timing();
         test_polyline_and_masking();
+        test_draw_callback();
         test_transfer_semantics();
         test_status_reset_and_mode();
         test_gpu_dma();

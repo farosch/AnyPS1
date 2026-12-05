@@ -75,6 +75,10 @@ struct Ps1GpuRenderer {
     unsigned polyline_position = 0;
     unsigned polyline_color = 0;
     unsigned polyline_start_color = 0;
+    using DrawCallback = int (*)(
+        void*, unsigned, const unsigned*, unsigned);
+    DrawCallback draw_callback = nullptr;
+    void* draw_callback_context = nullptr;
 
     unsigned dot_clock_divider() const
     {
@@ -689,6 +693,21 @@ struct Ps1GpuRenderer {
     void finish_packet()
     {
         const unsigned command = packet[0] >> 24;
+        if (draw_callback != nullptr &&
+            command >= 0x20u && command <= 0x7fu &&
+            draw_callback(
+                draw_callback_context,
+                command,
+                packet,
+                packet_words) != 0) {
+            if (command >= 0x20u && command <= 0x3fu) {
+                ++gp0_polygon_count;
+            } else if (command >= 0x60u && command <= 0x7fu) {
+                ++gp0_rectangle_count;
+            }
+            packet_words = packet_size = 0;
+            return;
+        }
         if (command >= 0x20u && command <= 0x3fu) {
             ++gp0_polygon_count;
             draw_polygon(command);
