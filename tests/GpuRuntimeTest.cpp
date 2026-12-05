@@ -57,6 +57,13 @@ void test_status_and_timing()
     renderer.tick(3413u * 263u);
     require(renderer.frame_field == 0u,
             "GPU field did not alternate across consecutive frames");
+
+    renderer.write_gp1(0x08000001u);
+    renderer.write_gp1(0x060C80280u);
+    renderer.write_gp1(0x07040010u);
+    require(renderer.active_display_width() == 320u &&
+                renderer.active_display_height() == 240u,
+            "GP1 display ranges were not applied to scanout dimensions");
 }
 
 void test_polyline_and_masking()
@@ -131,9 +138,23 @@ void test_transfer_semantics()
             "VRAM-to-CPU command failed");
     require((renderer.status() & 0x08000000u) != 0u,
             "VRAM read was not reported ready");
+    require((renderer.status() & 0x04000000u) == 0u &&
+                (renderer.status() & 0x10000000u) != 0u,
+            "C0 read did not separate idle and command-ready status");
     renderer.read_gp0();
     require(!(renderer.status() & 0x08000000u),
             "VRAM read readiness remained after completion");
+    require((renderer.status() & 0x04000000u) != 0u,
+            "C0 read did not restore idle after the final word");
+
+    require(gpu_words(
+                renderer, vram.data(),
+                {0xA0000000u, 0u, 0x00010003u, 0x22221111u}) == 0 &&
+                renderer.upload_remaining == 1u &&
+                renderer.write_gp1(0x01000000u) == 0 &&
+                renderer.upload_remaining == 0u &&
+                renderer.write_gp0(vram.data(), 0xE1000000u) == 0,
+            "GP1 FIFO clear did not terminate an incomplete A0 upload");
 }
 
 void test_status_reset_and_mode()
@@ -174,6 +195,15 @@ void test_gpu_dma()
             "linked-list GPU DMA payload was truncated");
     require((control & 0x11000000u) == 0u,
             "completed GPU DMA retained busy bits");
+
+    control = (1u << 24u) | (2u << 9u) | 1u;
+    transferred = 0u;
+    require(anyps1::transfer_gpu_dma(
+                ram.data(), 0x00ffffffu, 0u, control, transferred,
+                [](unsigned) { return 17; }) == 0 &&
+                transferred == 0u &&
+                (control & 0x11000000u) == 0u,
+            "empty 0xFFFFFF linked list did not complete");
 }
 
 }

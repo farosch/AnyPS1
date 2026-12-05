@@ -840,6 +840,11 @@ static void flush_memory_cards_native(){
             if(dma_runtime.write_channel(address,value)!=0)return 17;
             if(register_offset==8u){
                 if(!(value&0x01000000u))return 0;
+                if(!dma_runtime.channel_enabled(channel)){
+                    dma_runtime.dma_channel_waiting[channel]=true;
+                    return 0;
+                }
+                dma_runtime.dma_channel_waiting[channel]=false;
                 if(channel==2u){
                     dma_source_native=dma_runtime.dma_channel_source[channel];
                     dma_bcr_native=dma_runtime.dma_channel_bcr[channel];
@@ -927,6 +932,20 @@ static void flush_memory_cards_native(){
         if(address==0x1F8010F4u){
             dma_runtime.write_interrupt_control(
                 value,mmio_state[0x70u>>2u]);
+            return 0;
+        }
+        if(address==0x1F8010F0u){
+            dma_runtime.write_control(address,value);
+            for(uint32_t channel=0u;channel<7u;++channel){
+                if(dma_runtime.dma_channel_waiting[channel]&&
+                   dma_runtime.channel_enabled(channel)){
+                    const uint32_t control=
+                        dma_runtime.dma_channel_chcr[channel];
+                    int status=host_mmio_write(
+                        0x1F801080u+channel*16u+8u,control);
+                    if(status)return status;
+                }
+            }
             return 0;
         }
         return 0;

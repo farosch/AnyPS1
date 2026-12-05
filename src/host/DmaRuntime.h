@@ -12,7 +12,10 @@ struct DmaRuntime {
     uint32_t dma_channel_bcr[7]{};
     uint32_t dma_channel_chcr[7]{};
     bool dma_channel_completed[7]{};
+    bool dma_channel_waiting[7]{};
     uint64_t dma_channel_words[7]{};
+    uint32_t dma_control = 0x07654321u;
+    bool dma_control_valid = false;
     uint32_t dma_interrupt_control = 0u;
 
     static bool handles(uint32_t address)
@@ -46,6 +49,8 @@ struct DmaRuntime {
 
     uint32_t read(uint32_t address) const
     {
+        if (address == 0x1F8010F0u)
+            return dma_control;
         if (address == 0x1F8010F4u)
             return read_interrupt_control();
         const uint32_t channel = channel_for(address);
@@ -91,6 +96,23 @@ struct DmaRuntime {
         return 0;
     }
 
+    int write_control(uint32_t address, uint32_t value)
+    {
+        if (address == 0x1F8010F0u) {
+            dma_control = value;
+            dma_control_valid = true;
+            return 0;
+        }
+        return 17;
+    }
+
+    bool channel_enabled(uint32_t channel) const
+    {
+        if (channel >= 7u) return false;
+        return !dma_control_valid ||
+            ((dma_control >> (channel * 4u + 3u)) & 1u) != 0u;
+    }
+
     bool interrupt_requested() const
     {
         const uint32_t completed_and_enabled =
@@ -104,6 +126,8 @@ struct DmaRuntime {
     void complete(uint32_t channel, uint32_t& interrupt_status)
     {
         if (channel >= 7u) return;
+        dma_channel_chcr[channel] &= ~0x11000000u;
+        dma_channel_waiting[channel] = false;
         dma_channel_completed[channel] = true;
         dma_interrupt_control |= 1u << (24u + channel);
         if (interrupt_requested()) interrupt_status |= 8u;

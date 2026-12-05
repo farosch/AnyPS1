@@ -13,6 +13,10 @@ int transfer_gpu_dma(const unsigned* ram, unsigned address, unsigned bcr,
     transferred = 0;
     if (transferred_nodes) *transferred_nodes = 0;
     if (!(control & (1u << 24))) return 0;
+    if (address == 0x00ffffffu) {
+        control &= ~0x11000000u;
+        return 0;
+    }
     if (!ram || !(control & 1u) || mode == 3u) return 17;
     if ((address & 3u) != 0u) return 17;
     if (address >= 0x200000u) return 17;

@@ -31,6 +31,8 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
     if (TimerRuntime::handles(address)) return TimerRuntime::read(address);
     if (address == 0x1F801070u) return interrupt_status;
     if (address == 0x1F801074u) return interrupt_mask;
+    if (address == 0x1F8010F0u ||
+        address == 0x1F8010F4u) return DmaRuntime::read(address);
     if (address == 0x1F801810u) {
         gpu_renderer.vram = gpu_vram.data();
         return gpu_renderer.read_gp0();
@@ -131,6 +133,21 @@ int NativeMediaRuntime::write(
         DmaRuntime::write_interrupt_control(value, interrupt_status);
         return 0;
     }
+    if (address == 0x1F8010F0u) {
+        const int control_status =
+            DmaRuntime::write_control(address, value);
+        if (control_status != 0) return control_status;
+        for (std::uint32_t channel = 0u;
+             channel < 7u && ram != nullptr; ++channel) {
+            if (dma_channel_waiting[channel] &&
+                DmaRuntime::channel_enabled(channel)) {
+                const int status =
+                    execute_dma_channel(channel, ram, scratchpad);
+                if (status != 0) return status;
+            }
+        }
+        return 0;
+    }
     if (address == 0x1F801810u || address == 0x1F801814u) {
         return gpu_write(address, value);
     }
@@ -183,6 +200,11 @@ int NativeMediaRuntime::execute_dma_channel(
     std::uint32_t& chcr = dma_channel_chcr[channel];
     dma_channel_words[channel] = 0u;
     if (!(chcr & (1u << 24u))) return 17;
+    if (!DmaRuntime::channel_enabled(channel)) {
+        dma_channel_waiting[channel] = true;
+        return 0;
+    }
+    dma_channel_waiting[channel] = false;
 
     dma_channel_completed[channel] = false;
     int status = 17;

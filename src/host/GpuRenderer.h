@@ -27,6 +27,8 @@ struct Ps1GpuRenderer {
     unsigned horizontal_display_end = 2560;
     unsigned vertical_display_start = 16;
     unsigned vertical_display_end = 256;
+    bool horizontal_display_range_valid = false;
+    bool vertical_display_range_valid = false;
     unsigned scanline = 0;
     unsigned display_cycles = 0;
     unsigned command_cycles = 0;
@@ -73,6 +75,38 @@ struct Ps1GpuRenderer {
     unsigned polyline_position = 0;
     unsigned polyline_color = 0;
     unsigned polyline_start_color = 0;
+
+    unsigned dot_clock_divider() const
+    {
+        if ((draw_status & 0x00010000u) != 0u) return 7u;
+        static constexpr unsigned dividers[] = {10u, 8u, 5u, 4u};
+        return dividers[(draw_status >> 17u) & 3u];
+    }
+
+    unsigned active_display_width() const
+    {
+        if (!horizontal_display_range_valid ||
+            horizontal_display_end <= horizontal_display_start) {
+            return display_width;
+        }
+        const unsigned range =
+            horizontal_display_end - horizontal_display_start;
+        const unsigned divider = dot_clock_divider();
+        const unsigned width_from_range =
+            (range + divider - 1u) / divider;
+        return width_from_range == 0u ? display_width : width_from_range;
+    }
+
+    unsigned active_display_height() const
+    {
+        if (!vertical_display_range_valid ||
+            vertical_display_end <= vertical_display_start) {
+            return display_height;
+        }
+        const unsigned line_count =
+            vertical_display_end - vertical_display_start;
+        return line_count < 1u ? 1u : line_count;
+    }
 
     static int sign_11(unsigned value)
     {
@@ -148,8 +182,8 @@ struct Ps1GpuRenderer {
             framebuffer_height == 0u) {
             return;
         }
-        const unsigned active_width = display_width ? display_width : 320u;
-        const unsigned active_height = display_height ? display_height : 240u;
+        const unsigned active_width = active_display_width();
+        const unsigned active_height = active_display_height();
         for (unsigned y = 0u; y < framebuffer_height; ++y) {
             for (unsigned x = 0u; x < framebuffer_width; ++x) {
                 unsigned pixel = 0xFF000000u;
@@ -735,7 +769,7 @@ struct Ps1GpuRenderer {
             if (upload_height == 0u) upload_height = 512u;
             upload_remaining = upload_width * upload_height;
             upload_column = 0;
-            command_cycles = upload_width * upload_height / 2u + 32u;
+            command_cycles = 0;
         } else if (command >= 0xc0u && command <= 0xdfu) {
             ++gp0_transfer_count;
             read_x = packet[1] & 1023u;
@@ -746,7 +780,7 @@ struct Ps1GpuRenderer {
             if (read_height == 0u) read_height = 512u;
             read_cursor = 0;
             read_active = true;
-            command_cycles = read_width * read_height / 2u + 32u;
+            command_cycles = 0;
         }
         if (command_cycles == 0u) {
             command_cycles = 0u;
@@ -816,7 +850,9 @@ struct Ps1GpuRenderer {
                 }
             }
             upload_remaining -= count;
-            if (upload_remaining == 0u) command_cycles = 0;
+            if (upload_remaining == 0u) {
+                command_cycles = 0;
+            }
             return 0;
         }
         if (polyline_pending) {
@@ -904,7 +940,7 @@ struct Ps1GpuRenderer {
         if (command == 0x00u) {
             reset();
         } else if (command == 0x01u) {
-            if (upload_remaining != 0u) upload_remaining = 0;
+            upload_remaining = 0;
             packet_words = packet_size = 0;
             polyline_pending = false;
             command_cycles = 0;
@@ -918,11 +954,13 @@ struct Ps1GpuRenderer {
             display_x = parameter & 0x3feu;
             display_y = (parameter >> 10) & 0x1ffu;
         } else if (command == 0x06u) {
+            horizontal_display_range_valid = true;
             horizontal_display_start =
                 parameter & 0xfffu;
             horizontal_display_end =
                 (parameter >> 12) & 0xfffu;
         } else if (command == 0x07u) {
+            vertical_display_range_valid = true;
             vertical_display_start = parameter & 0x3ffu;
             vertical_display_end = (parameter >> 10) & 0x3ffu;
         } else if (command == 0x08u) {
@@ -1036,7 +1074,8 @@ struct Ps1GpuRenderer {
             (irq_pending ? 0x01000000u : 0u);
         if (command_cycles == 0u &&
             packet_words == 0u &&
-            upload_remaining == 0u) {
+            upload_remaining == 0u &&
+            !read_active) {
             result |= 0x04000000u;
         }
         if (read_active) result |= 0x08000000u;
@@ -1083,6 +1122,8 @@ struct Ps1GpuRenderer {
         horizontal_display_end = 0xc00u;
         vertical_display_start = 0x10u;
         vertical_display_end = 0x100u;
+        horizontal_display_range_valid = true;
+        vertical_display_range_valid = true;
         scanline = 0;
         display_cycles = 0;
         command_cycles = 0;

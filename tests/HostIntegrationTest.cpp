@@ -1770,6 +1770,33 @@ int main()
                 devices.dma_channel_control_value(1u) != 0x01000201u) {
                 throw std::runtime_error("DMA1 setup registers mismatch");
             }
+            {
+                std::vector<std::uint32_t> waiting_ram(0x200u, 0u);
+                waiting_ram[0] = 0x00800001u;
+                waiting_ram[1] = 0xE3000000u;
+                devices.write(0x1F8010A0u, 0u);
+                devices.write(0x1F8010A4u, 0u);
+                if (devices.write(
+                        0x1F8010A8u, 0x01000401u,
+                        waiting_ram.data()) != 0 ||
+                    !devices.dma_channel_waiting[2u] ||
+                    devices.dma_channel_completed_value(2u)) {
+                    throw std::runtime_error(
+                        "DPCR-disabled DMA2 did not wait for enable");
+                }
+                if (devices.write(
+                        0x1F8010F0u, 0x00000800u,
+                        waiting_ram.data()) != 0 ||
+                    devices.dma_channel_waiting[2u] ||
+                    !devices.dma_channel_completed_value(2u)) {
+                    throw std::runtime_error(
+                        "DPCR enable did not resume waiting DMA2");
+                }
+                devices.dma_channel_source[2u] = 0x100u;
+                devices.dma_channel_chcr[2u] = 0x01000401u;
+                devices.dma_channel_completed[2u] = false;
+            }
+            devices.write(0x1F8010F0u, 0x88888888u);
             std::vector<std::uint32_t> voice_ram(524288u, 0u);
             voice_ram[0x100u >> 2u] = 0x11111200u;
             voice_ram[0x104u >> 2u] = 0x11111111u;
