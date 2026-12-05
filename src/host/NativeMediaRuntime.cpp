@@ -265,6 +265,16 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 {
     if (address != 0x1F801810u && address != 0x1F801814u) return 17;
     ++gpu_command_count;
+    const bool trace_command =
+        address == 0x1F801810u &&
+        gpu_renderer.upload_remaining == 0u &&
+        std::getenv("ANYPS1_TRACE_GPU") != nullptr;
+    if (trace_command) {
+        std::fprintf(
+            stderr, "runtime_gpu_command=0x%08x pending=%u\n",
+            static_cast<unsigned>(value),
+            static_cast<unsigned>(gpu_renderer.packet_words));
+    }
     const int status =
         address == 0x1F801810u
             ? gpu_renderer.write_gp0(gpu_vram.data(), value)

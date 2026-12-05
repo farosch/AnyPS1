@@ -390,24 +390,32 @@ void emit_windows_runtime_source(
         if(!length||length>=sizeof(path))return;
         unsigned leaf=length;
         while(leaf&&path[leaf-1]!='\\'&&path[leaf-1]!='/')--leaf;
-        const char* name="manifest.json";
-        unsigned index=0u;
-        while(name[index]&&leaf+index+1u<sizeof(path))path[leaf+index]=name[index++];
-        path[leaf+index]=0;
-        void* file=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
-        if(file==(void*)-1)return;
-        uint32_t high=0;
-        uint32_t low=GetFileSize(file,&high);
-        if(low!=0xffffffffu||GetLastError()==0u){
-            uint64_t file_size=((uint64_t)high<<32u)|low;
-            uint32_t requested=(uint32_t)(file_size<sizeof(cd_manifest_native)-1u?file_size:sizeof(cd_manifest_native)-1u);
-            uint32_t read=0u;
-            if(ReadFile(file,cd_manifest_native,requested,&read,0)&&read==requested){
-                cd_port.configure_tracks_from_manifest(
-                    cd_manifest_native,read);
+        const auto load_manifest=[&](const char* manifest_path){
+            void* file=CreateFileA(
+                manifest_path,0x80000000u,1,0,3,0x80,0);
+            if(file==(void*)-1)return;
+            uint32_t high=0;
+            uint32_t low=GetFileSize(file,&high);
+            if(low!=0xffffffffu||GetLastError()==0u){
+                uint64_t file_size=((uint64_t)high<<32u)|low;
+                uint32_t requested=(uint32_t)(file_size<sizeof(cd_manifest_native)-1u?file_size:sizeof(cd_manifest_native)-1u);
+                uint32_t read=0u;
+                if(ReadFile(file,cd_manifest_native,requested,&read,0)&&read==requested){
+                    cd_port.configure_tracks_from_manifest(
+                        cd_manifest_native,read);
+                }
             }
-        }
-        CloseHandle(file);
+            CloseHandle(file);
+        };
+        const char* root_manifest="manifest.json";
+        unsigned index=0u;
+        while(root_manifest[index]&&leaf+index+1u<sizeof(path))
+            path[leaf+index]=root_manifest[index++];
+        path[leaf+index]=0;
+        load_manifest(path);
+        if(cd_port.disc_sector_count==0u&&
+           module_disc_path(path,sizeof(path),"","manifest.json"))
+            load_manifest(path);
     }
     static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
         static void* image;
@@ -1966,6 +1974,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }
     source << "if(anyps1_host_loop_init(\"AnyPS1\")!=0)native_exit(18u);\n";
     source << "load_cd_manifest_toc();\n";
+    source << "write_windows_trace(\"runtime_cd_toc_sectors=\",cd_port.disc_sector_count);\n";
     source << "char force_audio_env[2];force_cd_audio_native=GetEnvironmentVariableA(\"ANYPS1_FORCE_CD_AUDIO\",force_audio_env,sizeof(force_audio_env))!=0;\n";
     source << "char trace_jumps_env[2];trace_jumps_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_JUMPS\",trace_jumps_env,sizeof(trace_jumps_env))!=0;\n";
     source << "char trace_cd_env[2];trace_cd_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_CD\",trace_cd_env,sizeof(trace_cd_env))!=0;\n";
@@ -1998,7 +2007,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "#ifdef _WIN32\n";
     source << "if(!headless_native&&((steps+1u)&0x1fffu)==0u&&((steps+1u)&0x7ffffu)!=0u){if(anyps1_host_loop_poll()!=0)native_exit(0u);}\n";
     source << "if(!headless_native&&((steps+1u)&0xffffu)==0u&&((steps+1u)&0x7ffffu)!=0u){if(native_present_frame()!=0)native_exit(18u);}\n";
-    source << "if(!headless_native&&((steps+1u)&0xffffu)==0u){timer_runtime.tick(65536u,mmio_state[0x70u>>2u]);joy_port.tick(65536u,mmio_state[0x70u>>2u]);flush_memory_cards_native();deliver_card_events_native();uint32_t previous_cd_flags=cd_port.flags;cd_port.advance(mmio_state[0x70u>>2u],65536u);if(cd_port.flags!=previous_cd_flags&&cd_port.flags)bios_events.deliver_cd_interrupt(cd_port.flags);previous_cd_flags=cd_port.flags;int cd_read_status=cd_port.advance_read_timed(65536u,mmio_state[0x70u>>2u],read_cd_sector);if(cd_read_status){write_windows_trace(\"runtime_cd_read_error=\",(uint32_t)cd_read_status);native_exit(17u);}if(cd_port.flags!=previous_cd_flags&&cd_port.flags)bios_events.deliver_cd_interrupt(cd_port.flags);}\n";
+    source << "if(!headless_native&&((steps+1u)&0x3ffu)==0u){timer_runtime.tick(1024u,mmio_state[0x70u>>2u]);joy_port.tick(1024u,mmio_state[0x70u>>2u]);flush_memory_cards_native();deliver_card_events_native();uint32_t previous_cd_flags=cd_port.flags;cd_port.advance(mmio_state[0x70u>>2u],1024u);if(cd_port.flags!=previous_cd_flags&&cd_port.flags)bios_events.deliver_cd_interrupt(cd_port.flags);previous_cd_flags=cd_port.flags;int cd_read_status=cd_port.advance_read_timed(1024u,mmio_state[0x70u>>2u],read_cd_sector);if(cd_read_status){write_windows_trace(\"runtime_cd_read_error=\",(uint32_t)cd_read_status);native_exit(17u);}if(cd_port.flags!=previous_cd_flags&&cd_port.flags)bios_events.deliver_cd_interrupt(cd_port.flags);}\n";
     source << "if(((steps+1u)&((host_fast_headless_native||!headless_native)?0x7ffffu:1023u))==0u){\n";
     source << "if(" << trace_ram_ranges.size()
            << "u)write_windows_trace(\"runtime_ram_sample_value=\",ram[(trace_ram_start_native[0]&0x1ffffcu)>>2]);\n";

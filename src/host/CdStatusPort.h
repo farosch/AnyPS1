@@ -379,7 +379,7 @@ struct CdStatusPort {
         audio_sector_pending = false;
         next_sector_audio = false;
         cached_header_valid = false;
-        media_present = false;
+        // BIOS CdRemove detaches the CD driver; it does not eject the disc.
     }
 
     bool accepts_audio_sector(unsigned file, unsigned channel) const
@@ -955,8 +955,7 @@ struct CdStatusPort {
         status_response(3u, interrupt_status);
         if (second_response) {
             completing_command = command;
-            command_delay_cycles =
-                command == 0x0au ? 4000000u : 30000u;
+            command_delay_cycles = 30000u;
         }
         return 0;
     }

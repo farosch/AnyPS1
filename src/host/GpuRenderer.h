@@ -687,7 +687,7 @@ struct Ps1GpuRenderer {
                     ++write_count;
                 }
             }
-        } else if (command == 0x80u) {
+        } else if (command >= 0x80u && command <= 0x9fu) {
             ++gp0_transfer_count;
             const unsigned source_x = packet[1] & 1023u;
             const unsigned source_y = (packet[1] >> 16) & 511u;
@@ -725,7 +725,7 @@ struct Ps1GpuRenderer {
                     ++write_count;
                 }
             }
-        } else if (command == 0xa0u) {
+        } else if (command >= 0xa0u && command <= 0xbfu) {
             ++gp0_transfer_count;
             upload_x = packet[1] & 1023u;
             upload_y = (packet[1] >> 16) & 511u;
@@ -736,7 +736,7 @@ struct Ps1GpuRenderer {
             upload_remaining = upload_width * upload_height;
             upload_column = 0;
             command_cycles = upload_width * upload_height / 2u + 32u;
-        } else if (command == 0xc0u) {
+        } else if (command >= 0xc0u && command <= 0xdfu) {
             ++gp0_transfer_count;
             read_x = packet[1] & 1023u;
             read_y = (packet[1] >> 16) & 511u;
@@ -749,11 +749,7 @@ struct Ps1GpuRenderer {
             command_cycles = read_width * read_height / 2u + 32u;
         }
         if (command_cycles == 0u) {
-            command_cycles = command >= 0x20u && command <= 0x3fu
-                ? 128u
-                : command >= 0x40u && command <= 0x7fu
-                    ? 64u
-                    : 32u;
+            command_cycles = 0u;
         }
         packet_words = packet_size = 0;
     }
@@ -777,13 +773,12 @@ struct Ps1GpuRenderer {
                 return ((command >> 2) & 1u) != 0u ? 3u : 2u;
             return ((command >> 2) & 1u) != 0u ? 4u : 3u;
         }
-        if (command == 0x02u || command == 0xa0u ||
-            command == 0xc0u) return 3u;
-        if (command == 0x80u) return 4u;
-        if (command == 0x00u || command == 0x01u ||
-            command == 0xe1u || command == 0xe2u ||
-            command == 0xe3u || command == 0xe4u ||
-            command == 0xe5u || command == 0xe6u) {
+        if (command == 0x02u ||
+            (command >= 0xa0u && command <= 0xdfu)) return 3u;
+        if (command >= 0x80u && command <= 0x9fu) return 4u;
+        if (command <= 0x1fu ||
+            (command >= 0xe0u && command <= 0xefu) ||
+            command == 0xffu) {
             return 1u;
         }
         if (command == 0x1fu) return 1u;
@@ -821,6 +816,7 @@ struct Ps1GpuRenderer {
                 }
             }
             upload_remaining -= count;
+            if (upload_remaining == 0u) command_cycles = 0;
             return 0;
         }
         if (polyline_pending) {
@@ -829,7 +825,7 @@ struct Ps1GpuRenderer {
                 polyline_waiting_for_color = false;
                 return 0;
             }
-            if (word == 0x55555555u) {
+            if ((word & 0xf000f000u) == 0x50005000u) {
                 polyline_pending = false;
                 return 0;
             }
@@ -854,7 +850,9 @@ struct Ps1GpuRenderer {
         if (packet_words < packet_size) return 0;
         const unsigned command = packet[0] >> 24;
         if (command == 0xe1u) {
-            draw_status = word & 0x7ffu;
+            draw_status =
+                (word & 0x7ffu) |
+                ((word & 0x800u) << 4u);
             texture_page_x = (word & 15u) * 64u;
             texture_page_y = ((word >> 4) & 1u) * 256u;
             blend_mode = (word >> 5) & 3u;
@@ -882,6 +880,9 @@ struct Ps1GpuRenderer {
         } else if (command == 0xe6u) {
             draw_mask = (word & 1u) != 0u;
             draw_mask_check = (word & 2u) != 0u;
+            draw_status =
+                (draw_status & ~0x1800u) |
+                ((word & 3u) << 11u);
             packet_words = packet_size = 0;
         } else if (command == 0x01u) {
             packet_words = packet_size = 0;
@@ -914,7 +915,7 @@ struct Ps1GpuRenderer {
         } else if (command == 0x04u) {
             dma_direction = parameter & 3u;
         } else if (command == 0x05u) {
-            display_x = parameter & 0x3ffu;
+            display_x = parameter & 0x3feu;
             display_y = (parameter >> 10) & 0x1ffu;
         } else if (command == 0x06u) {
             horizontal_display_start =
@@ -937,6 +938,15 @@ struct Ps1GpuRenderer {
                 display_width = widths[parameter & 3u];
             }
             display_height = (parameter & 0x04u) ? 480u : 240u;
+            draw_status =
+                (draw_status & 0x0000ffffu) |
+                ((parameter & 0x80u) ? 0x00004000u : 0u) |
+                ((parameter & 0x40u) ? 0x00010000u : 0u) |
+                ((parameter & 0x03u) << 17u) |
+                ((parameter & 0x04u) ? 0x00080000u : 0u) |
+                ((parameter & 0x08u) ? 0x00100000u : 0u) |
+                ((parameter & 0x10u) ? 0x00200000u : 0u) |
+                ((parameter & 0x20u) ? 0x00400000u : 0u);
         } else if (command == 0x10u) {
             if (parameter == 0x02u) {
                 gp0_read_value =
@@ -1036,16 +1046,19 @@ struct Ps1GpuRenderer {
               (command_cycles == 0u && packet_words == 0u))) ||
             (dma_direction == 3u && read_active);
         if (dma_request) result |= 0x02000000u;
-        if (upload_remaining == 0u &&
-            command_cycles == 0u &&
-            packet_words == 0u) {
+        if (upload_remaining != 0u ||
+            (command_cycles == 0u && packet_words == 0u)) {
             result |= 0x10000000u;
         }
-        if (display_interlaced && (frame_field & 1u)) {
+        if ((frame_field & 1u) != 0u) {
             result |= 0x00002000u;
         }
-        if (!in_vblank && (scanline & 1u) == 0u) {
-            result |= 0x80000000u;
+        if (!in_vblank) {
+            const bool line_bit =
+                display_interlaced && display_height >= 480u
+                    ? (frame_field & 1u) == 0u
+                    : (scanline & 1u) != 0u;
+            if (line_bit) result |= 0x80000000u;
         }
         return result;
     }
@@ -1065,15 +1078,15 @@ struct Ps1GpuRenderer {
         display_pal = false;
         display_24bit = false;
         display_interlaced = false;
-        display_enabled = true;
-        horizontal_display_start = 0;
-        horizontal_display_end = 2560;
-        vertical_display_start = 16;
-        vertical_display_end = 256;
+        display_enabled = false;
+        horizontal_display_start = 0x200u;
+        horizontal_display_end = 0xc00u;
+        vertical_display_start = 0x10u;
+        vertical_display_end = 0x100u;
         scanline = 0;
         display_cycles = 0;
         command_cycles = 0;
-        frame_field = 0;
+        frame_field = 1u;
         draw_offset_x = draw_offset_y = 0;
         draw_x1 = draw_y1 = 0;
         draw_x2 = 1023;

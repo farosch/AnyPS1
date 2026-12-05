@@ -2683,7 +2683,6 @@ int main()
                     "valid CD command did not recover after INT5");
             }
             acknowledge(3u);
-
             unsigned track_start = 0u;
             port.configure_tracks(1u, 1u, &track_start, 1u, 2u);
             port.reading = true;
@@ -2816,6 +2815,36 @@ int main()
                 seek.completing_command != 0u) {
                 throw std::runtime_error(
                     "SeekL did not deliver its second completion response");
+            }
+
+            anyps1::CdStatusPort init;
+            unsigned init_irq = 0u;
+            if (init.write(1, 0x0au, init_irq) ||
+                init.flags != 3u ||
+                init.completing_command != 0x0au) {
+                throw std::runtime_error(
+                    "CD Init did not produce its first response");
+            }
+            while (init.response_pending) (void)init.read(1);
+            init.write(0, 1, init_irq);
+            init.write(3, 3, init_irq);
+            init.write(0, 0, init_irq);
+            init.advance(init_irq, 65536u);
+            if (init.flags != 2u || init.completing_command != 0u) {
+                throw std::runtime_error(
+                    "CD Init second response exceeded one host timing slice");
+            }
+
+            init.media_present = true;
+            init.remove();
+            init.enable = anyps1::CdStatusPort::executable_entry_enable;
+            init.location_frames = 150u;
+            if (!init.media_present ||
+                init.write(1, 0x06u, init_irq) ||
+                init.flags != 3u ||
+                !init.reading) {
+                throw std::runtime_error(
+                    "CD Remove unexpectedly ejected the inserted disc");
             }
         }
 

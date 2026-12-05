@@ -100,7 +100,8 @@ void test_transfer_semantics()
                 renderer.upload_remaining == 1024u * 512u,
             "zero transfer dimensions were not expanded to maximum");
     require(renderer.write_gp1(0x04000002u) == 0 &&
-                (renderer.status() & 0x02000000u) != 0u,
+                (renderer.status() & 0x02000000u) != 0u &&
+                (renderer.status() & 0x10000000u) != 0u,
             "CPU-to-GPU DMA request deasserted during VRAM upload");
     renderer.upload_remaining = 0;
 
@@ -133,6 +134,21 @@ void test_transfer_semantics()
     renderer.read_gp0();
     require(!(renderer.status() & 0x08000000u),
             "VRAM read readiness remained after completion");
+}
+
+void test_status_reset_and_mode()
+{
+    anyps1::Ps1GpuRenderer renderer;
+    require(renderer.write_gp1(0x00000000u) == 0,
+            "GP1 reset failed");
+    require(!renderer.display_enabled &&
+                (renderer.status() & 0x14802000u) == 0x14802000u,
+            "GP1 reset did not restore the hardware status baseline");
+    require(renderer.write_gp1(0x080000ffu) == 0,
+            "GP1 display mode failed");
+    const unsigned status = renderer.status();
+    require((status & 0x007f4000u) == 0x007f4000u,
+            "GP1 display mode was not reflected in GPUSTAT");
 }
 
 void test_gpu_dma()
@@ -168,6 +184,7 @@ int main()
         test_status_and_timing();
         test_polyline_and_masking();
         test_transfer_semantics();
+        test_status_reset_and_mode();
         test_gpu_dma();
         return 0;
     } catch (const std::exception& error) {
