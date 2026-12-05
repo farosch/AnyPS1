@@ -37,6 +37,10 @@ private:
 
 class MemoryCardRuntime {
 public:
+    static constexpr std::size_t card_size = 128u * 1024u;
+
+    MemoryCardRuntime();
+
     bool open_slot(
         int slot,
         const std::string& file_path,
@@ -53,10 +57,23 @@ public:
         const std::uint8_t* data,
         std::size_t size,
         std::string& error);
+    bool flush_slot(int slot, std::string& error);
+    bool flush_all(std::string& error);
+    std::uint8_t* data(int slot);
+    const std::uint8_t* data(int slot) const;
+    bool present(int slot) const;
+    bool dirty(int slot) const;
+    void mark_dirty(int slot);
+    void set_writable(int slot, bool writable);
     void close_slot(int slot);
 
 private:
     std::string slot_paths_[2];
+    std::vector<std::uint8_t> slots_[2];
+    bool present_[2]{};
+    bool dirty_[2]{};
+    bool save_enabled_[2]{};
+    bool writable_[2]{true, true};
 };
 
 class DiscImageRuntime {

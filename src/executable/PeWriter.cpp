@@ -165,7 +165,7 @@ void write_pe_ir(
         def_output << "GetStdHandle\n";
         def_output << "CreateFileA\nCloseHandle\nReadFile\nSetFilePointer\n"
                       "GetEnvironmentVariableA\nGetModuleFileNameA\n"
-                      "GetFileSize\nGetLastError\n";
+                      "GetFileSize\nGetLastError\nMoveFileExA\nDeleteFileA\n";
         def_output << "WriteFile\n";
         def_output << "ExitProcess\n";
         def_output.close();

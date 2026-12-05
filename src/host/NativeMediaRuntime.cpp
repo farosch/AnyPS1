@@ -292,6 +292,14 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 
 int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
+    joy_port.tick(cycles, interrupt_status);
+    for (std::uint32_t slot = 0u; slot < 2u; ++slot) {
+        const unsigned spec = joy_port.take_card_completion(slot);
+        if (spec) {
+            bios_events.deliver_event(0xF0000011u, spec);
+            bios_events.deliver_event(0xF4000001u, spec);
+        }
+    }
     if (cycles) {
         const std::uint32_t previous_flags = cd_port.flags;
         cd_port.advance(interrupt_status, cycles);

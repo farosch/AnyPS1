@@ -62,14 +62,22 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::InitializePad,
                 0u};
     case Ps1BiosCallKind::B0InitCard:
-    case Ps1BiosCallKind::B0WriteCardSector:
-    case Ps1BiosCallKind::B0ReadCardSector:
     case Ps1BiosCallKind::B0StartCard:
     case Ps1BiosCallKind::B0StopCard:
     case Ps1BiosCallKind::B0EraseCard:
-    case Ps1BiosCallKind::B0AllowNewCard:
         return {plan.kind, Ps1BiosEffect::InitializeCard,
                 0u};
+    case Ps1BiosCallKind::B0CardInfoSubfunc:
+        return {plan.kind, Ps1BiosEffect::CardInfo, 0u};
+    case Ps1BiosCallKind::B0WriteCardSector:
+        return {plan.kind, Ps1BiosEffect::WriteCard, 0u};
+    case Ps1BiosCallKind::B0ReadCardSector:
+        return {plan.kind, Ps1BiosEffect::ReadCard, 0u};
+    case Ps1BiosCallKind::B0AllowNewCard:
+        return {plan.kind, Ps1BiosEffect::AllowNewCard, 0u};
+    case Ps1BiosCallKind::B0CardStatus:
+    case Ps1BiosCallKind::B0CardWait:
+        return {plan.kind, Ps1BiosEffect::CardStatus, 0u};
     case Ps1BiosCallKind::B0InitTimer:
         return {plan.kind, Ps1BiosEffect::InitializeTimer, 0u};
     case Ps1BiosCallKind::B0GetTimer:
@@ -341,10 +349,13 @@ bool is_supported_ps1_bios_call(
     case Ps1BiosCallKind::B0FileWrite:
     case Ps1BiosCallKind::B0FileClose:
     case Ps1BiosCallKind::B0InitCard:
+    case Ps1BiosCallKind::B0CardInfoSubfunc:
     case Ps1BiosCallKind::B0WriteCardSector:
     case Ps1BiosCallKind::B0ReadCardSector:
     case Ps1BiosCallKind::B0StartCard:
     case Ps1BiosCallKind::B0StopCard:
+    case Ps1BiosCallKind::B0CardStatus:
+    case Ps1BiosCallKind::B0CardWait:
     case Ps1BiosCallKind::B0InitTimer:
     case Ps1BiosCallKind::B0GetTimer:
     case Ps1BiosCallKind::B0EnableTimer:
@@ -464,6 +475,22 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::B0StopCard:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "initialize-card-state"};
+    case Ps1BiosCallKind::B0CardInfoSubfunc:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "queue-card-info-transfer"};
+    case Ps1BiosCallKind::B0WriteCardSector:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "write-memory-card-sector"};
+    case Ps1BiosCallKind::B0ReadCardSector:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "read-memory-card-sector"};
+    case Ps1BiosCallKind::B0AllowNewCard:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "allow-new-card-event-suppression"};
+    case Ps1BiosCallKind::B0CardStatus:
+    case Ps1BiosCallKind::B0CardWait:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "memory-card-operation-status"};
     case Ps1BiosCallKind::B0HookEntryInt:
     case Ps1BiosCallKind::B0ResetEntryInt:
     case Ps1BiosCallKind::B0ReturnFromException:

@@ -124,6 +124,32 @@ struct NativeHostLoopRuntime::Impl {
     }
 };
 
+static bool open_configured_memory_cards(
+    MemoryCardRuntime& cards,
+    JoyPort& joy,
+    std::string& error)
+{
+    std::string card_path =
+        environment_value("ANYPS1_MEMORY_CARD_1");
+    if (card_path.empty()) card_path = "anyps1-card1.mcd";
+    if (!cards.open_slot(0, card_path, error)) return false;
+    const bool card1_writable =
+        environment_value("ANYPS1_MEMORY_CARD_1_READONLY").empty();
+    cards.set_writable(0, card1_writable);
+    joy.attach_card(
+        0, cards.data(0), cards.present(0), card1_writable);
+    card_path = environment_value("ANYPS1_MEMORY_CARD_2");
+    if (card_path.empty()) card_path = "anyps1-card2.mcd";
+    if (!cards.open_slot(1, card_path, error)) return false;
+    const bool card2_writable =
+        environment_value("ANYPS1_MEMORY_CARD_2_READONLY").empty();
+    cards.set_writable(1, card2_writable);
+    joy.attach_card(
+        1, cards.data(1), cards.present(1), card2_writable);
+    error.clear();
+    return true;
+}
+
 static bool open_configured_disc(
     DiscImageRuntime& disc,
     CdStatusPort& cd_port,
@@ -235,6 +261,13 @@ bool NativeHostLoopRuntime::initialize(
             headless_frame_width * headless_frame_height, 0u);
         impl_->last_frame_time = std::chrono::steady_clock::now();
         std::string storage_error;
+        if (!open_configured_memory_cards(
+                impl_->memory_card,
+                impl_->devices.joy_port,
+                storage_error)) {
+            error = storage_error;
+            return false;
+        }
         if (!open_configured_disc(
                 impl_->disc, impl_->devices.cd_port, storage_error)) {
             error = storage_error;
@@ -251,6 +284,13 @@ bool NativeHostLoopRuntime::initialize(
             headless_frame_width * headless_frame_height, 0u);
         impl_->last_frame_time = std::chrono::steady_clock::now();
         std::string storage_error;
+        if (!open_configured_memory_cards(
+                impl_->memory_card,
+                impl_->devices.joy_port,
+                storage_error)) {
+            error = storage_error;
+            return false;
+        }
         if (!open_configured_disc(
                 impl_->disc, impl_->devices.cd_port, storage_error)) {
             error = storage_error;
@@ -269,15 +309,16 @@ bool NativeHostLoopRuntime::initialize(
         impl_->host.shutdown();
         return false;
     }
-    std::string card1_path =
-        environment_value("ANYPS1_MEMORY_CARD_1");
-    std::string card2_path =
-        environment_value("ANYPS1_MEMORY_CARD_2");
-    if (card1_path.empty()) card1_path = "anyps1-card1.mcd";
-    if (card2_path.empty()) card2_path = "anyps1-card2.mcd";
     std::string storage_error;
-    impl_->memory_card.open_slot(0, card1_path, storage_error);
-    impl_->memory_card.open_slot(1, card2_path, storage_error);
+    if (!open_configured_memory_cards(
+            impl_->memory_card,
+            impl_->devices.joy_port,
+            storage_error)) {
+        impl_->host.shutdown();
+        impl_->input.shutdown();
+        error = storage_error;
+        return false;
+    }
     if (!open_configured_disc(
             impl_->disc, impl_->devices.cd_port, storage_error)) {
         impl_->host.shutdown();
@@ -446,7 +487,21 @@ bool NativeHostLoopRuntime::open_memory_card(
     const std::string& file_path,
     std::string& error)
 {
-    return impl_->memory_card.open_slot(slot, file_path, error);
+    if (!impl_->memory_card.open_slot(slot, file_path, error)) {
+        return false;
+    }
+    const bool writable = slot == 0
+        ? environment_value(
+            "ANYPS1_MEMORY_CARD_1_READONLY").empty()
+        : environment_value(
+            "ANYPS1_MEMORY_CARD_2_READONLY").empty();
+    impl_->memory_card.set_writable(slot, writable);
+    impl_->devices.joy_port.attach_card(
+        static_cast<unsigned>(slot),
+        impl_->memory_card.data(slot),
+        impl_->memory_card.present(slot),
+        writable);
+    return true;
 }
 
 bool NativeHostLoopRuntime::read_memory_card(
@@ -471,7 +526,56 @@ bool NativeHostLoopRuntime::write_memory_card(
 
 void NativeHostLoopRuntime::close_memory_card(int slot)
 {
+    impl_->devices.joy_port.attach_card(
+        static_cast<unsigned>(slot), nullptr, false);
     impl_->memory_card.close_slot(slot);
+}
+
+int NativeHostLoopRuntime::memory_card_bios(
+    std::uint32_t function,
+    const std::uint32_t* registers,
+    std::uint32_t* ram)
+{
+    if (registers == nullptr || ram == nullptr) return 0;
+    switch (function) {
+    case 0x4au:
+        return impl_->devices.joy_port.bios_init(registers[4]);
+    case 0x4bu:
+        return impl_->devices.joy_port.bios_start();
+    case 0x4cu:
+        return impl_->devices.joy_port.bios_stop();
+    case 0x4du:
+        return impl_->devices.joy_port.bios_info(registers[4]);
+    case 0x4eu: {
+        const std::uint32_t address = registers[6] & 0x1fffffffu;
+        if (address > 0x00200000u - 128u) return 0;
+        return impl_->devices.joy_port.bios_write(
+            registers[4], registers[5],
+            reinterpret_cast<const std::uint8_t*>(ram) + address,
+            128u);
+    }
+    case 0x4fu: {
+        const std::uint32_t address = registers[6] & 0x1fffffffu;
+        if (address > 0x00200000u - 128u) return 0;
+        return impl_->devices.joy_port.bios_read(
+            registers[4], registers[5],
+            reinterpret_cast<std::uint8_t*>(ram) + address,
+            128u);
+    }
+    case 0x50u:
+        impl_->devices.joy_port.bios_allow_new();
+        return 0;
+    case 0x5cu:
+        return static_cast<int>(
+            impl_->devices.joy_port.bios_status(
+                registers[4] & 1u));
+    case 0x5du:
+        return static_cast<int>(
+            impl_->devices.joy_port.bios_wait(
+                registers[4] & 1u));
+    default:
+        return 0;
+    }
 }
 
 static bool resolve_guest_file_path(
@@ -998,6 +1102,20 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     impl_->devices.set_controller_state(
         static_cast<std::uint32_t>(impl_->input_state.buttons));
     impl_->devices.tick(cycles);
+    for (int slot = 0; slot < 2; ++slot) {
+        if (impl_->devices.joy_port.take_card_dirty(
+                static_cast<unsigned>(slot))) {
+            impl_->memory_card.mark_dirty(slot);
+            std::string storage_error;
+            if (!impl_->memory_card.flush_slot(slot, storage_error)) {
+                std::fprintf(
+                    stderr,
+                    "runtime_memory_card_write_error=%s\n",
+                    storage_error.c_str());
+                return 18;
+            }
+        }
+    }
     if (impl_->devices.cd_port.reading ||
         impl_->devices.cd_port.playing) {
         const std::uint32_t staged_lba =
@@ -1361,6 +1479,14 @@ int NativeHostLoopRuntime::vulkan_present(std::string& error)
 void NativeHostLoopRuntime::shutdown()
 {
     if (impl_ == nullptr) return;
+    std::string storage_error;
+    if (!impl_->memory_card.flush_all(storage_error) &&
+        impl_->initialized) {
+        std::fprintf(
+            stderr,
+            "runtime_memory_card_flush_error=%s\n",
+            storage_error.c_str());
+    }
     impl_->vulkan.shutdown();
     impl_->input.shutdown();
     impl_->host.shutdown();

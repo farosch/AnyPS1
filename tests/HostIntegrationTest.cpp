@@ -406,7 +406,22 @@ int main()
         if (anyps1::map_ps1_bios_call(0xB0u, 0x4Bu).kind !=
                 anyps1::Ps1BiosCallKind::B0StartCard ||
             anyps1::map_ps1_bios_call(0xB0u, 0x4Cu).kind !=
-                anyps1::Ps1BiosCallKind::B0StopCard) {
+                anyps1::Ps1BiosCallKind::B0StopCard ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xB0u, 0x4Du).effect !=
+                anyps1::Ps1BiosEffect::CardInfo ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xB0u, 0x4Eu).effect !=
+                anyps1::Ps1BiosEffect::WriteCard ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xB0u, 0x4Fu).effect !=
+                anyps1::Ps1BiosEffect::ReadCard ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xB0u, 0x50u).effect !=
+                anyps1::Ps1BiosEffect::AllowNewCard ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xB0u, 0x5Cu).effect !=
+                anyps1::Ps1BiosEffect::CardStatus) {
             throw std::runtime_error("B0 CARD start/stop mapping failed");
         }
         const anyps1::Ps1BiosCallPlan a0_init_96 =
@@ -871,14 +886,19 @@ int main()
             if (devices.write(0x1F801048u, 0x000du) != 0 ||
                 devices.write(0x1F80104au, 0x1403u) != 0 ||
                 devices.write(0x1F801040u, 0x01u) != 0 ||
+                devices.tick(450u) != 0 ||
                 devices.read(0x1F801040u) != 0xffu ||
                 devices.write(0x1F801040u, 0x42u) != 0 ||
+                devices.tick(450u) != 0 ||
                 devices.read(0x1F801040u) != 0x41u ||
                 devices.write(0x1F801040u, 0x00u) != 0 ||
+                devices.tick(450u) != 0 ||
                 devices.read(0x1F801040u) != 0x5au ||
                 devices.write(0x1F801040u, 0x00u) != 0 ||
+                devices.tick(450u) != 0 ||
                 devices.read(0x1F801040u) != 0x7fu ||
                 devices.write(0x1F801040u, 0x00u) != 0 ||
+                devices.tick(450u) != 0 ||
                 devices.read(0x1F801040u) != 0x5fu ||
                 (devices.read(0x1F801044u) & 0x285u) != 0x285u ||
                 (devices.read(0x1F801070u) & 0x80u) == 0u) {
@@ -887,7 +907,8 @@ int main()
             }
             if (devices.write(0x1F80104au, 0x0040u) != 0 ||
                 (devices.read(0x1F801044u) & 0x202u) != 0u ||
-                devices.read(0x1F801048u) != 0x000du) {
+                devices.read(0x1F801048u) != 0u ||
+                devices.read(0x1F80104eu) != 0u) {
                 throw std::runtime_error(
                     "native JOY reset or register state failed");
             }
@@ -896,6 +917,221 @@ int main()
                 devices.gpu_command_count_value() != 1u ||
                 devices.spu_write_count_value() != 1u) {
                 throw std::runtime_error("native media counters failed");
+            }
+        }
+        {
+            anyps1::MemoryCardRuntime cards;
+            const std::filesystem::path card_path =
+                std::filesystem::temp_directory_path() /
+                "anyps1-memory-card-protocol.mcd";
+            std::filesystem::remove(card_path);
+            std::string card_error;
+            if (!cards.open_slot(0, card_path.string(), card_error) ||
+                cards.data(0) == nullptr ||
+                cards.data(0)[0] != 'M' ||
+                cards.data(0)[1] != 'C') {
+                throw std::runtime_error(
+                    "formatted memory card creation failed: " + card_error);
+            }
+            anyps1::JoyPort joy;
+            joy.attach_card(0, cards.data(0), true);
+            joy.write(0x1F80104Au, 0x1403u);
+            unsigned irq = 0u;
+            unsigned transfer_step = 0u;
+            const auto transmit = [&](
+                unsigned byte,
+                unsigned expected,
+                bool expect_ack) {
+                const int write_status =
+                    joy.write(0x1F801040u, byte);
+                const unsigned actual =
+                    joy.read(0x1F801040u);
+                if (write_status || actual != expected) {
+                    throw std::runtime_error(
+                        "memory card response byte mismatch at step " +
+                        std::to_string(transfer_step) + ": expected " +
+                        std::to_string(expected) + ", got " +
+                        std::to_string(actual));
+                }
+                ++transfer_step;
+                if (expect_ack) {
+                    if (joy.tick(170u, irq) != 1u ||
+                        !(joy.read(0x1F801044u) & 0x280u)) {
+                        throw std::runtime_error(
+                            "memory card ACK/IRQ was not delayed");
+                    }
+                    joy.write(0x1F80104Au, 0x1413u);
+                } else if (joy.ack_delay_cycles != 0u ||
+                           (joy.read(0x1F801044u) & 0x80u) != 0u) {
+                    throw std::runtime_error(
+                        "memory card final byte asserted ACK");
+                }
+            };
+            transmit(0x81u, 0xffu, true);
+            transmit(0x52u, 0x08u, true);
+            transmit(0x00u, 0x5au, true);
+            transmit(0x00u, 0x5du, true);
+            transmit(0x00u, 0x00u, true);
+            transmit(0x00u, 0x00u, true);
+            transmit(0x00u, 0x5cu, true);
+            transmit(0x00u, 0x5du, true);
+            transmit(0x00u, 0x00u, true);
+            transmit(0x00u, 0x00u, true);
+            unsigned checksum = 0u;
+            for (unsigned index = 0u; index < 128u; ++index) {
+                checksum ^= cards.data(0)[index];
+                transmit(0u, cards.data(0)[index], true);
+            }
+            transmit(0u, checksum, true);
+            transmit(0u, 0x47u, false);
+            joy.write(0x1F80104Au, 0x1403u);
+            transmit(0x81u, 0xffu, true);
+            transmit(0x57u, 0x08u, true);
+            transmit(0u, 0x5au, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0u, true);
+            transmit(2u, 0u, true);
+            transmit(0u, 0x5cu, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0u, true);
+            transmit(2u, 2u, true);
+            unsigned write_checksum = 0u ^ 2u;
+            std::array<unsigned char, 128u> write_sector{};
+            for (unsigned index = 0u; index < write_sector.size(); ++index) {
+                write_sector[index] =
+                    static_cast<unsigned char>(index ^ 0x5au);
+                write_checksum ^= write_sector[index];
+                transmit(write_sector[index], write_sector[index], true);
+            }
+            transmit(write_checksum ^ 1u, write_checksum ^ 1u, true);
+            transmit(0u, 0x5cu, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0x4eu, false);
+            if (std::equal(
+                    cards.data(0) + 256u,
+                    write_sector.data(),
+                    write_sector.data() + write_sector.size())) {
+                throw std::runtime_error(
+                    "bad memory card checksum committed sector data");
+            }
+            transmit(0x81u, 0xffu, true);
+            transmit(0x53u, 0x08u, true);
+            const unsigned char id_bytes[] = {
+                0x5au, 0x5du, 0x5cu, 0x5du,
+                0x04u, 0x00u, 0x00u, 0x80u,
+            };
+            for (unsigned index = 0u;
+                 index < sizeof(id_bytes);
+                 ++index) {
+                transmit(
+                    0u,
+                    id_bytes[index],
+                    index + 1u < sizeof(id_bytes));
+            }
+            joy.card_writable[0] = false;
+            transmit(0x81u, 0xffu, true);
+            transmit(0x57u, 0x08u, true);
+            transmit(0u, 0x5au, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0u, true);
+            transmit(2u, 0u, true);
+            transmit(0u, 0x5cu, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0u, true);
+            transmit(2u, 2u, true);
+            for (unsigned char value : write_sector) {
+                transmit(value, value, true);
+            }
+            transmit(write_checksum, write_checksum, true);
+            transmit(0u, 0x5cu, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0x4eu, false);
+            joy.card_writable[0] = true;
+            transmit(0x81u, 0xffu, true);
+            transmit(0x57u, 0x0cu, true);
+            transmit(0u, 0x5au, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0u, true);
+            transmit(2u, 0u, true);
+            transmit(0u, 0x5cu, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0u, true);
+            transmit(2u, 2u, true);
+            for (unsigned char value : write_sector) {
+                transmit(value, value, true);
+            }
+            transmit(write_checksum, write_checksum, true);
+            transmit(0u, 0x5cu, true);
+            transmit(0u, 0x5du, true);
+            transmit(0u, 0x47u, false);
+            if (!std::equal(
+                    cards.data(0) + 256u,
+                    cards.data(0) + 384u,
+                    write_sector.data()) ||
+                !joy.take_card_dirty(0u)) {
+                throw std::runtime_error(
+                    "valid memory card checksum did not commit sector");
+            }
+            cards.mark_dirty(0);
+            cards.close_slot(0);
+            std::ifstream persisted(
+                card_path, std::ios::binary | std::ios::ate);
+            if (!persisted ||
+                persisted.tellg() != 128 * 1024) {
+                throw std::runtime_error(
+                    "memory card was not persisted at exact PS1 size");
+            }
+            persisted.close();
+            std::filesystem::remove(card_path);
+        }
+        {
+            anyps1::NativeMediaRuntime media;
+            std::array<std::uint8_t, anyps1::JoyPort::card_bytes>
+                card_buffer{};
+            card_buffer[128u] = 0xa5u;
+            media.joy_port.attach_card(
+                0, card_buffer.data(), true);
+            if (media.joy_port.bios_init(1u) != 0u ||
+                media.joy_port.bios_init(1u) != 1u ||
+                media.joy_port.bios_start() != 1u) {
+                throw std::runtime_error(
+                    "memory-card BIOS initialization/start state failed");
+            }
+            const std::uint32_t card_event =
+                media.bios_events.open_event(
+                    0xF0000011u, 0x2000u, 0x2000u, 0u);
+            media.bios_events.enable_event(card_event);
+            unsigned char output[128]{};
+            if (media.joy_port.bios_read(
+                    0u, 1u, output, sizeof(output)) != 1 ||
+                media.joy_port.bios_status(0u) != 2u ||
+                output[0] != 0xa5u) {
+                throw std::runtime_error(
+                    "memory-card BIOS read did not queue sector data");
+            }
+            media.tick(450u);
+            if (media.joy_port.bios_status(0u) != 1u ||
+                !media.bios_events.test_event(card_event)) {
+                throw std::runtime_error(
+                    "memory-card BIOS operation or event did not complete");
+            }
+            unsigned char replacement[128]{};
+            replacement[7] = 0x55u;
+            if (media.joy_port.bios_write(
+                    0u, 2u, replacement, sizeof(replacement)) != 1 ||
+                media.joy_port.bios_status(0u) != 4u ||
+                card_buffer[256u + 7u] != 0x55u ||
+                !media.joy_port.take_card_dirty(0u)) {
+                throw std::runtime_error(
+                    "memory-card BIOS write did not update the attached card");
+            }
+            media.tick(450u);
+            media.joy_port.bios_stop();
+            if (media.joy_port.card_bios_started ||
+                media.joy_port.bios_read(
+                    0u, 1u, output, sizeof(output)) != 0) {
+                throw std::runtime_error(
+                    "stopped memory-card BIOS accepted a sector operation");
             }
         }
         if (anyps1::anyps1_host_loop_spu_read(0x1F801C00u) != 0u) {
@@ -1918,6 +2154,27 @@ int main()
             throw std::runtime_error("memory card runtime read/write failed");
         }
         memory_card.close_slot(0);
+        if (!memory_card.open_slot(0, card_path.string(), host_error) ||
+            !memory_card.read_block(
+                0, 0, block, 128, host_error) ||
+            block[0] != 'm') {
+            throw std::runtime_error(
+                "memory card persistence did not survive reopen");
+        }
+        memory_card.close_slot(0);
+        std::filesystem::remove(card_path);
+        std::ofstream malformed_card(
+            card_path, std::ios::binary | std::ios::trunc);
+        malformed_card.put(0);
+        malformed_card.close();
+        anyps1::MemoryCardRuntime invalid_card;
+        if (invalid_card.open_slot(
+                0, card_path.string(), host_error) ||
+            host_error.find("exactly 131072") == std::string::npos ||
+            std::filesystem::file_size(card_path) != 1u) {
+            throw std::runtime_error(
+                "invalid memory card image was not rejected without overwrite");
+        }
         std::filesystem::remove(card_path);
 
         const std::filesystem::path disc =

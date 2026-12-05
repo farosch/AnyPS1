@@ -173,6 +173,15 @@ its leaders are merged into the native output. The native Linux disc reader
 also accepts CUE sheets through `ANYPS1_DISC_IMAGE`, including separate
 binary and audio track files.
 
+Memory cards are lowered through the shared JOY/SIO0 protocol used by Linux and
+generated Windows programs. Exact 128 KiB raw `.mcd` images are created with
+the standard PS1 directory/header layout, loaded without conversion, and saved
+atomically after valid sector writes. `ANYPS1_MEMORY_CARD_1` and
+`ANYPS1_MEMORY_CARD_2` select persistent card images; the defaults are
+`anyps1-card1.mcd` and `anyps1-card2.mcd`. Malformed image sizes are rejected
+without overwriting the original file. Set `ANYPS1_MEMORY_CARD_1_READONLY=1`
+or `ANYPS1_MEMORY_CARD_2_READONLY=1` to expose a card as write-protected.
+
 CD-ROM lowering shares one register state between Linux and generated Windows
 outputs. It models queued CD interrupts, BFRD-gated positional sector DMA,
 cooked and raw Mode 1/2 payloads, XA filtering, CD-DA/XA audio separation,

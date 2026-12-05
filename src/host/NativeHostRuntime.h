@@ -74,6 +74,10 @@ public:
         std::size_t size,
         std::string& error);
     void close_memory_card(int slot);
+    int memory_card_bios(
+        std::uint32_t function,
+        const std::uint32_t* registers,
+        std::uint32_t* ram);
     int open_guest_file(
         const std::uint32_t* ram,
         std::uint32_t address,

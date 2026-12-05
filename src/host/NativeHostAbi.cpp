@@ -1333,6 +1333,16 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_memory_card_close(int slot)
     }
 }
 
+ANYPS1_NATIVE_ABI int anyps1_host_loop_memory_card_bios(
+    std::uint32_t function,
+    const std::uint32_t* registers,
+    std::uint32_t* ram)
+{
+    if (native_host_loop == nullptr) return host_runtime_error();
+    return native_host_loop->memory_card_bios(
+        function, registers, ram);
+}
+
 ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_open(
     const std::uint32_t* ram,
     std::uint32_t address,

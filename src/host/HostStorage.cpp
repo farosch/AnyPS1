@@ -193,6 +193,61 @@ bool NativeFileRuntime::close(int handle, std::string& error)
     return true;
 }
 
+namespace {
+void set_memory_card_frame_checksum(
+    std::vector<std::uint8_t>& card,
+    std::size_t frame)
+{
+    std::uint8_t checksum = 0u;
+    const std::size_t offset = frame * 128u;
+    for (std::size_t byte = 0u; byte < 127u; ++byte) {
+        checksum ^= card[offset + byte];
+    }
+    card[offset + 127u] = checksum;
+}
+
+void format_memory_card(std::vector<std::uint8_t>& card)
+{
+    card.assign(MemoryCardRuntime::card_size, 0xffu);
+    card[0] = 'M';
+    card[1] = 'C';
+    std::fill(card.begin() + 2u, card.begin() + 127u, 0u);
+    set_memory_card_frame_checksum(card, 0u);
+    for (std::size_t frame = 1u; frame < 16u; ++frame) {
+        const std::size_t offset = frame * 128u;
+        std::fill(
+            card.begin() + offset,
+            card.begin() + offset + 128u,
+            0xffu);
+        card[offset] = 0xa0u;
+        card[offset + 8u] = card[offset + 9u] = 0xffu;
+        set_memory_card_frame_checksum(card, frame);
+    }
+    for (std::size_t frame = 16u; frame < 36u; ++frame) {
+        const std::size_t offset = frame * 128u;
+        std::fill(
+            card.begin() + offset,
+            card.begin() + offset + 128u,
+            0u);
+        card[offset] = card[offset + 1u] =
+            card[offset + 2u] = card[offset + 3u] = 0xffu;
+        card[offset + 8u] = card[offset + 9u] = 0xffu;
+        set_memory_card_frame_checksum(card, frame);
+    }
+    std::fill(
+        card.begin() + 36u * 128u,
+        card.begin() + 56u * 128u,
+        0u);
+}
+}
+
+MemoryCardRuntime::MemoryCardRuntime()
+{
+    for (std::vector<std::uint8_t>& slot : slots_) {
+        format_memory_card(slot);
+    }
+}
+
 bool MemoryCardRuntime::open_slot(
     int slot,
     const std::string& file_path,
@@ -202,22 +257,56 @@ bool MemoryCardRuntime::open_slot(
         error = "memory card slot is out of range";
         return false;
     }
-    slot_paths_[slot] = file_path;
+    slots_[slot].assign(card_size, 0xffu);
+    format_memory_card(slots_[slot]);
+    slot_paths_[slot].clear();
+    present_[slot] = false;
+    dirty_[slot] = false;
+    save_enabled_[slot] = false;
+    writable_[slot] = true;
+    if (file_path.empty()) {
+        present_[slot] = true;
+        error.clear();
+        return true;
+    }
     std::fstream card(file_path,
                       std::ios::in | std::ios::out | std::ios::binary);
     if (!card) {
-        std::ofstream create(file_path,
-                             std::ios::binary | std::ios::trunc);
-        if (!create) {
-            error = "cannot create memory card file";
+        if (std::filesystem::exists(file_path)) {
+            error = "memory card file is not readable or writable";
+            present_[slot] = true;
             return false;
         }
-        create.write(std::string(128 * 1024, '\0').c_str(), 128 * 1024);
+        std::ofstream create(file_path, std::ios::binary);
+        create.write(
+            reinterpret_cast<const char*>(slots_[slot].data()),
+            static_cast<std::streamsize>(slots_[slot].size()));
         if (!create) {
-            error = "cannot initialize memory card file";
+            error = "cannot create memory card file";
+            present_[slot] = true;
+            return false;
+        }
+    } else {
+        card.seekg(0, std::ios::end);
+        const std::streamoff size = card.tellg();
+        if (size != static_cast<std::streamoff>(card_size)) {
+            error = "memory card file must be exactly 131072 bytes";
+            present_[slot] = true;
+            return false;
+        }
+        card.seekg(0);
+        card.read(
+            reinterpret_cast<char*>(slots_[slot].data()),
+            static_cast<std::streamsize>(slots_[slot].size()));
+        if (!card) {
+            error = "memory card file read failed";
+            present_[slot] = true;
             return false;
         }
     }
+    slot_paths_[slot] = file_path;
+    present_[slot] = true;
+    save_enabled_[slot] = true;
     error.clear();
     return true;
 }
@@ -230,25 +319,17 @@ bool MemoryCardRuntime::read_block(
     std::string& error)
 {
     if (slot < 0 || slot >= 2 ||
-        slot_paths_[slot].empty() ||
+        !present_[slot] ||
         block >= 1024u ||
         size != 128u ||
         data == nullptr) {
         error = "memory card read parameters are invalid";
         return false;
     }
-    std::fstream card(slot_paths_[slot],
-                      std::ios::in | std::ios::binary);
-    if (!card) {
-        error = "cannot open memory card file";
-        return false;
-    }
-    card.seekg(static_cast<std::streamoff>(block) * 128u);
-    card.read(reinterpret_cast<char*>(data), static_cast<std::streamsize>(size));
-    if (!card) {
-        error = "memory card read failed";
-        return false;
-    }
+    std::copy_n(
+        slots_[slot].data() + block * 128u,
+        size,
+        data);
     error.clear();
     return true;
 }
@@ -261,34 +342,112 @@ bool MemoryCardRuntime::write_block(
     std::string& error)
 {
     if (slot < 0 || slot >= 2 ||
-        slot_paths_[slot].empty() ||
+        !present_[slot] ||
+        !writable_[slot] ||
         block >= 1024u ||
         size != 128u ||
         data == nullptr) {
         error = "memory card write parameters are invalid";
         return false;
     }
-    std::fstream card(slot_paths_[slot],
-                      std::ios::in | std::ios::out | std::ios::binary);
-    if (!card) {
-        error = "cannot open memory card file";
-        return false;
-    }
-    card.seekp(static_cast<std::streamoff>(block) * 128u);
-    card.write(reinterpret_cast<const char*>(data),
-               static_cast<std::streamsize>(size));
-    if (!card) {
-        error = "memory card write failed";
-        return false;
+    std::uint8_t* destination =
+        slots_[slot].data() + block * 128u;
+    if (!std::equal(destination, destination + size, data)) {
+        std::copy_n(data, size, destination);
+        dirty_[slot] = true;
     }
     error.clear();
     return true;
 }
 
+bool MemoryCardRuntime::flush_slot(int slot, std::string& error)
+{
+    if (slot < 0 || slot >= 2) {
+        error = "memory card slot is out of range";
+        return false;
+    }
+    if (!present_[slot] || !save_enabled_[slot] || !dirty_[slot]) {
+        error.clear();
+        return true;
+    }
+    const std::filesystem::path path(slot_paths_[slot]);
+    const std::filesystem::path temporary =
+        path.string() + ".tmp";
+    std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+    output.write(
+        reinterpret_cast<const char*>(slots_[slot].data()),
+        static_cast<std::streamsize>(slots_[slot].size()));
+    output.close();
+    if (!output) {
+        error = "memory card temporary save failed";
+        return false;
+    }
+    std::error_code filesystem_error;
+    std::filesystem::rename(temporary, path, filesystem_error);
+    if (filesystem_error) {
+        error = "memory card atomic save failed: " +
+            filesystem_error.message();
+        return false;
+    }
+    dirty_[slot] = false;
+    error.clear();
+    return true;
+}
+
+bool MemoryCardRuntime::flush_all(std::string& error)
+{
+    for (int slot = 0; slot < 2; ++slot) {
+        if (!flush_slot(slot, error)) return false;
+    }
+    return true;
+}
+
+std::uint8_t* MemoryCardRuntime::data(int slot)
+{
+    return slot >= 0 && slot < 2 && present_[slot]
+        ? slots_[slot].data() : nullptr;
+}
+
+const std::uint8_t* MemoryCardRuntime::data(int slot) const
+{
+    return slot >= 0 && slot < 2 && present_[slot]
+        ? slots_[slot].data() : nullptr;
+}
+
+bool MemoryCardRuntime::present(int slot) const
+{
+    return slot >= 0 && slot < 2 && present_[slot];
+}
+
+bool MemoryCardRuntime::dirty(int slot) const
+{
+    return slot >= 0 && slot < 2 && dirty_[slot];
+}
+
+void MemoryCardRuntime::mark_dirty(int slot)
+{
+    if (slot >= 0 && slot < 2 && present_[slot]) {
+        dirty_[slot] = true;
+    }
+}
+
+void MemoryCardRuntime::set_writable(int slot, bool writable)
+{
+    if (slot >= 0 && slot < 2) {
+        writable_[slot] = writable;
+        save_enabled_[slot] = save_enabled_[slot] && writable;
+    }
+}
+
 void MemoryCardRuntime::close_slot(int slot)
 {
     if (slot >= 0 && slot < 2) {
+        std::string ignored;
+        (void)flush_slot(slot, ignored);
         slot_paths_[slot].clear();
+        present_[slot] = false;
+        save_enabled_[slot] = false;
+        dirty_[slot] = false;
     }
 }
 

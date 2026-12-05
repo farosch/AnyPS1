@@ -10,6 +10,12 @@
   direct `ANYPS1_DISC_IMAGE=*.cue` parsing is currently Linux-only and fails
   explicitly on Windows.
 
+## Memory cards
+
+- [ ] Add wrapper import/export support for PocketStation, GME, VMP, and
+  vendor-specific memory-card containers. Native runtime persistence remains
+  deliberately limited to exact raw 128 KiB `.mcd` images.
+
 ## Gameplay startup
 
 - [ ] Verify cross-game first gameplay frames for Tekken, Tony Hawk, Spyro,

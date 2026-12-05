@@ -677,6 +677,22 @@ void MipsLinuxLowerer::lower(
                             output << "60:\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n6:\n";
+                        } else if (function == 0x4Au ||
+                                   function == 0x4Bu ||
+                                   function == 0x4Cu ||
+                                   function == 0x4Du ||
+                                   function == 0x4Eu ||
+                                   function == 0x4Fu ||
+                                   function == 0x50u ||
+                                   function == 0x5Cu ||
+                                   function == 0x5Du) {
+                            output << "jne 75f\n";
+                            output << "movl $" << function << ", %edi\n";
+                            output << "movq %r12, %rsi\n";
+                            output << "leaq ram(%rip), %rdx\n";
+                            output << "call anyps1_host_loop_memory_card_bios\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n75:\n";
                         } else if (function >= 0x07u && function <= 0x0du) {
                             output << "jne 74f\n";
                             output << "movl $" << function << ", %edi\n";
@@ -1142,6 +1158,23 @@ void MipsLinuxLowerer::lower(
                         output << "movl $-1, %eax\n26:\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n16:\n";
+                    } else if (function == 0x4Au ||
+                               function == 0x4Bu ||
+                               function == 0x4Cu ||
+                               function == 0x4Du ||
+                               function == 0x4Eu ||
+                               function == 0x4Fu ||
+                               function == 0x50u ||
+                               function == 0x5Cu ||
+                               function == 0x5Du) {
+                        output << "jne 68f\n";
+                        output << "movl $" << function << ", %edi\n";
+                        output << "movq %r12, %rsi\n";
+                        output << "leaq ram(%rip), %rdx\n";
+                        output << "call anyps1_host_loop_memory_card_bios\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label
+                               << "\n68:\n";
                     } else if (function >= 0x07u &&
                                function <= 0x0du) {
                         output << "jne 66f\n";

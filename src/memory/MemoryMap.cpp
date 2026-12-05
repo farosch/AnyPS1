@@ -123,7 +123,7 @@ Ps1MmioInfo map_ps1_mmio(std::uint32_t address)
         return {Ps1MmioKind::Controllers,
                 0x1F801040u,
                 0x1F801080u,
-                "SDL3 controller input or unsupported peripheral state"};
+                "shared SIO controller and memory-card lowering"};
     }
     if (address >= 0x1F801800u && address < 0x1F801820u) {
         return {Ps1MmioKind::CdRom,

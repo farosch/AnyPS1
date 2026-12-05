@@ -149,6 +149,10 @@ std::uint32_t anyps1_host_loop_disc_read(
     std::uint32_t lba, std::uint32_t offset);
 void anyps1_host_loop_disc_close();
 void anyps1_host_loop_memory_card_close(int slot);
+int anyps1_host_loop_memory_card_bios(
+    std::uint32_t function,
+    const std::uint32_t* registers,
+    std::uint32_t* ram);
 int anyps1_host_loop_guest_file_open(
     const std::uint32_t* ram, std::uint32_t address, int write);
 int anyps1_host_loop_guest_file_read(
