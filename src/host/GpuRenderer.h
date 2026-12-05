@@ -21,7 +21,16 @@ struct Ps1GpuRenderer {
     unsigned read_width = 1;
     unsigned read_height = 1;
     unsigned read_cursor = 0;
+    bool read_active = false;
     unsigned copy_size = 0;
+    unsigned horizontal_display_start = 0;
+    unsigned horizontal_display_end = 2560;
+    unsigned vertical_display_start = 16;
+    unsigned vertical_display_end = 256;
+    unsigned scanline = 0;
+    unsigned display_cycles = 0;
+    unsigned command_cycles = 0;
+    unsigned frame_field = 0;
     unsigned display_x = 0;
     unsigned display_y = 0;
     unsigned display_width = 320;
@@ -46,6 +55,7 @@ struct Ps1GpuRenderer {
     unsigned texture_window_offset_y = 0;
     bool draw_mask = false;
     bool draw_mask_check = false;
+    bool dithering = false;
     unsigned draw_status = 0;
     unsigned dma_direction = 0;
     bool irq_pending = false;
@@ -56,6 +66,13 @@ struct Ps1GpuRenderer {
     unsigned gp0_rectangle_count = 0;
     unsigned gp0_transfer_count = 0;
     unsigned gp1_command_count = 0;
+    bool polyline_pending = false;
+    bool polyline_shaded = false;
+    bool polyline_transparent = false;
+    bool polyline_waiting_for_color = false;
+    unsigned polyline_position = 0;
+    unsigned polyline_color = 0;
+    unsigned polyline_start_color = 0;
 
     static int sign_11(unsigned value)
     {
@@ -76,6 +93,24 @@ struct Ps1GpuRenderer {
         return ((color & 0xffu) * 31u / 255u) |
                (((color >> 8) & 0xffu) * 31u / 255u << 5) |
                (((color >> 16) & 0xffu) * 31u / 255u << 10);
+    }
+
+    static unsigned dither_color_24_to_15(unsigned color, int x, int y)
+    {
+        static constexpr int dither[4][4] = {
+            {-4, 0, -3, 1},
+            {2, -2, 3, -1},
+            {-3, 1, -4, 0},
+            {3, -1, 2, -2}
+        };
+        const int adjustment = dither[y & 3][x & 3];
+        const unsigned red = clamp_byte(
+            static_cast<int>(color & 255u) + adjustment);
+        const unsigned green = clamp_byte(
+            static_cast<int>((color >> 8) & 255u) + adjustment);
+        const unsigned blue = clamp_byte(
+            static_cast<int>((color >> 16) & 255u) + adjustment);
+        return color_24_to_15(red | (green << 8) | (blue << 16));
     }
 
     static unsigned texel_to_rgba(unsigned short texel)
@@ -115,8 +150,6 @@ struct Ps1GpuRenderer {
         }
         const unsigned active_width = display_width ? display_width : 320u;
         const unsigned active_height = display_height ? display_height : 240u;
-        const unsigned source_height =
-            display_interlaced ? (active_height + 1u) / 2u : active_height;
         for (unsigned y = 0u; y < framebuffer_height; ++y) {
             for (unsigned x = 0u; x < framebuffer_width; ++x) {
                 unsigned pixel = 0xFF000000u;
@@ -124,9 +157,16 @@ struct Ps1GpuRenderer {
                     const unsigned source_x =
                         (display_x +
                          x * active_width / framebuffer_width) & 1023u;
-                    const unsigned source_y =
+                    unsigned source_y =
                         (display_y +
-                         y * source_height / framebuffer_height) & 511u;
+                         y * active_height / framebuffer_height) & 511u;
+                    if (display_interlaced) {
+                        source_y =
+                            (display_y +
+                             ((y * (active_height >> 1u) /
+                               framebuffer_height) << 1u) +
+                             (frame_field & 1u)) & 511u;
+                    }
                     if (display_24bit) {
                         const unsigned pixel_byte = x * active_width /
                             framebuffer_width * 3u;
@@ -160,37 +200,52 @@ struct Ps1GpuRenderer {
         return (x - ax) * (by - ay) - (y - ay) * (bx - ax);
     }
 
+    static bool edge_contains(
+        int edge_value,
+        int ax,
+        int ay,
+        int bx,
+        int by,
+        bool positive_winding)
+    {
+        int dx = bx - ax;
+        int dy = by - ay;
+        if (!positive_winding) {
+            edge_value = -edge_value;
+            dx = -dx;
+            dy = -dy;
+        }
+        if (edge_value != 0) return edge_value > 0;
+        return dy > 0 || (dy == 0 && dx < 0);
+    }
+
     unsigned blend_texel(unsigned source, unsigned destination) const
     {
-        if (!draw_mask && !draw_mask_check) {
-            const unsigned sr = source & 31u;
-            const unsigned sg = (source >> 5) & 31u;
-            const unsigned sb = (source >> 10) & 31u;
-            const unsigned dr = destination & 31u;
-            const unsigned dg = (destination >> 5) & 31u;
-            const unsigned db = (destination >> 10) & 31u;
-            unsigned r = sr, g = sg, b = sb;
-            if (blend_mode == 0u) {
-                r = (sr + dr) / 2u;
-                g = (sg + dg) / 2u;
-                b = (sb + db) / 2u;
-            } else if (blend_mode == 1u) {
-                r = sr + dr > 31u ? 31u : sr + dr;
-                g = sg + dg > 31u ? 31u : sg + dg;
-                b = sb + db > 31u ? 31u : sb + db;
-            } else if (blend_mode == 2u) {
-                r = dr > sr ? dr - sr : 0u;
-                g = dg > sg ? dg - sg : 0u;
-                b = db > sb ? db - sb : 0u;
-            } else {
-                r = sr + dr / 4u > 31u ? 31u : sr + dr / 4u;
-                g = sg + dg / 4u > 31u ? 31u : sg + dg / 4u;
-                b = sb + db / 4u > 31u ? 31u : sb + db / 4u;
-            }
-            return r | (g << 5) | (b << 10) |
-                   (source & 0x8000u);
+        const unsigned sr = source & 31u;
+        const unsigned sg = (source >> 5) & 31u;
+        const unsigned sb = (source >> 10) & 31u;
+        const unsigned dr = destination & 31u;
+        const unsigned dg = (destination >> 5) & 31u;
+        const unsigned db = (destination >> 10) & 31u;
+        unsigned r = sr, g = sg, b = sb;
+        if (blend_mode == 0u) {
+            r = (sr + dr) / 2u;
+            g = (sg + dg) / 2u;
+            b = (sb + db) / 2u;
+        } else if (blend_mode == 1u) {
+            r = sr + dr > 31u ? 31u : sr + dr;
+            g = sg + dg > 31u ? 31u : sg + dg;
+            b = sb + db > 31u ? 31u : sb + db;
+        } else if (blend_mode == 2u) {
+            r = dr > sr ? dr - sr : 0u;
+            g = dg > sg ? dg - sg : 0u;
+            b = db > sb ? db - sb : 0u;
+        } else {
+            r = sr + dr / 4u > 31u ? 31u : sr + dr / 4u;
+            g = sg + dg / 4u > 31u ? 31u : sg + dg / 4u;
+            b = sb + db / 4u > 31u ? 31u : sb + db / 4u;
         }
-        return source;
+        return r | (g << 5) | (b << 10);
     }
 
     void put_pixel(int x, int y, unsigned color, bool transparent)
@@ -208,11 +263,13 @@ struct Ps1GpuRenderer {
             static_cast<unsigned>(y) * width +
             static_cast<unsigned>(x);
         if (draw_mask_check && (vram[index] & 0x8000u) != 0u) return;
-        const unsigned value = transparent
+        unsigned value = transparent
             ? blend_texel(color & 0x7fffu, vram[index])
             : (color & 0x7fffu);
-        vram[index] = static_cast<unsigned short>(
-            value | (draw_mask ? 0x8000u : 0u));
+        if (draw_mask) value |= 0x8000u;
+        else if (!(color & 0x8000u)) value &= 0x7fffu;
+        else value |= 0x8000u;
+        vram[index] = static_cast<unsigned short>(value);
         ++write_count;
     }
 
@@ -283,6 +340,31 @@ struct Ps1GpuRenderer {
                (texel & 0x8000u);
     }
 
+    static bool edges_need_culling(
+        const int x[4], const int y[4], unsigned count,
+        int offset_x, int offset_y)
+    {
+        for (unsigned first = 0; first < count; ++first) {
+            for (unsigned second = first + 1u; second < count; ++second) {
+                const int x0 = sign_11(static_cast<unsigned>(
+                    x[first] + offset_x));
+                const int x1 = sign_11(static_cast<unsigned>(
+                    x[second] + offset_x));
+                const int y0 = sign_11(static_cast<unsigned>(
+                    y[first] + offset_y));
+                const int y1 = sign_11(static_cast<unsigned>(
+                    y[second] + offset_y));
+                const int dx = x1 - x0;
+                const int dy = y1 - y0;
+                if (dx <= -1024 || dx >= 1024 ||
+                    dy <= -512 || dy >= 512) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     void raster_triangle(
         const int x[4],
         const int y[4],
@@ -294,6 +376,14 @@ struct Ps1GpuRenderer {
         bool transparent,
         bool raw_texture)
     {
+        const int original_x[3] = {x[0], x[1], x[2]};
+        const int original_y[3] = {y[0], y[1], y[2]};
+        int all_x[4] = {original_x[0], original_x[1], original_x[2], 0};
+        int all_y[4] = {original_y[0], original_y[1], original_y[2], 0};
+        if (edges_need_culling(
+                all_x, all_y, 3u, draw_offset_x, draw_offset_y)) {
+            return;
+        }
         const int x0 = x[0] + draw_offset_x;
         const int y0 = y[0] + draw_offset_y;
         const int x1 = x[1] + draw_offset_x;
@@ -323,8 +413,10 @@ struct Ps1GpuRenderer {
                 const int w0 = edge(x1, y1, x2, y2, px, py);
                 const int w1 = edge(x2, y2, x0, y0, px, py);
                 const int w2 = denominator - w0 - w1;
-                if ((denominator > 0 && (w0 < 0 || w1 < 0 || w2 < 0)) ||
-                    (denominator < 0 && (w0 > 0 || w1 > 0 || w2 > 0))) {
+                const bool positive = denominator > 0;
+                if (!edge_contains(w0, x1, y1, x2, y2, positive) ||
+                    !edge_contains(w1, x2, y2, x0, y0, positive) ||
+                    !edge_contains(w2, x0, y0, x1, y1, positive)) {
                     continue;
                 }
                 const auto interpolate = [=](unsigned value0,
@@ -338,7 +430,7 @@ struct Ps1GpuRenderer {
                 };
                 unsigned pixel_color = color[0];
                 if (!textured) {
-                    pixel_color =
+                    const unsigned interpolated =
                         interpolate(color[0] & 255u,
                                     color[1] & 255u,
                                     color[2] & 255u) |
@@ -348,7 +440,9 @@ struct Ps1GpuRenderer {
                         (interpolate((color[0] >> 16) & 255u,
                                      (color[1] >> 16) & 255u,
                                      (color[2] >> 16) & 255u) << 16);
-                    pixel_color = color_24_to_15(pixel_color);
+                    pixel_color = dithering
+                        ? dither_color_24_to_15(interpolated, px, py)
+                        : color_24_to_15(interpolated);
                 } else {
                     const unsigned tex_u = interpolate(u[0], u[1], u[2]);
                     const unsigned tex_v = interpolate(v[0], v[1], v[2]);
@@ -361,7 +455,9 @@ struct Ps1GpuRenderer {
                         raw_texture);
                     pixel_color |= texel & 0x8000u;
                 }
-                put_pixel(px, py, pixel_color, transparent);
+                const bool blend_pixel =
+                    transparent && (!textured || (pixel_color & 0x8000u));
+                put_pixel(px, py, pixel_color, blend_pixel);
             }
         }
     }
@@ -401,6 +497,10 @@ struct Ps1GpuRenderer {
                     blend_mode = ((uv >> 21) & 3u);
                 }
             }
+        }
+        if (edges_need_culling(
+                x, y, vertices, draw_offset_x, draw_offset_y)) {
+            return;
         }
         raster_triangle(x, y, color, u, v, clut, textured,
                         transparent, raw_texture);
@@ -447,7 +547,12 @@ struct Ps1GpuRenderer {
         const unsigned clut = uv >> 16;
         for (unsigned py = 0; py < height_pixels; ++py) {
             for (unsigned px = 0; px < width_pixels; ++px) {
-                unsigned pixel = color_24_to_15(packet[0]);
+                unsigned pixel = dithering
+                    ? dither_color_24_to_15(
+                        packet[0],
+                        x + static_cast<int>(px),
+                        y + static_cast<int>(py))
+                    : color_24_to_15(packet[0]);
                 if (textured) {
                     bool zero = false;
                     const unsigned texel = texture_texel(
@@ -459,29 +564,61 @@ struct Ps1GpuRenderer {
                 }
                 put_pixel(x + static_cast<int>(px),
                           y + static_cast<int>(py),
-                          pixel, transparent);
+                          pixel, transparent &&
+                              (!textured || (pixel & 0x8000u)));
             }
         }
     }
 
-    void draw_line(unsigned command)
+    void draw_line_segment(
+        unsigned first_position,
+        unsigned second_position,
+        unsigned color0,
+        unsigned color1,
+        bool shaded,
+        bool transparent)
     {
-        const bool transparent = ((command >> 1) & 1u) != 0u;
-        const int x0 = sign_11(packet[1]) + draw_offset_x;
-        const int y0 = sign_11(packet[1] >> 16) + draw_offset_y;
-        const unsigned second_position =
-            ((command >> 4) & 1u) != 0u ? 3u : 2u;
-        const int x1 = sign_11(packet[second_position]) + draw_offset_x;
+        const int x0 = sign_11(first_position) + draw_offset_x;
+        const int y0 = sign_11(first_position >> 16) + draw_offset_y;
+        const int x1 = sign_11(second_position) + draw_offset_x;
         const int y1 =
-            sign_11(packet[second_position] >> 16) + draw_offset_y;
+            sign_11(second_position >> 16) + draw_offset_y;
+        if (sign_11(static_cast<unsigned>(x1)) -
+                sign_11(static_cast<unsigned>(x0)) <= -1024 ||
+            sign_11(static_cast<unsigned>(x1)) -
+                sign_11(static_cast<unsigned>(x0)) >= 1024 ||
+            y1 - y0 <= -512 || y1 - y0 >= 512) {
+            return;
+        }
         const int dx = x1 > x0 ? x1 - x0 : x0 - x1;
         const int sx = x0 < x1 ? 1 : -1;
         const int dy = y1 > y0 ? y0 - y1 : y1 - y0;
         const int sy = y0 < y1 ? 1 : -1;
         int error = dx + dy;
         int x = x0, y = y0;
+        const int steps = dx > -dy ? dx : -dy;
+        int step = 0;
         for (;;) {
-            put_pixel(x, y, color_24_to_15(packet[0]), transparent);
+            unsigned color = color0;
+            if (shaded && steps != 0) {
+                const unsigned blend = static_cast<unsigned>(
+                    (static_cast<unsigned long long>(step) << 8u) /
+                    static_cast<unsigned>(steps));
+                const auto interpolate = [=](unsigned shift) {
+                    const unsigned a = (color0 >> shift) & 255u;
+                    const unsigned b = (color1 >> shift) & 255u;
+                    return (a * (256u - blend) + b * blend) / 256u;
+                };
+                color = interpolate(0u) |
+                    (interpolate(8u) << 8u) |
+                    (interpolate(16u) << 16u);
+            }
+            put_pixel(
+                x, y,
+                dithering && !transparent
+                    ? dither_color_24_to_15(color, x, y)
+                    : color_24_to_15(color),
+                transparent);
             if (x == x1 && y == y1) break;
             const int twice = error * 2;
             if (twice >= dy) {
@@ -492,6 +629,26 @@ struct Ps1GpuRenderer {
                 error += dx;
                 y += sy;
             }
+            ++step;
+        }
+    }
+
+    void draw_line(unsigned command)
+    {
+        const bool transparent = ((command >> 1) & 1u) != 0u;
+        const bool shaded = ((command >> 4) & 1u) != 0u;
+        const unsigned second_position = shaded ? 3u : 2u;
+        draw_line_segment(
+            packet[1], packet[second_position], packet[0],
+            shaded ? packet[2] : packet[0], shaded, transparent);
+        if ((command & 8u) != 0u) {
+            polyline_pending = true;
+            polyline_shaded = shaded;
+            polyline_transparent = transparent;
+            polyline_position = packet[second_position];
+            polyline_start_color = shaded ? packet[2] : packet[0];
+            polyline_waiting_for_color = polyline_shaded;
+            polyline_color = polyline_start_color;
         }
     }
 
@@ -508,18 +665,25 @@ struct Ps1GpuRenderer {
             draw_rectangle(command);
         } else if (command == 0x02u) {
             ++gp0_transfer_count;
-            const unsigned x = packet[1] & 0xffffu;
-            const unsigned y = (packet[1] >> 16) & 0xffffu;
-            const unsigned rectangle_width = packet[2] & 0xffffu;
-            const unsigned rectangle_height = packet[2] >> 16;
+            const unsigned x = packet[1] & 0x3f0u;
+            const unsigned y = (packet[1] >> 16) & 0x1ffu;
+            const unsigned rectangle_width_raw = packet[2] & 0x3ffu;
+            const unsigned rectangle_height_raw = packet[2] >> 16;
+            unsigned rectangle_width = rectangle_width_raw == 0u
+                ? 0x400u
+                : (rectangle_width_raw + 15u) & 0x3f0u;
+            unsigned rectangle_height = rectangle_height_raw == 0u
+                ? 0x200u
+                : rectangle_height_raw & 0x1ffu;
             for (unsigned py = 0; py < rectangle_height; ++py) {
                 for (unsigned px = 0; px < rectangle_width; ++px) {
                     const unsigned index =
                         ((y + py) & 511u) * width +
                         ((x + px) & 1023u);
-                    if (vram) vram[index] =
-                        static_cast<unsigned short>(
+                    if (vram) {
+                        vram[index] = static_cast<unsigned short>(
                             color_24_to_15(packet[0]));
+                    }
                     ++write_count;
                 }
             }
@@ -530,18 +694,34 @@ struct Ps1GpuRenderer {
             const unsigned destination_x = packet[2] & 1023u;
             const unsigned destination_y =
                 (packet[2] >> 16) & 511u;
-            const unsigned copy_width = packet[3] & 0xffffu;
-            const unsigned copy_height = packet[3] >> 16;
+            const unsigned copy_width =
+                (packet[3] & 0x3ffu) == 0u
+                    ? 1024u
+                    : (packet[3] & 0x3ffu);
+            const unsigned copy_height =
+                ((packet[3] >> 16) & 0x1ffu) == 0u
+                    ? 512u
+                    : ((packet[3] >> 16) & 0x1ffu);
             for (unsigned py = 0u; py < copy_height; ++py) {
+                unsigned short row[width]{};
+                if (vram) {
+                    for (unsigned px = 0u; px < copy_width; ++px) {
+                        const unsigned source =
+                            ((source_y + py) & 511u) * width +
+                            ((source_x + px) & 1023u);
+                        row[px] = vram[source];
+                    }
+                }
                 for (unsigned px = 0u; px < copy_width; ++px) {
                     if (!vram) continue;
-                    const unsigned source =
-                        ((source_y + py) & 511u) * width +
-                        ((source_x + px) & 1023u);
                     const unsigned destination =
                         ((destination_y + py) & 511u) * width +
                         ((destination_x + px) & 1023u);
-                    vram[destination] = vram[source];
+                    if (!draw_mask_check ||
+                        (vram[destination] & 0x8000u) == 0u) {
+                        vram[destination] = static_cast<unsigned short>(
+                            row[px] | (draw_mask ? 0x8000u : 0u));
+                    }
                     ++write_count;
                 }
             }
@@ -549,21 +729,31 @@ struct Ps1GpuRenderer {
             ++gp0_transfer_count;
             upload_x = packet[1] & 1023u;
             upload_y = (packet[1] >> 16) & 511u;
-            upload_width = packet[2] & 0xffffu;
-            if (upload_width == 0u) upload_width = 1u;
-            unsigned upload_height = packet[2] >> 16;
-            if (upload_height == 0u) upload_height = 1u;
+            upload_width = packet[2] & 0x3ffu;
+            if (upload_width == 0u) upload_width = 1024u;
+            unsigned upload_height = (packet[2] >> 16) & 0x1ffu;
+            if (upload_height == 0u) upload_height = 512u;
             upload_remaining = upload_width * upload_height;
             upload_column = 0;
+            command_cycles = upload_width * upload_height / 2u + 32u;
         } else if (command == 0xc0u) {
             ++gp0_transfer_count;
             read_x = packet[1] & 1023u;
             read_y = (packet[1] >> 16) & 511u;
-            read_width = packet[2] & 0xffffu;
-            read_height = packet[2] >> 16;
-            if (read_width == 0u) read_width = 1u;
-            if (read_height == 0u) read_height = 1u;
+            read_width = packet[2] & 0x3ffu;
+            read_height = (packet[2] >> 16) & 0x1ffu;
+            if (read_width == 0u) read_width = 1024u;
+            if (read_height == 0u) read_height = 512u;
             read_cursor = 0;
+            read_active = true;
+            command_cycles = read_width * read_height / 2u + 32u;
+        }
+        if (command_cycles == 0u) {
+            command_cycles = command >= 0x20u && command <= 0x3fu
+                ? 128u
+                : command >= 0x40u && command <= 0x7fu
+                    ? 64u
+                    : 32u;
         }
         packet_words = packet_size = 0;
     }
@@ -596,6 +786,7 @@ struct Ps1GpuRenderer {
             command == 0xe5u || command == 0xe6u) {
             return 1u;
         }
+        if (command == 0x1fu) return 1u;
         return 0u;
     }
 
@@ -614,8 +805,15 @@ struct Ps1GpuRenderer {
             for (unsigned pixel = 0; pixel < count; ++pixel) {
                 const unsigned x =
                     (upload_x + upload_column) & 1023u;
-                if (vram) vram[upload_y * width + x] =
-                    static_cast<unsigned short>(word >> (pixel * 16u));
+                const unsigned index = upload_y * width + x;
+                if (vram &&
+                    (!draw_mask_check ||
+                     (vram[index] & 0x8000u) == 0u)) {
+                    const unsigned pixel_value =
+                        (word >> (pixel * 16u)) & 0xffffu;
+                    vram[index] = static_cast<unsigned short>(
+                        pixel_value | (draw_mask ? 0x8000u : 0u));
+                }
                 ++write_count;
                 if (++upload_column == upload_width) {
                     upload_column = 0;
@@ -623,6 +821,28 @@ struct Ps1GpuRenderer {
                 }
             }
             upload_remaining -= count;
+            return 0;
+        }
+        if (polyline_pending) {
+            if (polyline_shaded && polyline_waiting_for_color) {
+                polyline_color = word;
+                polyline_waiting_for_color = false;
+                return 0;
+            }
+            if (word == 0x55555555u) {
+                polyline_pending = false;
+                return 0;
+            }
+            draw_line_segment(
+                polyline_position,
+                word,
+                polyline_start_color,
+                polyline_shaded ? polyline_color : polyline_start_color,
+                polyline_shaded,
+                polyline_transparent);
+            polyline_position = word;
+            polyline_start_color = polyline_color;
+            polyline_waiting_for_color = polyline_shaded;
             return 0;
         }
         if (packet_words == 0u) {
@@ -639,6 +859,7 @@ struct Ps1GpuRenderer {
             texture_page_y = ((word >> 4) & 1u) * 256u;
             blend_mode = (word >> 5) & 3u;
             texture_depth = (word >> 7) & 3u;
+            dithering = (word & 0x200u) != 0u;
             packet_words = packet_size = 0;
         } else if (command == 0xe2u) {
             texture_window_mask_x = (word & 31u) * 8u;
@@ -664,6 +885,9 @@ struct Ps1GpuRenderer {
             packet_words = packet_size = 0;
         } else if (command == 0x01u) {
             packet_words = packet_size = 0;
+        } else if (command == 0x1fu) {
+            irq_pending = true;
+            packet_words = packet_size = 0;
         } else if (command == 0x00u) {
             packet_words = packet_size = 0;
         } else {
@@ -679,7 +903,10 @@ struct Ps1GpuRenderer {
         if (command == 0x00u) {
             reset();
         } else if (command == 0x01u) {
-            packet_words = packet_size = upload_remaining = 0;
+            if (upload_remaining != 0u) upload_remaining = 0;
+            packet_words = packet_size = 0;
+            polyline_pending = false;
+            command_cycles = 0;
         } else if (command == 0x02u) {
             irq_pending = false;
         } else if (command == 0x03u) {
@@ -690,7 +917,13 @@ struct Ps1GpuRenderer {
             display_x = parameter & 0x3ffu;
             display_y = (parameter >> 10) & 0x1ffu;
         } else if (command == 0x06u) {
+            horizontal_display_start =
+                parameter & 0xfffu;
+            horizontal_display_end =
+                (parameter >> 12) & 0xfffu;
         } else if (command == 0x07u) {
+            vertical_display_start = parameter & 0x3ffu;
+            vertical_display_end = (parameter >> 10) & 0x3ffu;
         } else if (command == 0x08u) {
             display_pal = (parameter & 0x08u) != 0u;
             display_24bit = (parameter & 0x10u) != 0u;
@@ -707,10 +940,10 @@ struct Ps1GpuRenderer {
         } else if (command == 0x10u) {
             if (parameter == 0x02u) {
                 gp0_read_value =
-                    texture_window_mask_x |
-                    (texture_window_mask_y << 5u) |
-                    (texture_window_offset_x << 10u) |
-                    (texture_window_offset_y << 15u);
+                    (texture_window_mask_x / 8u) |
+                    ((texture_window_mask_y / 8u) << 5u) |
+                    ((texture_window_offset_x / 8u) << 10u) |
+                    ((texture_window_offset_y / 8u) << 15u);
             } else if (parameter == 0x03u) {
                 gp0_read_value = draw_x1 | (draw_y1 << 10u);
             } else if (parameter == 0x04u) {
@@ -738,7 +971,11 @@ struct Ps1GpuRenderer {
             gp0_read_pending = false;
             return gp0_read_value;
         }
-        if (!vram || read_cursor >= read_width * read_height) return 0;
+        if (!vram || !read_active ||
+            read_cursor >= read_width * read_height) {
+            read_active = false;
+            return 0;
+        }
         const unsigned first = read_cursor++;
         const unsigned first_x = (read_x + first % read_width) & 1023u;
         const unsigned first_y =
@@ -752,7 +989,65 @@ struct Ps1GpuRenderer {
                 (read_y + index / read_width) & 511u;
             second = vram[second_y * width + second_x];
         }
+        if (read_cursor >= read_width * read_height) read_active = false;
         return vram[first_y * width + first_x] | (second << 16);
+    }
+
+    void tick(unsigned cycles)
+    {
+        if (cycles >= command_cycles) command_cycles = 0;
+        else command_cycles -= cycles;
+
+        display_cycles += cycles;
+        const unsigned lines =
+            display_pal ? 314u : 263u;
+        const unsigned line_cycles = display_pal ? 3469u : 3413u;
+        const unsigned line_advance = display_cycles / line_cycles;
+        if (line_advance != 0u) {
+            display_cycles %= line_cycles;
+            const unsigned total_lines = scanline + line_advance;
+            const unsigned completed_frames = total_lines / lines;
+            scanline = total_lines % lines;
+            if (display_interlaced && (completed_frames & 1u)) {
+                frame_field ^= 1u;
+            }
+        }
+    }
+
+    unsigned status() const
+    {
+        const bool in_vblank =
+            scanline >= vertical_display_end ||
+            scanline < vertical_display_start;
+        unsigned result =
+            draw_status |
+            (dma_direction << 29u) |
+            (display_enabled ? 0u : 0x00800000u) |
+            (irq_pending ? 0x01000000u : 0u);
+        if (command_cycles == 0u &&
+            packet_words == 0u &&
+            upload_remaining == 0u) {
+            result |= 0x04000000u;
+        }
+        if (read_active) result |= 0x08000000u;
+        const bool dma_request =
+            (dma_direction == 2u &&
+             (upload_remaining != 0u ||
+              (command_cycles == 0u && packet_words == 0u))) ||
+            (dma_direction == 3u && read_active);
+        if (dma_request) result |= 0x02000000u;
+        if (upload_remaining == 0u &&
+            command_cycles == 0u &&
+            packet_words == 0u) {
+            result |= 0x10000000u;
+        }
+        if (display_interlaced && (frame_field & 1u)) {
+            result |= 0x00002000u;
+        }
+        if (!in_vblank && (scanline & 1u) == 0u) {
+            result |= 0x80000000u;
+        }
+        return result;
     }
 
     void reset()
@@ -763,6 +1058,7 @@ struct Ps1GpuRenderer {
         irq_pending = false;
         gp0_read_pending = false;
         gp0_read_value = 0;
+        read_active = false;
         display_x = display_y = 0;
         display_width = 320;
         display_height = 240;
@@ -770,6 +1066,14 @@ struct Ps1GpuRenderer {
         display_24bit = false;
         display_interlaced = false;
         display_enabled = true;
+        horizontal_display_start = 0;
+        horizontal_display_end = 2560;
+        vertical_display_start = 16;
+        vertical_display_end = 256;
+        scanline = 0;
+        display_cycles = 0;
+        command_cycles = 0;
+        frame_field = 0;
         draw_offset_x = draw_offset_y = 0;
         draw_x1 = draw_y1 = 0;
         draw_x2 = 1023;
@@ -780,6 +1084,8 @@ struct Ps1GpuRenderer {
         texture_window_mask_x = texture_window_mask_y = 0;
         texture_window_offset_x = texture_window_offset_y = 0;
         draw_mask = draw_mask_check = false;
+        dithering = false;
+        polyline_pending = false;
     }
 };
 

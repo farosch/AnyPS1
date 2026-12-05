@@ -36,9 +36,7 @@ std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
         return gpu_renderer.read_gp0();
     }
     if (address == 0x1F801814u) {
-        return 0x1C000000u | gpu_renderer.draw_status |
-            (gpu_renderer.dma_direction << 29u) |
-            (gpu_renderer.irq_pending ? 0x01000000u : 0u);
+        return gpu_renderer.status();
     }
     if (address == 0x1F801824u) return mdec.status;
     if (address == 0x1F801080u) return mdec.dma_address;
@@ -271,6 +269,7 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
         address == 0x1F801810u
             ? gpu_renderer.write_gp0(gpu_vram.data(), value)
             : gpu_renderer.write_gp1(value);
+    if (gpu_renderer.irq_pending) interrupt_status |= 2u;
     gpu_vram_write_count = gpu_renderer.write_count;
     gpu_display_x = gpu_renderer.display_x;
     gpu_display_y = gpu_renderer.display_y;
@@ -295,6 +294,7 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 
 int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
+    gpu_renderer.tick(cycles);
     joy_port.tick(cycles, interrupt_status);
     for (std::uint32_t slot = 0u; slot < 2u; ++slot) {
         const unsigned spec = joy_port.take_card_completion(slot);

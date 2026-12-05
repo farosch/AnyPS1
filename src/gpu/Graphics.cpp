@@ -1,6 +1,8 @@
 #include "gpu/Graphics.h"
 
 #include <cstdio>
+#include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -56,6 +58,20 @@ GraphicsVertex make_vertex(std::uint32_t position, std::uint32_t color)
 bool rect_is_valid(const GraphicsRect& rect)
 {
     return rect.width <= 1024u && rect.height <= 512u;
+}
+
+std::uint16_t transfer_width(std::uint32_t word)
+{
+    const std::uint16_t width =
+        static_cast<std::uint16_t>(word & 0x3FFu);
+    return width == 0u ? 1024u : width;
+}
+
+std::uint16_t transfer_height(std::uint32_t word)
+{
+    const std::uint16_t height =
+        static_cast<std::uint16_t>((word >> 16) & 0x1FFu);
+    return height == 0u ? 512u : height;
 }
 
 }
@@ -357,58 +373,79 @@ GraphicsIr lower_gp0_gp1(
             lowered.first = word & 0xFFFFFFu;
             const std::uint32_t mode = (word >> 7) & 3u;
             lowered.texture_mode =
-                mode == 1u ? GraphicsTexturePageMode::Clut4 :
-                mode == 2u ? GraphicsTexturePageMode::Clut8 :
-                mode == 3u ? GraphicsTexturePageMode::Direct15 :
+                mode == 0u ? GraphicsTexturePageMode::Clut4 :
+                mode == 1u ? GraphicsTexturePageMode::Clut8 :
+                mode == 2u ? GraphicsTexturePageMode::Direct15 :
                              GraphicsTexturePageMode::Raw;
-            lowered.semi_transparent = ((word >> 5) & 3u) != 0u;
+            lowered.semi_transparent = true;
             lowered.blend_mode =
                 static_cast<GraphicsBlendMode>((word >> 5) & 3u);
             lowered.state = result.state;
+            lowered.state.texture_page_x =
+                static_cast<std::uint16_t>((word & 15u) * 64u);
+            lowered.state.texture_page_y =
+                static_cast<std::uint16_t>(((word >> 4) & 1u) * 256u);
+            lowered.state.texture_mode = lowered.texture_mode;
+            lowered.state.blend_mode = lowered.blend_mode;
             lowered.state.dithering = ((word >> 9) & 1u) != 0u;
-            lowered.state.texture_window.x =
-                static_cast<std::uint16_t>((word & 31u) * 8u);
-            lowered.state.texture_window.y =
-                static_cast<std::uint16_t>(((word >> 5) & 31u) * 8u);
-            lowered.state.texture_window.width =
-                static_cast<std::uint16_t>((((word >> 10) & 31u) + 1u) * 8u);
-            lowered.state.texture_window.height =
-                static_cast<std::uint16_t>((((word >> 15) & 31u) + 1u) * 8u);
+            lowered.state.draw_to_display_area = ((word >> 10) & 1u) != 0u;
+            lowered.state.texture_rectangle_disable =
+                ((word >> 11) & 1u) != 0u;
+            lowered.state.texture_x_flip = ((word >> 12) & 1u) != 0u;
+            lowered.state.texture_y_flip = ((word >> 13) & 1u) != 0u;
             result.state = lowered.state;
             break;
         }
-        case 0xE2:
-        case 0xE3: {
+        case 0xE2: {
+            lowered.type = GraphicsCommandType::SetTextureWindow;
+            lowered.first = word & 0xFFFFFFu;
+            lowered.state = result.state;
+            lowered.rect.x =
+                static_cast<std::uint16_t>((word & 31u) * 8u);
+            lowered.rect.y =
+                static_cast<std::uint16_t>(((word >> 5) & 31u) * 8u);
+            lowered.rect.width =
+                static_cast<std::uint16_t>(((word >> 10) & 31u) * 8u);
+            lowered.rect.height =
+                static_cast<std::uint16_t>(((word >> 15) & 31u) * 8u);
+            lowered.state.texture_window = lowered.rect;
+            result.state = lowered.state;
+            break;
+        }
+        case 0xE3:
+        case 0xE4: {
             lowered.type = GraphicsCommandType::SetDrawArea;
             lowered.first = word & 0xFFFFFFu;
-            const std::uint16_t left = static_cast<std::uint16_t>(word & 0x3FFu);
-            const std::uint16_t top = static_cast<std::uint16_t>((word >> 10) & 0x3FFu);
+            const std::uint16_t x = static_cast<std::uint16_t>(word & 0x3FFu);
+            const std::uint16_t y = static_cast<std::uint16_t>((word >> 10) & 0x3FFu);
             lowered.state = result.state;
-            if (command == 0xE2) {
+            if (command == 0xE3) {
                 lowered.rect = result.state.draw_area;
-                lowered.rect.x = left;
-                lowered.rect.y = top;
+                lowered.rect.x = x;
+                lowered.rect.y = y;
             } else {
                 lowered.rect = result.state.draw_area;
                 lowered.rect.width =
-                    static_cast<std::uint16_t>(left > lowered.rect.x
-                        ? left - lowered.rect.x : 0u);
+                    static_cast<std::uint16_t>(x >= lowered.rect.x
+                        ? x - lowered.rect.x + 1u : 0u);
                 lowered.rect.height =
-                    static_cast<std::uint16_t>(top > lowered.rect.y
-                        ? top - lowered.rect.y : 0u);
+                    static_cast<std::uint16_t>(y >= lowered.rect.y
+                        ? y - lowered.rect.y + 1u : 0u);
             }
             lowered.state.draw_area = lowered.rect;
             result.state = lowered.state;
             break;
         }
-        case 0xE4: {
+        case 0xE5: {
             lowered.type = GraphicsCommandType::SetDrawOffset;
             lowered.first = word & 0xFFFFFFu;
-            const std::int16_t offset_x =
-                static_cast<std::int16_t>((word & 0x7FFu) - ((word & 0x800u) ? 0x800 : 0));
-            const std::int16_t offset_y =
-                static_cast<std::int16_t>(((word >> 11) & 0x7FFu)
-                    - ((word & 0x400000u) ? 0x800 : 0));
+            const std::int32_t raw_x = static_cast<std::int32_t>(word & 0x7FFu);
+            const std::int32_t raw_y =
+                static_cast<std::int32_t>((word >> 11) & 0x7FFu);
+            const std::int16_t offset_x = static_cast<std::int16_t>(
+                (raw_x & 0x400u) != 0u ? raw_x - 0x800 : raw_x);
+            const std::int16_t offset_y = static_cast<std::int16_t>(
+                (raw_y & 0x400u) != 0u ? raw_y - 0x800 : raw_y);
             lowered.rect = {0u, 0u,
                             static_cast<std::uint16_t>(offset_x),
                             static_cast<std::uint16_t>(offset_y)};
@@ -418,11 +455,13 @@ GraphicsIr lower_gp0_gp1(
             result.state = lowered.state;
             break;
         }
-        case 0xE5:
         case 0xE6:
             lowered.type = GraphicsCommandType::SetTextureWindow;
             lowered.first = word & 0xFFFFFFu;
             lowered.state = result.state;
+            lowered.state.set_mask_on_draw = (word & 1u) != 0u;
+            lowered.state.check_mask_on_draw = (word & 2u) != 0u;
+            result.state = lowered.state;
             break;
         case 0x40:
         case 0x41:
@@ -440,16 +479,39 @@ GraphicsIr lower_gp0_gp1(
         case 0x59:
         case 0x5A:
         case 0x5B: {
-            const std::uint32_t vertex_count =
-                (command & 0x10u) != 0u ? 2u : 1u;
-            require_payload(gp0_words, index, vertex_count,
+            const bool shaded = (command & 0x10u) != 0u;
+            const bool polyline = (command & 0x08u) != 0u;
+            require_payload(gp0_words, index, 2u + (shaded ? 1u : 0u),
                             "GP0 line");
             lowered.type = GraphicsCommandType::Draw;
             lowered.primitive = GraphicsPrimitive::Line;
             lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
-            lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
-            if (vertex_count == 2u) {
-                lowered.vertices.push_back(make_vertex(gp0_words[index++], word));
+            lowered.vertices.push_back(
+                make_vertex(gp0_words[index++], word));
+            if (shaded) {
+                const std::uint32_t second_color = gp0_words[index++];
+                lowered.vertices.push_back(
+                    make_vertex(gp0_words[index++], second_color));
+            } else {
+                lowered.vertices.push_back(
+                    make_vertex(gp0_words[index++], word));
+            }
+            if (polyline) {
+                while (index < gp0_words.size() &&
+                       gp0_words[index] != 0x55555555u) {
+                    const std::uint32_t color =
+                        shaded ? gp0_words[index++] : word;
+                    require_payload(gp0_words, index, 1u,
+                                    "GP0 polyline");
+                    lowered.vertices.push_back(
+                        make_vertex(gp0_words[index++], color));
+                }
+                if (index >= gp0_words.size() ||
+                    gp0_words[index] != 0x55555555u) {
+                    throw std::runtime_error(
+                        "truncated PS1 GPU command: GP0 polyline");
+                }
+                ++index;
             }
             break;
         }
@@ -459,10 +521,8 @@ GraphicsIr lower_gp0_gp1(
             lowered.transfer_direction = GraphicsVramTransferDirection::HostToVram;
             lowered.first = gp0_words[index++];
             lowered.second = gp0_words[index++];
-            const std::uint32_t width =
-                lowered.second & 0xFFFFu;
-            const std::uint32_t height =
-                (lowered.second >> 16) & 0xFFFFu;
+            const std::uint32_t width = transfer_width(lowered.second);
+            const std::uint32_t height = transfer_height(lowered.second);
             const std::uint32_t pixel_words =
                 width == 0u || height == 0u
                     ? 0u
@@ -470,9 +530,9 @@ GraphicsIr lower_gp0_gp1(
             if (pixel_words != 0u) {
                 require_payload(gp0_words, index, pixel_words,
                                 "GP0 CPU-to-VRAM payload");
-                lowered.third = pixel_words;
                 index += pixel_words;
             }
+            lowered.third = pixel_words;
             lowered.rect.x = static_cast<std::uint16_t>(lowered.first & 0xFFFFu);
             lowered.rect.y = static_cast<std::uint16_t>((lowered.first >> 16) & 0xFFFFu);
             lowered.rect.width = static_cast<std::uint16_t>(width);
@@ -487,25 +547,25 @@ GraphicsIr lower_gp0_gp1(
             lowered.transfer_direction = GraphicsVramTransferDirection::VramToHost;
             lowered.first = gp0_words[index++];
             lowered.second = gp0_words[index++];
-            lowered.third =
-                ((lowered.second & 0xFFFFu) *
-                 ((lowered.second >> 16) & 0xFFFFu) + 1u) / 2u;
+            const std::uint32_t width = transfer_width(lowered.second);
+            const std::uint32_t height = transfer_height(lowered.second);
+            lowered.third = (width * height + 1u) / 2u;
             lowered.rect.x = static_cast<std::uint16_t>(lowered.first & 0xFFFFu);
             lowered.rect.y = static_cast<std::uint16_t>((lowered.first >> 16) & 0xFFFFu);
-            lowered.rect.width = static_cast<std::uint16_t>(lowered.second & 0xFFFFu);
-            lowered.rect.height = static_cast<std::uint16_t>((lowered.second >> 16) & 0xFFFFu);
+            lowered.rect.width = static_cast<std::uint16_t>(width);
+            lowered.rect.height = static_cast<std::uint16_t>(height);
             break;
         }
         case 0x80: {
-            require_payload(gp0_words, index, 4, "GP0 VRAM-to-VRAM copy");
+            require_payload(gp0_words, index, 3, "GP0 VRAM-to-VRAM copy");
             lowered.type = GraphicsCommandType::VRAMTransfer;
             lowered.transfer_direction = GraphicsVramTransferDirection::VramToVram;
             lowered.first = gp0_words[index++];
             lowered.second = gp0_words[index++];
-            lowered.third = gp0_words[index++];
             const std::uint32_t size = gp0_words[index++];
-            lowered.rect.x = static_cast<std::uint16_t>(size & 0xFFFFu);
-            lowered.rect.y = static_cast<std::uint16_t>((size >> 16) & 0xFFFFu);
+            lowered.rect.width = transfer_width(size);
+            lowered.rect.height = transfer_height(size);
+            lowered.third = (lowered.rect.width * lowered.rect.height + 1u) / 2u;
             break;
         }
         default: {
@@ -550,6 +610,18 @@ VulkanResourcePlan lower_graphics_ir_to_vulkan(
         throw std::runtime_error("unsupported Vulkan backend platform");
     }
     return plan;
+}
+
+VulkanPresentationResourcePlan lower_vulkan_presentation_resources(
+    std::uint32_t framebuffer_count)
+{
+    if (framebuffer_count == 0u) {
+        throw std::runtime_error(
+            "Vulkan presentation requires at least one framebuffer");
+    }
+    VulkanPresentationResourcePlan result;
+    result.framebuffer_count = framebuffer_count;
+    return result;
 }
 
 bool validate_spirv_words(const std::vector<std::uint32_t>& words)
@@ -626,6 +698,135 @@ std::string graphics_primitive_name(GraphicsPrimitive primitive)
     return "unknown";
 }
 
+const std::vector<std::uint32_t>& fullscreen_vertex_spirv()
+{
+    static const std::vector<std::uint32_t> words = {
+        0x07230203u, 0x00010000u, 0x0008000bu, 0x00000014u, 0x00000000u,
+        0x00020011u, 0x00000001u,
+        0x0003000eu, 0x00000000u, 0x00000001u,
+        0x0007000fu, 0x00000000u, 0x0000000bu, 0x6e69616du, 0x00000000u,
+        0x00000009u, 0x0000000au,
+        0x00040047u, 0x00000009u, 0x0000001eu, 0x00000000u,
+        0x00040047u, 0x0000000au, 0x0000000bu, 0x00000000u,
+        0x00020013u, 0x00000002u,
+        0x00030021u, 0x00000003u, 0x00000002u,
+        0x00030016u, 0x00000004u, 0x00000020u,
+        0x00040017u, 0x00000005u, 0x00000004u, 0x00000002u,
+        0x00040017u, 0x00000006u, 0x00000004u, 0x00000004u,
+        0x00040020u, 0x00000007u, 0x00000001u, 0x00000005u,
+        0x00040020u, 0x00000008u, 0x00000003u, 0x00000006u,
+        0x0004003bu, 0x00000007u, 0x00000009u, 0x00000001u,
+        0x0004003bu, 0x00000008u, 0x0000000au, 0x00000003u,
+        0x0004002bu, 0x00000004u, 0x0000000eu, 0x00000000u,
+        0x0004002bu, 0x00000004u, 0x0000000fu, 0x3f800000u,
+        0x00050036u, 0x00000002u, 0x0000000bu, 0x00000000u,
+        0x00000003u,
+        0x000200f8u, 0x0000000cu,
+        0x0004003du, 0x00000005u, 0x00000010u, 0x00000009u,
+        0x00050051u, 0x00000004u, 0x00000011u, 0x00000010u, 0x00000000u,
+        0x00050051u, 0x00000004u, 0x00000012u, 0x00000010u, 0x00000001u,
+        0x00070050u, 0x00000006u, 0x00000013u, 0x00000011u, 0x00000012u,
+        0x0000000eu, 0x0000000fu,
+        0x0003003eu, 0x0000000au, 0x00000013u,
+        0x000100fdu,
+        0x00010038u
+    };
+    return words;
+}
+
+const std::vector<std::uint32_t>& scanout_fragment_spirv()
+{
+    static const std::vector<std::uint32_t> words = {
+        0x07230203u, 0x00010000u, 0x0008000bu, 0x00000042u, 0x00000000u,
+        0x00020011u, 0x00000001u, 0x0006000bu, 0x00000001u, 0x4c534c47u,
+        0x6474732eu, 0x3035342eu, 0x00000000u, 0x0003000eu, 0x00000000u,
+        0x00000001u, 0x0007000fu, 0x00000004u, 0x00000004u, 0x6e69616du,
+        0x00000000u, 0x0000000cu, 0x0000003fu, 0x00030010u, 0x00000004u,
+        0x00000007u, 0x00030003u, 0x00000002u, 0x000001c2u, 0x00040005u,
+        0x00000004u, 0x6e69616du, 0x00000000u, 0x00030005u, 0x00000009u,
+        0x00007675u, 0x00060005u, 0x0000000cu, 0x465f6c67u, 0x43676172u,
+        0x64726f6fu, 0x00000000u, 0x00040005u, 0x00000011u, 0x6e616353u,
+        0x0074756fu, 0x00060006u, 0x00000011u, 0x00000000u, 0x72756f73u,
+        0x735f6563u, 0x00657a69u, 0x00060006u, 0x00000011u, 0x00000001u,
+        0x7074756fu, 0x735f7475u, 0x00657a69u, 0x00040005u, 0x00000013u,
+        0x6e616373u, 0x0074756fu, 0x00060005u, 0x0000001bu, 0x72756f73u,
+        0x705f6563u, 0x6c657869u, 0x00000000u, 0x00040005u, 0x0000002au,
+        0x006b636170u, 0x006465u, 0x00050005u, 0x0000002cu, 0x65786950u,
+        0x6675426cu, 0x00726765u, 0x00050006u, 0x0000002cu, 0x00000000u,
+        0x65786970u, 0x00736cu, 0x00060005u, 0x0000002eu, 0x72756f73u,
+        0x705f6563u, 0x6c657869u, 0x00000073u, 0x00050005u, 0x0000003fu,
+        0x5f74756fu, 0x6f6c6f63u, 0x00000072u, 0x00040047u, 0x0000000cu,
+        0x0000000bu, 0x0000000fu, 0x00030047u, 0x00000011u, 0x00000002u,
+        0x00050048u, 0x00000011u, 0x00000000u, 0x00000023u, 0x00000000u,
+        0x00050048u, 0x00000011u, 0x00000001u, 0x00000023u, 0x00000008u,
+        0x00040047u, 0x0000002bu, 0x00000006u, 0x00000004u, 0x00030047u,
+        0x0000002cu, 0x00000003u, 0x00040048u, 0x0000002cu, 0x00000000u,
+        0x00000018u, 0x00050048u, 0x0000002cu, 0x00000000u, 0x00000023u,
+        0x00000000u, 0x00030047u, 0x0000002eu, 0x00000018u, 0x00040047u,
+        0x0000002eu, 0x00000021u, 0x00000000u, 0x00040047u, 0x0000002eu,
+        0x00000022u, 0x00000000u, 0x00040047u, 0x0000003fu, 0x0000001eu,
+        0x00000000u, 0x00020013u, 0x00000002u, 0x00030021u, 0x00000003u,
+        0x00000002u, 0x00030016u, 0x00000006u, 0x00000020u, 0x00040017u,
+        0x00000007u, 0x00000006u, 0x00000002u, 0x00040020u, 0x00000008u,
+        0x00000007u, 0x00000007u, 0x00040017u, 0x0000000au, 0x00000006u,
+        0x00000004u, 0x00040020u, 0x0000000bu, 0x00000001u, 0x0000000au,
+        0x0004003bu, 0x0000000bu, 0x0000000cu, 0x00000001u, 0x00040015u,
+        0x0000000fu, 0x00000020u, 0x00000001u, 0x00040017u, 0x00000010u,
+        0x0000000fu, 0x00000002u, 0x0004001eu, 0x00000011u, 0x00000010u,
+        0x00000010u, 0x00040020u, 0x00000012u, 0x00000009u, 0x00000011u,
+        0x0004003bu, 0x00000012u, 0x00000013u, 0x00000009u, 0x0004002bu,
+        0x0000000fu, 0x00000014u, 0x00000001u, 0x00040020u, 0x00000015u,
+        0x00000009u, 0x00000010u, 0x00040020u, 0x0000001au, 0x00000007u,
+        0x00000010u, 0x0004002bu, 0x0000000fu, 0x0000001du, 0x00000000u,
+        0x0005002cu, 0x00000010u, 0x00000025u, 0x00000014u, 0x00000014u,
+        0x00040015u, 0x00000028u, 0x00000020u, 0x00000000u, 0x00040020u,
+        0x00000029u, 0x00000007u, 0x00000028u, 0x0003001du, 0x0000002bu,
+        0x00000028u, 0x0003001eu, 0x0000002cu, 0x0000002bu, 0x00040020u,
+        0x0000002du, 0x00000002u, 0x0000002cu, 0x0004003bu, 0x0000002du,
+        0x0000002eu, 0x00000002u, 0x0004002bu, 0x00000028u, 0x0000002fu,
+        0x00000001u, 0x00040020u, 0x00000030u, 0x00000007u, 0x0000000fu,
+        0x0004002bu, 0x00000028u, 0x00000033u, 0x00000000u, 0x00040020u,
+        0x00000034u, 0x00000009u, 0x0000000fu, 0x00040020u, 0x0000003bu,
+        0x00000002u, 0x00000028u, 0x00040020u, 0x0000003eu, 0x00000003u,
+        0x0000000au, 0x0004003bu, 0x0000003eu, 0x0000003fu, 0x00000003u,
+        0x00050036u, 0x00000002u, 0x00000004u, 0x00000000u, 0x00000003u,
+        0x000200f8u, 0x00000005u, 0x0004003bu, 0x00000008u, 0x00000009u,
+        0x00000007u, 0x0004003bu, 0x0000001au, 0x0000001bu, 0x00000007u,
+        0x0004003bu, 0x00000029u, 0x0000002au, 0x00000007u, 0x0004003du,
+        0x0000000au, 0x0000000du, 0x0000000cu, 0x0007004fu, 0x00000007u,
+        0x0000000eu, 0x0000000du, 0x0000000du, 0x00000000u, 0x00000001u,
+        0x00050041u, 0x00000015u, 0x00000016u, 0x00000013u, 0x00000014u,
+        0x0004003du, 0x00000010u, 0x00000017u, 0x00000016u, 0x0004006fu,
+        0x00000007u, 0x00000018u, 0x00000017u, 0x00050088u, 0x00000007u,
+        0x00000019u, 0x0000000eu, 0x00000018u, 0x0003003eu, 0x00000009u,
+        0x00000019u, 0x0004003du, 0x00000007u, 0x0000001cu, 0x00000009u,
+        0x00050041u, 0x00000015u, 0x0000001eu, 0x00000013u, 0x0000001du,
+        0x0004003du, 0x00000010u, 0x0000001fu, 0x0000001eu, 0x0004006fu,
+        0x00000007u, 0x00000020u, 0x0000001fu, 0x00050085u, 0x00000007u,
+        0x00000021u, 0x0000001cu, 0x00000020u, 0x0004006eu, 0x00000010u,
+        0x00000022u, 0x00000021u, 0x00050041u, 0x00000015u, 0x00000023u,
+        0x00000013u, 0x0000001du, 0x0004003du, 0x00000010u, 0x00000024u,
+        0x00000023u, 0x00050082u, 0x00000010u, 0x00000026u, 0x00000024u,
+        0x00000025u, 0x0007000cu, 0x00000010u, 0x00000027u, 0x00000001u,
+        0x00000027u, 0x00000022u, 0x00000026u, 0x0003003eu, 0x0000001bu,
+        0x00000027u, 0x00050041u, 0x00000030u, 0x00000031u, 0x0000001bu,
+        0x0000002fu, 0x0004003du, 0x0000000fu, 0x00000032u, 0x00000031u,
+        0x00060041u, 0x00000034u, 0x00000035u, 0x00000013u, 0x0000001du,
+        0x00000033u, 0x0004003du, 0x0000000fu, 0x00000036u, 0x00000035u,
+        0x00050084u, 0x0000000fu, 0x00000037u, 0x00000032u, 0x00000036u,
+        0x00050041u, 0x00000030u, 0x00000038u, 0x0000001bu, 0x00000033u,
+        0x0004003du, 0x0000000fu, 0x00000039u, 0x00000038u, 0x00050080u,
+        0x0000000fu, 0x0000003au, 0x00000037u, 0x00000039u, 0x00060041u,
+        0x0000003bu, 0x0000003cu, 0x0000002eu, 0x0000001du, 0x0000003au,
+        0x0004003du, 0x00000028u, 0x0000003du, 0x0000003cu, 0x0003003eu,
+        0x0000002au, 0x0000003du, 0x0004003du, 0x00000028u, 0x00000040u,
+        0x0000002au, 0x0006000cu, 0x0000000au, 0x00000041u, 0x00000001u,
+        0x00000040u, 0x00000040u, 0x0003003eu, 0x0000003fu, 0x00000041u,
+        0x000100fdu, 0x00010038u
+    };
+    return words;
+}
+
 struct VulkanSwapchainRuntime::Impl {
     SDL_Window* window = nullptr;
     VkInstance instance = VK_NULL_HANDLE;
@@ -635,7 +836,10 @@ struct VulkanSwapchainRuntime::Impl {
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkQueue present_queue = VK_NULL_HANDLE;
     std::uint32_t queue_family = 0;
+    VkExtent2D extent{};
+    VkFormat swapchain_format = VK_FORMAT_UNDEFINED;
     std::vector<VkImageView> image_views;
+    std::vector<VkFramebuffer> framebuffers;
 
     PFN_vkCreateInstance create_instance = nullptr;
     PFN_vkDestroyInstance destroy_instance = nullptr;
@@ -663,9 +867,65 @@ struct VulkanSwapchainRuntime::Impl {
     PFN_vkDestroyRenderPass destroy_render_pass = nullptr;
     PFN_vkCreateGraphicsPipelines create_graphics_pipelines = nullptr;
     PFN_vkDestroyPipeline destroy_pipeline = nullptr;
+    PFN_vkGetPhysicalDeviceMemoryProperties get_memory_properties = nullptr;
+    PFN_vkCreateShaderModule create_shader_module = nullptr;
+    PFN_vkDestroyShaderModule destroy_shader_module = nullptr;
+    PFN_vkCreateFramebuffer create_framebuffer = nullptr;
+    PFN_vkDestroyFramebuffer destroy_framebuffer = nullptr;
+    PFN_vkCreateCommandPool create_command_pool = nullptr;
+    PFN_vkDestroyCommandPool destroy_command_pool = nullptr;
+    PFN_vkAllocateCommandBuffers allocate_command_buffers = nullptr;
+    PFN_vkFreeCommandBuffers free_command_buffers = nullptr;
+    PFN_vkBeginCommandBuffer begin_command_buffer = nullptr;
+    PFN_vkEndCommandBuffer end_command_buffer = nullptr;
+    PFN_vkCmdBeginRenderPass cmd_begin_render_pass = nullptr;
+    PFN_vkCmdEndRenderPass cmd_end_render_pass = nullptr;
+    PFN_vkCmdBindPipeline cmd_bind_pipeline = nullptr;
+    PFN_vkCmdBindVertexBuffers cmd_bind_vertex_buffers = nullptr;
+    PFN_vkCmdDraw cmd_draw = nullptr;
+    PFN_vkCreateBuffer create_buffer = nullptr;
+    PFN_vkDestroyBuffer destroy_buffer = nullptr;
+    PFN_vkGetBufferMemoryRequirements get_buffer_memory_requirements = nullptr;
+    PFN_vkAllocateMemory allocate_memory = nullptr;
+    PFN_vkFreeMemory free_memory = nullptr;
+    PFN_vkBindBufferMemory bind_buffer_memory = nullptr;
+    PFN_vkMapMemory map_memory = nullptr;
+    PFN_vkUnmapMemory unmap_memory = nullptr;
+    PFN_vkCreateSemaphore create_semaphore = nullptr;
+    PFN_vkDestroySemaphore destroy_semaphore = nullptr;
+    PFN_vkCreateFence create_fence = nullptr;
+    PFN_vkDestroyFence destroy_fence = nullptr;
+    PFN_vkWaitForFences wait_for_fences = nullptr;
+    PFN_vkResetFences reset_fences = nullptr;
+    PFN_vkQueueSubmit queue_submit = nullptr;
+    PFN_vkCreateDescriptorSetLayout create_descriptor_set_layout = nullptr;
+    PFN_vkDestroyDescriptorSetLayout destroy_descriptor_set_layout = nullptr;
+    PFN_vkCreateDescriptorPool create_descriptor_pool = nullptr;
+    PFN_vkDestroyDescriptorPool destroy_descriptor_pool = nullptr;
+    PFN_vkAllocateDescriptorSets allocate_descriptor_sets = nullptr;
+    PFN_vkUpdateDescriptorSets update_descriptor_sets = nullptr;
+    PFN_vkCmdBindDescriptorSets cmd_bind_descriptor_sets = nullptr;
+    PFN_vkCmdPushConstants cmd_push_constants = nullptr;
     VkRenderPass render_pass = VK_NULL_HANDLE;
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
-    std::vector<VkPipeline> primitive_pipelines;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkShaderModule vertex_shader = VK_NULL_HANDLE;
+    VkShaderModule fragment_shader = VK_NULL_HANDLE;
+    VkCommandPool command_pool = VK_NULL_HANDLE;
+    std::vector<VkCommandBuffer> command_buffers;
+    VkBuffer vertex_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory vertex_memory = VK_NULL_HANDLE;
+    VkSemaphore image_available = VK_NULL_HANDLE;
+    VkSemaphore render_finished = VK_NULL_HANDLE;
+    VkFence in_flight = VK_NULL_HANDLE;
+    bool submission_pending = false;
+    VkDescriptorSetLayout descriptor_set_layout = VK_NULL_HANDLE;
+    VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
+    VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+    VkBuffer pixel_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory pixel_memory = VK_NULL_HANDLE;
+    VkDeviceSize pixel_capacity = 0;
+    void* pixel_mapping = nullptr;
 };
 
 VulkanSwapchainRuntime::VulkanSwapchainRuntime()
@@ -918,6 +1178,82 @@ bool VulkanSwapchainRuntime::initialize(
     impl_->destroy_pipeline =
         reinterpret_cast<PFN_vkDestroyPipeline>(
             impl_->get_device_proc_addr(impl_->device, "vkDestroyPipeline"));
+    impl_->get_memory_properties =
+        reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(
+            get_instance_proc(impl_->instance, "vkGetPhysicalDeviceMemoryProperties"));
+#define LOAD_DEVICE_ENTRY(field, type, name) \
+    impl_->field = reinterpret_cast<type>( \
+        impl_->get_device_proc_addr(impl_->device, name))
+    LOAD_DEVICE_ENTRY(create_shader_module, PFN_vkCreateShaderModule,
+                      "vkCreateShaderModule");
+    LOAD_DEVICE_ENTRY(destroy_shader_module, PFN_vkDestroyShaderModule,
+                      "vkDestroyShaderModule");
+    LOAD_DEVICE_ENTRY(create_framebuffer, PFN_vkCreateFramebuffer,
+                      "vkCreateFramebuffer");
+    LOAD_DEVICE_ENTRY(destroy_framebuffer, PFN_vkDestroyFramebuffer,
+                      "vkDestroyFramebuffer");
+    LOAD_DEVICE_ENTRY(create_command_pool, PFN_vkCreateCommandPool,
+                      "vkCreateCommandPool");
+    LOAD_DEVICE_ENTRY(destroy_command_pool, PFN_vkDestroyCommandPool,
+                      "vkDestroyCommandPool");
+    LOAD_DEVICE_ENTRY(allocate_command_buffers, PFN_vkAllocateCommandBuffers,
+                      "vkAllocateCommandBuffers");
+    LOAD_DEVICE_ENTRY(free_command_buffers, PFN_vkFreeCommandBuffers,
+                      "vkFreeCommandBuffers");
+    LOAD_DEVICE_ENTRY(begin_command_buffer, PFN_vkBeginCommandBuffer,
+                      "vkBeginCommandBuffer");
+    LOAD_DEVICE_ENTRY(end_command_buffer, PFN_vkEndCommandBuffer,
+                      "vkEndCommandBuffer");
+    LOAD_DEVICE_ENTRY(cmd_begin_render_pass, PFN_vkCmdBeginRenderPass,
+                      "vkCmdBeginRenderPass");
+    LOAD_DEVICE_ENTRY(cmd_end_render_pass, PFN_vkCmdEndRenderPass,
+                      "vkCmdEndRenderPass");
+    LOAD_DEVICE_ENTRY(cmd_bind_pipeline, PFN_vkCmdBindPipeline,
+                      "vkCmdBindPipeline");
+    LOAD_DEVICE_ENTRY(cmd_bind_vertex_buffers, PFN_vkCmdBindVertexBuffers,
+                      "vkCmdBindVertexBuffers");
+    LOAD_DEVICE_ENTRY(cmd_draw, PFN_vkCmdDraw, "vkCmdDraw");
+    LOAD_DEVICE_ENTRY(create_buffer, PFN_vkCreateBuffer, "vkCreateBuffer");
+    LOAD_DEVICE_ENTRY(destroy_buffer, PFN_vkDestroyBuffer, "vkDestroyBuffer");
+    LOAD_DEVICE_ENTRY(get_buffer_memory_requirements,
+                      PFN_vkGetBufferMemoryRequirements,
+                      "vkGetBufferMemoryRequirements");
+    LOAD_DEVICE_ENTRY(allocate_memory, PFN_vkAllocateMemory, "vkAllocateMemory");
+    LOAD_DEVICE_ENTRY(free_memory, PFN_vkFreeMemory, "vkFreeMemory");
+    LOAD_DEVICE_ENTRY(bind_buffer_memory, PFN_vkBindBufferMemory,
+                      "vkBindBufferMemory");
+    LOAD_DEVICE_ENTRY(map_memory, PFN_vkMapMemory, "vkMapMemory");
+    LOAD_DEVICE_ENTRY(unmap_memory, PFN_vkUnmapMemory, "vkUnmapMemory");
+    LOAD_DEVICE_ENTRY(create_semaphore, PFN_vkCreateSemaphore,
+                      "vkCreateSemaphore");
+    LOAD_DEVICE_ENTRY(destroy_semaphore, PFN_vkDestroySemaphore,
+                      "vkDestroySemaphore");
+    LOAD_DEVICE_ENTRY(create_fence, PFN_vkCreateFence, "vkCreateFence");
+    LOAD_DEVICE_ENTRY(destroy_fence, PFN_vkDestroyFence, "vkDestroyFence");
+    LOAD_DEVICE_ENTRY(wait_for_fences, PFN_vkWaitForFences, "vkWaitForFences");
+    LOAD_DEVICE_ENTRY(reset_fences, PFN_vkResetFences, "vkResetFences");
+    LOAD_DEVICE_ENTRY(queue_submit, PFN_vkQueueSubmit, "vkQueueSubmit");
+    LOAD_DEVICE_ENTRY(create_descriptor_set_layout,
+                      PFN_vkCreateDescriptorSetLayout,
+                      "vkCreateDescriptorSetLayout");
+    LOAD_DEVICE_ENTRY(destroy_descriptor_set_layout,
+                      PFN_vkDestroyDescriptorSetLayout,
+                      "vkDestroyDescriptorSetLayout");
+    LOAD_DEVICE_ENTRY(create_descriptor_pool,
+                      PFN_vkCreateDescriptorPool,
+                      "vkCreateDescriptorPool");
+    LOAD_DEVICE_ENTRY(destroy_descriptor_pool,
+                      PFN_vkDestroyDescriptorPool,
+                      "vkDestroyDescriptorPool");
+    LOAD_DEVICE_ENTRY(allocate_descriptor_sets, PFN_vkAllocateDescriptorSets,
+                      "vkAllocateDescriptorSets");
+    LOAD_DEVICE_ENTRY(update_descriptor_sets, PFN_vkUpdateDescriptorSets,
+                      "vkUpdateDescriptorSets");
+    LOAD_DEVICE_ENTRY(cmd_bind_descriptor_sets, PFN_vkCmdBindDescriptorSets,
+                      "vkCmdBindDescriptorSets");
+    LOAD_DEVICE_ENTRY(cmd_push_constants, PFN_vkCmdPushConstants,
+                      "vkCmdPushConstants");
+#undef LOAD_DEVICE_ENTRY
     if (impl_->create_swapchain == nullptr ||
         impl_->destroy_swapchain == nullptr ||
         impl_->get_swapchain_images == nullptr ||
@@ -930,7 +1266,46 @@ bool VulkanSwapchainRuntime::initialize(
         impl_->create_render_pass == nullptr ||
         impl_->destroy_render_pass == nullptr ||
         impl_->create_graphics_pipelines == nullptr ||
-        impl_->destroy_pipeline == nullptr) {
+        impl_->destroy_pipeline == nullptr ||
+        impl_->get_memory_properties == nullptr ||
+        impl_->create_shader_module == nullptr ||
+        impl_->destroy_shader_module == nullptr ||
+        impl_->create_framebuffer == nullptr ||
+        impl_->destroy_framebuffer == nullptr ||
+        impl_->create_command_pool == nullptr ||
+        impl_->destroy_command_pool == nullptr ||
+        impl_->allocate_command_buffers == nullptr ||
+        impl_->free_command_buffers == nullptr ||
+        impl_->begin_command_buffer == nullptr ||
+        impl_->end_command_buffer == nullptr ||
+        impl_->cmd_begin_render_pass == nullptr ||
+        impl_->cmd_end_render_pass == nullptr ||
+        impl_->cmd_bind_pipeline == nullptr ||
+        impl_->cmd_bind_vertex_buffers == nullptr ||
+        impl_->cmd_draw == nullptr ||
+        impl_->create_buffer == nullptr ||
+        impl_->destroy_buffer == nullptr ||
+        impl_->get_buffer_memory_requirements == nullptr ||
+        impl_->allocate_memory == nullptr ||
+        impl_->free_memory == nullptr ||
+        impl_->bind_buffer_memory == nullptr ||
+        impl_->map_memory == nullptr ||
+        impl_->unmap_memory == nullptr ||
+        impl_->create_semaphore == nullptr ||
+        impl_->destroy_semaphore == nullptr ||
+        impl_->create_fence == nullptr ||
+        impl_->destroy_fence == nullptr ||
+        impl_->wait_for_fences == nullptr ||
+        impl_->reset_fences == nullptr ||
+        impl_->queue_submit == nullptr ||
+        impl_->create_descriptor_set_layout == nullptr ||
+        impl_->destroy_descriptor_set_layout == nullptr ||
+        impl_->create_descriptor_pool == nullptr ||
+        impl_->destroy_descriptor_pool == nullptr ||
+        impl_->allocate_descriptor_sets == nullptr ||
+        impl_->update_descriptor_sets == nullptr ||
+        impl_->cmd_bind_descriptor_sets == nullptr ||
+        impl_->cmd_push_constants == nullptr) {
         error = "cannot obtain Vulkan swapchain entry points";
         shutdown();
         return false;
@@ -981,6 +1356,8 @@ bool VulkanSwapchainRuntime::initialize(
         extent.width = width;
         extent.height = height;
     }
+    impl_->extent = extent;
+    impl_->swapchain_format = formats[0].format;
     std::uint32_t image_count = capabilities.minImageCount + 1;
     if (capabilities.maxImageCount > 0 &&
         image_count > capabilities.maxImageCount) {
@@ -1099,8 +1476,76 @@ bool VulkanSwapchainRuntime::initialize(
         shutdown();
         return false;
     }
+    const VulkanPresentationResourcePlan resource_plan =
+        lower_vulkan_presentation_resources(swapchain_image_count);
+    for (std::size_t image_index = 0;
+         image_index < resource_plan.framebuffer_count; ++image_index) {
+        VkFramebufferCreateInfo framebuffer_info{};
+        framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+        framebuffer_info.renderPass = impl_->render_pass;
+        framebuffer_info.attachmentCount = 1;
+        framebuffer_info.pAttachments = &impl_->image_views[image_index];
+        framebuffer_info.width = extent.width;
+        framebuffer_info.height = extent.height;
+        framebuffer_info.layers = 1;
+        VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        if (impl_->create_framebuffer(
+                impl_->device, &framebuffer_info, nullptr, &framebuffer) !=
+            VK_SUCCESS) {
+            error = "cannot create Vulkan framebuffer";
+            shutdown();
+            return false;
+        }
+        impl_->framebuffers.push_back(framebuffer);
+    }
+    const std::vector<std::uint32_t>& fragment = scanout_fragment_spirv();
+    VkShaderModuleCreateInfo vertex_shader_info{};
+    vertex_shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    vertex_shader_info.codeSize = fullscreen_vertex_spirv().size() *
+        sizeof(std::uint32_t);
+    vertex_shader_info.pCode = fullscreen_vertex_spirv().data();
+    VkShaderModuleCreateInfo fragment_shader_info{};
+    fragment_shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    fragment_shader_info.codeSize =
+        fragment.size() * sizeof(std::uint32_t);
+    fragment_shader_info.pCode = fragment.data();
+    if (impl_->create_shader_module(
+            impl_->device, &vertex_shader_info, nullptr,
+            &impl_->vertex_shader) != VK_SUCCESS ||
+        impl_->create_shader_module(
+            impl_->device, &fragment_shader_info, nullptr,
+            &impl_->fragment_shader) != VK_SUCCESS) {
+        error = "cannot create Vulkan presentation shaders";
+        shutdown();
+        return false;
+    }
+    VkDescriptorSetLayoutBinding pixel_binding{};
+    pixel_binding.binding = 0;
+    pixel_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    pixel_binding.descriptorCount = 1;
+    pixel_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo descriptor_layout_info{};
+    descriptor_layout_info.sType =
+        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    descriptor_layout_info.bindingCount = 1;
+    descriptor_layout_info.pBindings = &pixel_binding;
+    if (impl_->create_descriptor_set_layout(
+            impl_->device, &descriptor_layout_info, nullptr,
+            &impl_->descriptor_set_layout) != VK_SUCCESS) {
+        error = "cannot create Vulkan scanout descriptor layout";
+        shutdown();
+        return false;
+    }
+    VkPushConstantRange push_constants{};
+    push_constants.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    push_constants.offset = 0;
+    push_constants.size = 4 * sizeof(std::int32_t);
     VkPipelineLayoutCreateInfo pipeline_layout_info{};
     pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipeline_layout_info.setLayoutCount = 1;
+    pipeline_layout_info.pSetLayouts = &impl_->descriptor_set_layout;
+    pipeline_layout_info.pushConstantRangeCount = 1;
+    pipeline_layout_info.pPushConstantRanges = &push_constants;
     if (impl_->create_pipeline_layout(
             impl_->device,
             &pipeline_layout_info,
@@ -1129,8 +1574,10 @@ bool VulkanSwapchainRuntime::initialize(
     VkPipelineRasterizationStateCreateInfo rasterization{};
     rasterization.sType =
         VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rasterization.rasterizerDiscardEnable = VK_TRUE;
+    rasterization.rasterizerDiscardEnable = VK_FALSE;
     rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterization.cullMode = VK_CULL_MODE_NONE;
+    rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rasterization.lineWidth = 1.0f;
     VkPipelineMultisampleStateCreateInfo multisample{};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
@@ -1143,42 +1590,250 @@ bool VulkanSwapchainRuntime::initialize(
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     blend.attachmentCount = 1;
     blend.pAttachments = &blend_attachment;
-    impl_->primitive_pipelines.reserve(6);
-    for (std::uint32_t primitive = 0; primitive < 6; ++primitive) {
-        VkPipelineInputAssemblyStateCreateInfo input_assembly{};
-        input_assembly.sType =
-            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-        input_assembly.topology =
-            primitive == static_cast<std::uint32_t>(GraphicsPrimitive::Line)
-                ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST
-                : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkGraphicsPipelineCreateInfo pipeline_info{};
-        pipeline_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-        pipeline_info.stageCount = 0;
-        pipeline_info.pVertexInputState = nullptr;
-        pipeline_info.pInputAssemblyState = &input_assembly;
-        pipeline_info.pViewportState = &viewport_state;
-        pipeline_info.pRasterizationState = &rasterization;
-        pipeline_info.pMultisampleState = &multisample;
-        pipeline_info.pDepthStencilState = nullptr;
-        pipeline_info.pColorBlendState = &blend;
-        pipeline_info.pDynamicState = nullptr;
-        pipeline_info.layout = impl_->pipeline_layout;
-        pipeline_info.renderPass = impl_->render_pass;
-        pipeline_info.subpass = 0;
-        VkPipeline pipeline = VK_NULL_HANDLE;
-        if (impl_->create_graphics_pipelines(
-                impl_->device,
-                VK_NULL_HANDLE,
-                1,
-                &pipeline_info,
-                nullptr,
-                &pipeline) != VK_SUCCESS) {
-            error = "cannot create Vulkan PS1 primitive pipeline";
-            shutdown();
-            return false;
+    VkVertexInputBindingDescription vertex_binding{};
+    vertex_binding.binding = 0;
+    vertex_binding.stride = 2 * sizeof(float);
+    vertex_binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription vertex_attribute{};
+    vertex_attribute.location = 0;
+    vertex_attribute.binding = 0;
+    vertex_attribute.format = VK_FORMAT_R32G32_SFLOAT;
+    VkPipelineVertexInputStateCreateInfo vertex_input{};
+    vertex_input.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertex_input.vertexBindingDescriptionCount = 1;
+    vertex_input.pVertexBindingDescriptions = &vertex_binding;
+    vertex_input.vertexAttributeDescriptionCount = 1;
+    vertex_input.pVertexAttributeDescriptions = &vertex_attribute;
+    VkPipelineInputAssemblyStateCreateInfo input_assembly{};
+    input_assembly.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    input_assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    const VkPipelineShaderStageCreateInfo stages[] = {
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+         VK_SHADER_STAGE_VERTEX_BIT, impl_->vertex_shader, "main", nullptr},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+         VK_SHADER_STAGE_FRAGMENT_BIT, impl_->fragment_shader, "main", nullptr}
+    };
+    VkGraphicsPipelineCreateInfo pipeline_info{};
+    pipeline_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipeline_info.stageCount = 2;
+    pipeline_info.pStages = stages;
+    pipeline_info.pVertexInputState = &vertex_input;
+    pipeline_info.pInputAssemblyState = &input_assembly;
+    pipeline_info.pViewportState = &viewport_state;
+    pipeline_info.pRasterizationState = &rasterization;
+    pipeline_info.pMultisampleState = &multisample;
+    pipeline_info.pColorBlendState = &blend;
+    pipeline_info.layout = impl_->pipeline_layout;
+    pipeline_info.renderPass = impl_->render_pass;
+    pipeline_info.subpass = 0;
+    if (impl_->create_graphics_pipelines(
+            impl_->device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
+            &impl_->pipeline) != VK_SUCCESS) {
+        error = "cannot create Vulkan presentation pipeline";
+        shutdown();
+        return false;
+    }
+
+    VkBufferCreateInfo vertex_buffer_info{};
+    vertex_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    vertex_buffer_info.size = 6 * sizeof(float);
+    vertex_buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    vertex_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (impl_->create_buffer(
+            impl_->device, &vertex_buffer_info, nullptr,
+            &impl_->vertex_buffer) != VK_SUCCESS) {
+        error = "cannot create Vulkan vertex buffer";
+        shutdown();
+        return false;
+    }
+    VkMemoryRequirements vertex_requirements{};
+    impl_->get_buffer_memory_requirements(
+        impl_->device, impl_->vertex_buffer, &vertex_requirements);
+    VkPhysicalDeviceMemoryProperties memory_properties{};
+    impl_->get_memory_properties(
+        impl_->physical_device, &memory_properties);
+    std::uint32_t memory_type = UINT32_MAX;
+    for (std::uint32_t index = 0;
+         index < memory_properties.memoryTypeCount; ++index) {
+        if ((vertex_requirements.memoryTypeBits & (1u << index)) != 0u &&
+            (memory_properties.memoryTypes[index].propertyFlags &
+             (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+            memory_type = index;
+            break;
         }
-        impl_->primitive_pipelines.push_back(pipeline);
+    }
+    if (memory_type == UINT32_MAX) {
+        error = "no host-visible coherent Vulkan vertex memory";
+        shutdown();
+        return false;
+    }
+    VkMemoryAllocateInfo allocate_info{};
+    allocate_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocate_info.allocationSize = vertex_requirements.size;
+    allocate_info.memoryTypeIndex = memory_type;
+    if (impl_->allocate_memory(
+            impl_->device, &allocate_info, nullptr,
+            &impl_->vertex_memory) != VK_SUCCESS ||
+        impl_->bind_buffer_memory(
+            impl_->device, impl_->vertex_buffer, impl_->vertex_memory, 0) !=
+            VK_SUCCESS) {
+        error = "cannot allocate Vulkan vertex buffer memory";
+        shutdown();
+        return false;
+    }
+    void* vertex_data = nullptr;
+    if (impl_->map_memory(
+            impl_->device, impl_->vertex_memory, 0,
+            vertex_buffer_info.size, 0, &vertex_data) != VK_SUCCESS) {
+        error = "cannot map Vulkan vertex buffer";
+        shutdown();
+        return false;
+    }
+    const float vertices[] = {-1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f};
+    std::memcpy(vertex_data, vertices, sizeof(vertices));
+    impl_->unmap_memory(impl_->device, impl_->vertex_memory);
+
+    impl_->pixel_capacity =
+        static_cast<VkDeviceSize>(1024u) * 512u * sizeof(std::uint32_t);
+    VkBufferCreateInfo pixel_buffer_info{};
+    pixel_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    pixel_buffer_info.size = impl_->pixel_capacity;
+    pixel_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    pixel_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (impl_->create_buffer(
+            impl_->device, &pixel_buffer_info, nullptr,
+            &impl_->pixel_buffer) != VK_SUCCESS) {
+        error = "cannot create Vulkan scanout pixel buffer";
+        shutdown();
+        return false;
+    }
+    VkMemoryRequirements pixel_requirements{};
+    impl_->get_buffer_memory_requirements(
+        impl_->device, impl_->pixel_buffer, &pixel_requirements);
+    memory_type = UINT32_MAX;
+    for (std::uint32_t index = 0;
+         index < memory_properties.memoryTypeCount; ++index) {
+        if ((pixel_requirements.memoryTypeBits & (1u << index)) != 0u &&
+            (memory_properties.memoryTypes[index].propertyFlags &
+             (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+            memory_type = index;
+            break;
+        }
+    }
+    if (memory_type == UINT32_MAX) {
+        error = "no host-visible coherent Vulkan scanout memory";
+        shutdown();
+        return false;
+    }
+    allocate_info.allocationSize = pixel_requirements.size;
+    allocate_info.memoryTypeIndex = memory_type;
+    if (impl_->allocate_memory(
+            impl_->device, &allocate_info, nullptr,
+            &impl_->pixel_memory) != VK_SUCCESS ||
+        impl_->bind_buffer_memory(
+            impl_->device, impl_->pixel_buffer, impl_->pixel_memory, 0) !=
+            VK_SUCCESS ||
+        impl_->map_memory(
+            impl_->device, impl_->pixel_memory, 0, impl_->pixel_capacity, 0,
+            &impl_->pixel_mapping) != VK_SUCCESS) {
+        error = "cannot allocate Vulkan scanout pixel memory";
+        shutdown();
+        return false;
+    }
+    VkDescriptorPoolSize descriptor_pool_size{};
+    descriptor_pool_size.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    descriptor_pool_size.descriptorCount = 1;
+    VkDescriptorPoolCreateInfo descriptor_pool_info{};
+    descriptor_pool_info.sType =
+        VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    descriptor_pool_info.maxSets = 1;
+    descriptor_pool_info.poolSizeCount = 1;
+    descriptor_pool_info.pPoolSizes = &descriptor_pool_size;
+    if (impl_->create_descriptor_pool(
+            impl_->device, &descriptor_pool_info, nullptr,
+            &impl_->descriptor_pool) != VK_SUCCESS) {
+        error = "cannot create Vulkan scanout descriptor pool";
+        shutdown();
+        return false;
+    }
+    VkDescriptorSetAllocateInfo descriptor_allocate{};
+    descriptor_allocate.sType =
+        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    descriptor_allocate.descriptorPool = impl_->descriptor_pool;
+    descriptor_allocate.descriptorSetCount = 1;
+    descriptor_allocate.pSetLayouts = &impl_->descriptor_set_layout;
+    if (impl_->allocate_descriptor_sets(
+            impl_->device, &descriptor_allocate,
+            &impl_->descriptor_set) != VK_SUCCESS) {
+        error = "cannot allocate Vulkan scanout descriptor set";
+        shutdown();
+        return false;
+    }
+    VkDescriptorBufferInfo pixel_descriptor{};
+    pixel_descriptor.buffer = impl_->pixel_buffer;
+    pixel_descriptor.offset = 0;
+    pixel_descriptor.range = impl_->pixel_capacity;
+    VkWriteDescriptorSet pixel_write{};
+    pixel_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    pixel_write.dstSet = impl_->descriptor_set;
+    pixel_write.dstBinding = 0;
+    pixel_write.descriptorCount = 1;
+    pixel_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    pixel_write.pBufferInfo = &pixel_descriptor;
+    impl_->update_descriptor_sets(
+        impl_->device, 1, &pixel_write, 0, nullptr);
+
+    VkCommandPoolCreateInfo command_pool_info{};
+    command_pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    command_pool_info.queueFamilyIndex = impl_->queue_family;
+    command_pool_info.flags =
+        VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    if (impl_->create_command_pool(
+            impl_->device, &command_pool_info, nullptr,
+            &impl_->command_pool) != VK_SUCCESS) {
+        error = "cannot create Vulkan command pool";
+        shutdown();
+        return false;
+    }
+    impl_->command_buffers.resize(swapchain_image_count);
+    VkCommandBufferAllocateInfo command_allocate{};
+    command_allocate.sType =
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    command_allocate.commandPool = impl_->command_pool;
+    command_allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    command_allocate.commandBufferCount = swapchain_image_count;
+    if (impl_->allocate_command_buffers(
+            impl_->device, &command_allocate,
+            impl_->command_buffers.data()) != VK_SUCCESS) {
+        error = "cannot allocate Vulkan presentation command buffers";
+        shutdown();
+        return false;
+    }
+    VkSemaphoreCreateInfo semaphore_info{};
+    semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    VkFenceCreateInfo fence_info{};
+    fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    fence_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    if (impl_->create_semaphore(
+            impl_->device, &semaphore_info, nullptr,
+            &impl_->image_available) != VK_SUCCESS ||
+        impl_->create_semaphore(
+            impl_->device, &semaphore_info, nullptr,
+            &impl_->render_finished) != VK_SUCCESS ||
+        impl_->create_fence(
+            impl_->device, &fence_info, nullptr,
+            &impl_->in_flight) != VK_SUCCESS) {
+        error = "cannot create Vulkan presentation synchronization";
+        shutdown();
+        return false;
     }
     error.clear();
     return true;
@@ -1186,18 +1841,49 @@ bool VulkanSwapchainRuntime::initialize(
 
 bool VulkanSwapchainRuntime::present(std::string& error)
 {
+    error = "Vulkan presentation requires RGBA framebuffer input";
+    return false;
+}
+
+bool VulkanSwapchainRuntime::present(
+    const std::uint32_t* rgba,
+    std::uint32_t width,
+    std::uint32_t height,
+    std::string& error)
+{
     if (impl_->device == VK_NULL_HANDLE ||
         impl_->swapchain == VK_NULL_HANDLE ||
         impl_->present_queue == VK_NULL_HANDLE) {
         error = "Vulkan swapchain is not initialized";
         return false;
     }
+    if (rgba == nullptr || width == 0u || height == 0u) {
+        error = "Vulkan presentation framebuffer is empty";
+        return false;
+    }
+    const std::uint64_t pixel_count =
+        static_cast<std::uint64_t>(width) * height;
+    const std::uint64_t byte_count = pixel_count * sizeof(std::uint32_t);
+    if (byte_count > impl_->pixel_capacity ||
+        impl_->pixel_mapping == nullptr) {
+        error = "Vulkan presentation framebuffer exceeds pixel buffer";
+        return false;
+    }
+    if (impl_->wait_for_fences(
+            impl_->device, 1, &impl_->in_flight, VK_TRUE, UINT64_MAX) !=
+        VK_SUCCESS) {
+        error = "cannot synchronize Vulkan presentation";
+        return false;
+    }
+    impl_->submission_pending = false;
+    std::memcpy(impl_->pixel_mapping, rgba,
+                static_cast<std::size_t>(byte_count));
     std::uint32_t image_index = 0;
     VkResult acquire = impl_->acquire_next_image(
         impl_->device,
         impl_->swapchain,
         UINT64_MAX,
-        VK_NULL_HANDLE,
+        impl_->image_available,
         VK_NULL_HANDLE,
         &image_index);
     if (acquire != VK_SUCCESS &&
@@ -1205,11 +1891,82 @@ bool VulkanSwapchainRuntime::present(std::string& error)
         error = "cannot acquire Vulkan swapchain image";
         return false;
     }
+    if (image_index >= impl_->command_buffers.size() ||
+        image_index >= impl_->framebuffers.size()) {
+        error = "Vulkan swapchain image index is out of range";
+        return false;
+    }
+    VkCommandBuffer command_buffer = impl_->command_buffers[image_index];
+    VkCommandBufferBeginInfo begin_info{};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    if (impl_->begin_command_buffer(command_buffer, &begin_info) != VK_SUCCESS) {
+        error = "cannot begin Vulkan presentation command buffer";
+        return false;
+    }
+    VkClearValue clear_value{};
+    clear_value.color = {{0.015f, 0.015f, 0.03f, 1.0f}};
+    VkRenderPassBeginInfo render_begin{};
+    render_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    render_begin.renderPass = impl_->render_pass;
+    render_begin.framebuffer = impl_->framebuffers[image_index];
+    render_begin.renderArea.extent = impl_->extent;
+    render_begin.clearValueCount = 1;
+    render_begin.pClearValues = &clear_value;
+    impl_->cmd_begin_render_pass(
+        command_buffer, &render_begin, VK_SUBPASS_CONTENTS_INLINE);
+    impl_->cmd_bind_pipeline(
+        command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->pipeline);
+    impl_->cmd_bind_descriptor_sets(
+        command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        impl_->pipeline_layout, 0, 1, &impl_->descriptor_set, 0, nullptr);
+    const std::int32_t scanout[] = {
+        static_cast<std::int32_t>(width),
+        static_cast<std::int32_t>(height),
+        static_cast<std::int32_t>(impl_->extent.width),
+        static_cast<std::int32_t>(impl_->extent.height)
+    };
+    impl_->cmd_push_constants(
+        command_buffer, impl_->pipeline_layout,
+        VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(scanout), scanout);
+    const VkDeviceSize offset = 0;
+    impl_->cmd_bind_vertex_buffers(
+        command_buffer, 0, 1, &impl_->vertex_buffer, &offset);
+    impl_->cmd_draw(command_buffer, 3, 1, 0, 0);
+    impl_->cmd_end_render_pass(command_buffer);
+    if (impl_->end_command_buffer(command_buffer) != VK_SUCCESS) {
+        error = "cannot end Vulkan presentation command buffer";
+        return false;
+    }
+    const VkPipelineStageFlags wait_stage =
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSubmitInfo submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit.waitSemaphoreCount = 1;
+    submit.pWaitSemaphores = &impl_->image_available;
+    submit.pWaitDstStageMask = &wait_stage;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &command_buffer;
+    submit.signalSemaphoreCount = 1;
+    submit.pSignalSemaphores = &impl_->render_finished;
+    if (impl_->reset_fences(
+            impl_->device, 1, &impl_->in_flight) != VK_SUCCESS) {
+        error = "cannot reset Vulkan presentation fence";
+        return false;
+    }
+    if (impl_->queue_submit(
+            impl_->present_queue, 1, &submit, impl_->in_flight) !=
+        VK_SUCCESS) {
+        error = "cannot submit Vulkan presentation commands";
+        return false;
+    }
+    impl_->submission_pending = true;
     VkPresentInfoKHR present_info{};
     present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
     present_info.swapchainCount = 1;
     present_info.pSwapchains = &impl_->swapchain;
     present_info.pImageIndices = &image_index;
+    present_info.waitSemaphoreCount = 1;
+    present_info.pWaitSemaphores = &impl_->render_finished;
     VkResult present = impl_->queue_present(
         impl_->present_queue,
         &present_info);
@@ -1225,12 +1982,107 @@ bool VulkanSwapchainRuntime::present(std::string& error)
 void VulkanSwapchainRuntime::shutdown()
 {
     if (impl_->device != VK_NULL_HANDLE &&
-        impl_->destroy_pipeline != nullptr) {
-        for (VkPipeline pipeline : impl_->primitive_pipelines) {
-            impl_->destroy_pipeline(impl_->device, pipeline, nullptr);
+        impl_->in_flight != VK_NULL_HANDLE &&
+        impl_->wait_for_fences != nullptr &&
+        impl_->submission_pending) {
+        impl_->wait_for_fences(
+            impl_->device, 1, &impl_->in_flight, VK_TRUE, UINT64_MAX);
+    }
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->destroy_semaphore != nullptr) {
+        if (impl_->image_available != VK_NULL_HANDLE) {
+            impl_->destroy_semaphore(
+                impl_->device, impl_->image_available, nullptr);
+        }
+        if (impl_->render_finished != VK_NULL_HANDLE) {
+            impl_->destroy_semaphore(
+                impl_->device, impl_->render_finished, nullptr);
         }
     }
-    impl_->primitive_pipelines.clear();
+    impl_->image_available = VK_NULL_HANDLE;
+    impl_->render_finished = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->in_flight != VK_NULL_HANDLE &&
+        impl_->destroy_fence != nullptr) {
+        impl_->destroy_fence(impl_->device, impl_->in_flight, nullptr);
+    }
+    impl_->in_flight = VK_NULL_HANDLE;
+    impl_->submission_pending = false;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->command_pool != VK_NULL_HANDLE &&
+        impl_->free_command_buffers != nullptr &&
+        !impl_->command_buffers.empty()) {
+        impl_->free_command_buffers(
+            impl_->device, impl_->command_pool,
+            static_cast<std::uint32_t>(impl_->command_buffers.size()),
+            impl_->command_buffers.data());
+    }
+    impl_->command_buffers.clear();
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->command_pool != VK_NULL_HANDLE &&
+        impl_->destroy_command_pool != nullptr) {
+        impl_->destroy_command_pool(
+            impl_->device, impl_->command_pool, nullptr);
+    }
+    impl_->command_pool = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->descriptor_pool != VK_NULL_HANDLE &&
+        impl_->destroy_descriptor_pool != nullptr) {
+        impl_->destroy_descriptor_pool(
+            impl_->device, impl_->descriptor_pool, nullptr);
+    }
+    impl_->descriptor_pool = VK_NULL_HANDLE;
+    impl_->descriptor_set = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->pixel_buffer != VK_NULL_HANDLE &&
+        impl_->destroy_buffer != nullptr) {
+        if (impl_->pixel_mapping != nullptr &&
+            impl_->unmap_memory != nullptr) {
+            impl_->unmap_memory(impl_->device, impl_->pixel_memory);
+        }
+        impl_->destroy_buffer(impl_->device, impl_->pixel_buffer, nullptr);
+    }
+    impl_->pixel_mapping = nullptr;
+    impl_->pixel_buffer = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->pixel_memory != VK_NULL_HANDLE &&
+        impl_->free_memory != nullptr) {
+        impl_->free_memory(impl_->device, impl_->pixel_memory, nullptr);
+    }
+    impl_->pixel_memory = VK_NULL_HANDLE;
+    impl_->pixel_capacity = 0;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->vertex_buffer != VK_NULL_HANDLE &&
+        impl_->destroy_buffer != nullptr) {
+        impl_->destroy_buffer(impl_->device, impl_->vertex_buffer, nullptr);
+    }
+    impl_->vertex_buffer = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->vertex_memory != VK_NULL_HANDLE &&
+        impl_->free_memory != nullptr) {
+        impl_->free_memory(impl_->device, impl_->vertex_memory, nullptr);
+    }
+    impl_->vertex_memory = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->destroy_pipeline != nullptr) {
+        if (impl_->pipeline != VK_NULL_HANDLE) {
+            impl_->destroy_pipeline(impl_->device, impl_->pipeline, nullptr);
+        }
+    }
+    impl_->pipeline = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->destroy_shader_module != nullptr) {
+        if (impl_->vertex_shader != VK_NULL_HANDLE) {
+            impl_->destroy_shader_module(
+                impl_->device, impl_->vertex_shader, nullptr);
+        }
+        if (impl_->fragment_shader != VK_NULL_HANDLE) {
+            impl_->destroy_shader_module(
+                impl_->device, impl_->fragment_shader, nullptr);
+        }
+    }
+    impl_->vertex_shader = VK_NULL_HANDLE;
+    impl_->fragment_shader = VK_NULL_HANDLE;
     if (impl_->device != VK_NULL_HANDLE &&
         impl_->pipeline_layout != VK_NULL_HANDLE &&
         impl_->destroy_pipeline_layout != nullptr) {
@@ -1238,6 +2090,21 @@ void VulkanSwapchainRuntime::shutdown()
             impl_->device, impl_->pipeline_layout, nullptr);
     }
     impl_->pipeline_layout = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->descriptor_set_layout != VK_NULL_HANDLE &&
+        impl_->destroy_descriptor_set_layout != nullptr) {
+        impl_->destroy_descriptor_set_layout(
+            impl_->device, impl_->descriptor_set_layout, nullptr);
+    }
+    impl_->descriptor_set_layout = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->destroy_framebuffer != nullptr) {
+        for (VkFramebuffer framebuffer : impl_->framebuffers) {
+            impl_->destroy_framebuffer(
+                impl_->device, framebuffer, nullptr);
+        }
+    }
+    impl_->framebuffers.clear();
     if (impl_->device != VK_NULL_HANDLE &&
         impl_->render_pass != VK_NULL_HANDLE &&
         impl_->destroy_render_pass != nullptr) {

@@ -76,6 +76,16 @@ struct GraphicsRect {
 struct GraphicsState {
     bool display_enabled = true;
     bool dithering = false;
+    bool texture_rectangle_disable = false;
+    bool draw_to_display_area = false;
+    bool set_mask_on_draw = false;
+    bool check_mask_on_draw = false;
+    bool texture_x_flip = false;
+    bool texture_y_flip = false;
+    std::uint16_t texture_page_x = 0;
+    std::uint16_t texture_page_y = 0;
+    GraphicsTexturePageMode texture_mode = GraphicsTexturePageMode::Clut4;
+    GraphicsBlendMode blend_mode = GraphicsBlendMode::HalfBackground;
     std::uint32_t display_mode = 0;
     GraphicsRect display_area;
     GraphicsRect draw_area;
@@ -129,6 +139,17 @@ struct VulkanResourcePlan {
     GraphicsRect texture_window;
 };
 
+struct VulkanPresentationResourcePlan {
+    std::uint32_t framebuffer_count = 0;
+    std::uint32_t shader_stage_count = 2;
+    std::uint32_t pipeline_count = 1;
+    std::uint32_t command_pool_count = 1;
+    std::uint32_t vertex_buffer_count = 1;
+    std::uint32_t pixel_buffer_count = 1;
+    std::uint32_t descriptor_set_count = 1;
+    std::uint32_t synchronization_object_count = 3;
+};
+
 struct SpirvShader {
     GraphicsPrimitive primitive = GraphicsPrimitive::Polygon;
     std::vector<std::uint32_t> words;
@@ -145,6 +166,11 @@ public:
         std::uint32_t height,
         std::string& error);
     bool present(std::string& error);
+    bool present(
+        const std::uint32_t* rgba,
+        std::uint32_t width,
+        std::uint32_t height,
+        std::string& error);
     void shutdown();
 
 private:
@@ -186,6 +212,8 @@ bool copy_host_to_vram(
 VulkanResourcePlan lower_graphics_ir_to_vulkan(
     const GraphicsIr& graphics,
     VulkanBackendPlatform platform);
+VulkanPresentationResourcePlan lower_vulkan_presentation_resources(
+    std::uint32_t framebuffer_count);
 
 SpirvShader emit_spirv_shader(
     GraphicsPrimitive primitive,

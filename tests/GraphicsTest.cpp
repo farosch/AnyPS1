@@ -105,6 +105,19 @@ int main()
             throw std::runtime_error(
                 "Linux and Windows GPU resource plans differ");
         }
+        const anyps1::VulkanPresentationResourcePlan presentation =
+            anyps1::lower_vulkan_presentation_resources(3u);
+        if (presentation.framebuffer_count != 3u ||
+            presentation.shader_stage_count != 2u ||
+            presentation.pipeline_count != 1u ||
+            presentation.command_pool_count != 1u ||
+            presentation.vertex_buffer_count != 1u ||
+            presentation.pixel_buffer_count != 1u ||
+            presentation.descriptor_set_count != 1u ||
+            presentation.synchronization_object_count != 3u) {
+            throw std::runtime_error(
+                "Vulkan presentation resource setup plan is incomplete");
+        }
 
         const anyps1::GraphicsPrimitive primitives[] = {
             anyps1::GraphicsPrimitive::Polygon,
@@ -212,6 +225,94 @@ int main()
         if (!host_to_vram || !vram_to_host) {
             throw std::runtime_error("GPU VRAM transfer directions were not modeled");
         }
+        const anyps1::GraphicsIr command_state =
+            anyps1::lower_gp0_gp1(
+                {
+                    0xE1001E81u,
+                    0xE2082041u,
+                    0xE3001C05u,
+                    0xE4002C09u,
+                    0xE50007FEu,
+                    0xE6000003u
+                },
+                {});
+        if (!command_state.state.dithering ||
+            !command_state.state.draw_to_display_area ||
+            !command_state.state.texture_rectangle_disable ||
+            !command_state.state.texture_x_flip ||
+            !command_state.state.set_mask_on_draw ||
+            !command_state.state.check_mask_on_draw ||
+            command_state.state.texture_window.x != 8u ||
+            command_state.state.texture_window.y != 16u ||
+            command_state.state.texture_window.width != 64u ||
+            command_state.state.texture_window.height != 128u ||
+            command_state.state.draw_area.x != 5u ||
+            command_state.state.draw_area.y != 7u ||
+            command_state.state.draw_area.width != 5u ||
+            command_state.state.draw_area.height != 5u ||
+            command_state.state.draw_offset_x != -2 ||
+            command_state.state.draw_offset_y != 0) {
+            throw std::runtime_error(
+                "GP0 E1-E6 command state lowering is incorrect");
+        }
+        const anyps1::GraphicsIr polyline =
+            anyps1::lower_gp0_gp1(
+                {
+                    0x48FF0000u,
+                    0x00010000u,
+                    0x00020001u,
+                    0x00030002u,
+                    0x55555555u
+                },
+                {});
+        if (polyline.commands.size() != 1u ||
+            polyline.commands[0].primitive !=
+                anyps1::GraphicsPrimitive::Line ||
+            polyline.commands[0].vertices.size() != 3u) {
+            throw std::runtime_error("GP0 polyline IR lowering is incorrect");
+        }
+        const anyps1::GraphicsIr zero_read =
+            anyps1::lower_gp0_gp1(
+                {0xC0000000u, 0x00000000u, 0x00000000u}, {});
+        const anyps1::GraphicsIr zero_copy =
+            anyps1::lower_gp0_gp1(
+                {0x80000000u, 0x00000000u, 0x00100010u,
+                 0x00000000u}, {});
+        if (zero_read.commands[0].rect.width != 1024u ||
+            zero_read.commands[0].rect.height != 512u ||
+            zero_read.commands[0].third != 262144u ||
+            zero_copy.commands[0].rect.width != 1024u ||
+            zero_copy.commands[0].rect.height != 512u ||
+            zero_copy.commands[0].first != 0u ||
+            zero_copy.commands[0].second != 0x00100010u) {
+            throw std::runtime_error(
+                "GP0 transfer zero-dimension semantics are incorrect");
+        }
+        const anyps1::GraphicsIr masked_read =
+            anyps1::lower_gp0_gp1(
+                {0xC0000000u, 0x00000000u, 0xFC000404u}, {});
+        const anyps1::GraphicsIr masked_copy =
+            anyps1::lower_gp0_gp1(
+                {0x80000000u, 0x00000000u, 0x00100010u,
+                 0xFE000405u}, {});
+        std::vector<std::uint32_t> masked_write_words{
+            0xA0000000u, 0x00000000u, 0xFC000404u
+        };
+        masked_write_words.resize(
+            masked_write_words.size() + (4u * 512u + 1u) / 2u, 0u);
+        const anyps1::GraphicsIr masked_write =
+            anyps1::lower_gp0_gp1(masked_write_words, {});
+        if (masked_read.commands[0].rect.width != 4u ||
+            masked_read.commands[0].rect.height != 512u ||
+            masked_read.commands[0].third != 1024u ||
+            masked_copy.commands[0].rect.width != 5u ||
+            masked_copy.commands[0].rect.height != 512u ||
+            masked_write.commands[0].rect.width != 4u ||
+            masked_write.commands[0].rect.height != 512u ||
+            masked_write.commands[0].third != 1024u) {
+            throw std::runtime_error(
+                "GP0 transfer dimension fields were not 10/9-bit masked");
+        }
 
         anyps1::Ps1GpuRenderer renderer;
         std::array<std::uint16_t, 1024u * 512u> native_vram{};
@@ -259,6 +360,7 @@ int main()
         native_vram[1024u + 1u] = 0x0B0Au;
         native_vram[1024u + 2u] = 0x0D0Cu;
         renderer.display_height = 4u;
+        renderer.frame_field = 0u;
         std::array<std::uint32_t, 2u * 4u> interlaced{};
         renderer.render_scanout(
             native_vram.data(), interlaced.data(), 2u, 4u);
@@ -266,12 +368,26 @@ int main()
             interlaced[1] != 0xFF060504u ||
             interlaced[2] != 0xFF030201u ||
             interlaced[3] != 0xFF060504u ||
-            interlaced[4] != 0xFF0A0908u ||
-            interlaced[5] != 0xFF0D0C0Bu ||
-            interlaced[6] != 0xFF0A0908u ||
-            interlaced[7] != 0xFF0D0C0Bu) {
+            interlaced[4] != 0xFF000000u ||
+            interlaced[5] != 0xFF000000u ||
+            interlaced[6] != 0xFF000000u ||
+            interlaced[7] != 0xFF000000u) {
             throw std::runtime_error(
-                "GPU interlaced scanout did not repeat fields");
+                "GPU interlaced scanout did not select the even field");
+        }
+        renderer.frame_field = 1u;
+        renderer.render_scanout(
+            native_vram.data(), interlaced.data(), 2u, 4u);
+        if (interlaced[0] != 0xFF0A0908u ||
+            interlaced[1] != 0xFF0D0C0Bu ||
+            interlaced[2] != 0xFF0A0908u ||
+            interlaced[3] != 0xFF0D0C0Bu ||
+            interlaced[4] != 0xFF000000u ||
+            interlaced[5] != 0xFF000000u ||
+            interlaced[6] != 0xFF000000u ||
+            interlaced[7] != 0xFF000000u) {
+            throw std::runtime_error(
+                "GPU interlaced scanout did not select the odd field");
         }
 
         std::vector<std::uint32_t> vram(1024u * 512u, 0u);

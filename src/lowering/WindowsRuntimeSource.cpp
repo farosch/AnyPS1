@@ -80,6 +80,7 @@ void emit_windows_runtime_source(
     source << "for(size_t i=0;i<size;++i) dst[i]=(unsigned char)value;\n";
     source << "return destination;\n}\n";
     source << "#endif\n";
+    source << "#include \"lowering/GteRuntime.cpp\"\n";
     source << "#include \"host/SpuRuntime.h\"\n"
            << "static anyps1::SpuRuntime spu_runtime;\n";
     source << "#include \"audio/XaAdpcm.h\"\n";
@@ -712,7 +713,7 @@ static void flush_memory_cards_native(){
     source << "if(address==0x1F801080u)return mdec.dma_address;if(address==0x1F801084u)return mdec.dma_blocks;if(address==0x1F801088u)return mdec.dma_control;\n";
     source << "if(anyps1::TimerRuntime::handles(address))return timer_runtime.read(address);\n";
     source << "if(anyps1::DmaRuntime::handles(address))return dma_runtime.read(address);\n";
-    source << "if(address==0x1F801814u)return 0x1C000000u|gpu_renderer.draw_status|(gpu_renderer.dma_direction<<29u)|(gpu_renderer.irq_pending?0x01000000u:0u);\n";
+    source << "if(address==0x1F801814u)return gpu_renderer.status();\n";
     source << "if(address>=0x1F801800u&&address<=0x1F801803u){uint32_t value=cd_port.read(address&3u);if(trace_cd_native){write_windows_trace(\"runtime_cd_read_address=\",address);write_windows_trace(\"runtime_cd_read_index=\",cd_port.index);write_windows_trace(\"runtime_cd_read_value=\",value);write_windows_trace(\"runtime_cd_read_flags=\",cd_port.flags);}return value;}\n";
     source << "if(address>=0x1F801C00u&&address<0x1F801E00u){uint32_t value=spu_runtime.read(address);if(trace_spu_native){write_windows_trace(\"runtime_spu_read_pc=\",pc);write_windows_trace(\"runtime_spu_read_address=\",address);write_windows_trace(\"runtime_spu_read_value=\",value);}return value;}\n";
     source << "if(offset<4096u)return mmio_state[offset>>2u];\n";
@@ -739,7 +740,7 @@ static void flush_memory_cards_native(){
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(anyps1::TimerRuntime::handles(address))return timer_runtime.write(address,value);\n";
     source << "if(address==0x1F801814u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp1_pc=\",pc);write_windows_trace(\"runtime_gpu_gp1=\",value);}int status=gpu_renderer.write_gp1(value);gpu_display_x_native=gpu_renderer.display_x;gpu_display_y_native=gpu_renderer.display_y;gpu_display_width_native=gpu_renderer.display_width;gpu_display_height_native=gpu_renderer.display_height;if(status==0)write_windows_trace(\"runtime_gpu_milestone_gp1=\",value);return status;}\n";
-    source << "if(address==0x1F801810u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp0_pc=\",pc);write_windows_trace(\"runtime_gpu_gp0=\",value);}++gpu_counter_native;const uint32_t prior_transfer_count=gpu_renderer.gp0_transfer_count;int status=gpu_renderer.write_gp0(gpu_vram_native,value);gpu_vram_write_count_native=gpu_renderer.write_count;if(gpu_renderer.gp0_transfer_count!=prior_transfer_count&&gpu_renderer.upload_remaining){write_windows_trace(\"runtime_gpu_upload_x=\",gpu_renderer.upload_x);write_windows_trace(\"runtime_gpu_upload_y=\",gpu_renderer.upload_y);write_windows_trace(\"runtime_gpu_upload_width=\",gpu_renderer.upload_width);write_windows_trace(\"runtime_gpu_upload_pixels=\",gpu_renderer.upload_remaining);}return status;}\n";
+    source << "if(address==0x1F801810u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp0_pc=\",pc);write_windows_trace(\"runtime_gpu_gp0=\",value);}++gpu_counter_native;const uint32_t prior_transfer_count=gpu_renderer.gp0_transfer_count;int status=gpu_renderer.write_gp0(gpu_vram_native,value);gpu_vram_write_count_native=gpu_renderer.write_count;if(gpu_renderer.irq_pending)mmio_state[0x70u>>2u]|=2u;if(gpu_renderer.gp0_transfer_count!=prior_transfer_count&&gpu_renderer.upload_remaining){write_windows_trace(\"runtime_gpu_upload_x=\",gpu_renderer.upload_x);write_windows_trace(\"runtime_gpu_upload_y=\",gpu_renderer.upload_y);write_windows_trace(\"runtime_gpu_upload_width=\",gpu_renderer.upload_width);write_windows_trace(\"runtime_gpu_upload_pixels=\",gpu_renderer.upload_remaining);}return status;}\n";
     source << R"(if(address>=0x1F801800u&&address<=0x1F801803u){
         ++cd_counter_native;
         uint32_t previous_cd_command=cd_port.last_command;
@@ -1592,21 +1593,8 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "else if(cop_rs==2)regs[rt]=gte_ctrl[cop_rd];\n";
     source << "else if(cop_rs==4)gte_data[cop_rd]=regs[rt];\n";
     source << "else if(cop_rs==6)gte_ctrl[cop_rd]=regs[rt];\n";
-    source << "else if(cop_rs==17&&function==0x30u){\n";
-    source << "for(uint32_t vertex=0;vertex<3;vertex++){int32_t vx=(int16_t)(gte_data[vertex*2u]&0xFFFFu);int32_t vy=(int16_t)((gte_data[vertex*2u]>>16)&0xFFFFu);int32_t vz=(int16_t)(gte_data[vertex*2u+1u]&0xFFFFu);\n";
-    source << "int64_t x=(int64_t)((int32_t)gte_ctrl[0]*(int32_t)vx+(int32_t)gte_ctrl[1]*(int32_t)vy+(int32_t)gte_ctrl[2]*(int32_t)vz)>>12;int64_t y=(int64_t)((int32_t)gte_ctrl[3]*(int32_t)vx+(int32_t)gte_ctrl[4]*(int32_t)vy+(int32_t)gte_ctrl[5]*(int32_t)vz)>>12;int64_t z=(int64_t)((int32_t)gte_ctrl[6]*(int32_t)vx+(int32_t)gte_ctrl[7]*(int32_t)vy+(int32_t)gte_ctrl[8]*(int32_t)vz)>>12;\n";
-    source << "gte_data[25]=x>>0;gte_data[26]=y>>0;gte_data[27]=z>>0;gte_data[12+vertex]=(uint32_t)x;gte_data[16+vertex]=(uint32_t)z;}\n";
-    source << "}\n";
-    source << "else if(cop_rs==24&&function==0x1Bu){\n";
-    source << "int32_t vx=(int16_t)(gte_data[0]&0xFFFFu);int32_t vy=(int16_t)(gte_data[0]>>16);int32_t vz=(int16_t)gte_data[1];\n";
-    source << "int64_t x=(int64_t)((int32_t)gte_ctrl[0]*vx+(int32_t)gte_ctrl[1]*vy+(int32_t)gte_ctrl[2]*vz)>>12;int64_t y=(int64_t)((int32_t)gte_ctrl[3]*vx+(int32_t)gte_ctrl[4]*vy+(int32_t)gte_ctrl[5]*vz)>>12;int64_t z=(int64_t)((int32_t)gte_ctrl[6]*vx+(int32_t)gte_ctrl[7]*vy+(int32_t)gte_ctrl[8]*vz)>>12;\n";
-    source << "int32_t r=(int32_t)x+(int32_t)gte_ctrl[24];int32_t g=(int32_t)y+(int32_t)gte_ctrl[25];int32_t b=(int32_t)z+(int32_t)gte_ctrl[26];\n";
-    source << "gte_data[9]=(uint32_t)(r<0?0:r>32767?32767:r);gte_data[10]=(uint32_t)(g<0?0:g>32767?32767:g);gte_data[11]=(uint32_t)(b<0?0:b>32767?32767:b);gte_data[22]=gte_data[9];gte_data[23]=gte_data[10];gte_data[24]=gte_data[11];}\n";
-    source << "else if(function==0x2Du&&(word==0x4A58002Du||word==0x4B58002Du)){int64_t z=(int32_t)gte_data[16]+(int32_t)gte_data[17]+(int32_t)gte_data[18];int64_t mac=(int32_t)gte_ctrl[29]*z>>12;gte_data[25]=(uint32_t)mac;gte_data[7]=(uint32_t)(mac<0?0:mac>65535?65535:mac);}\n";
-    source << "else if(function==0x2Eu&&(word==0x4A68002Eu||word==0x4B68002Eu)){int64_t z=(int32_t)gte_data[16]+(int32_t)gte_data[17]+(int32_t)gte_data[18]+(int32_t)gte_data[19];int64_t mac=(int32_t)gte_ctrl[30]*z>>12;gte_data[25]=(uint32_t)mac;gte_data[7]=(uint32_t)(mac<0?0:mac>65535?65535:mac);}\n";
-    source << "else if(word==0x4B18043Fu){for(uint32_t v=0;v<3;v++){gte_data[0]=gte_data[v*2u];gte_data[1]=gte_data[v*2u+1u];gte_data[9+v]=gte_data[25];gte_data[16+v]=gte_data[27];}}\n";
-    source << "else if(word==0x4B380413u||word==0x4B400014u||word==0x4B48001Cu||word==0x4B08041Eu||word==0x4B200020u||word==0x4A680029u||word==0x4B78002Au||word==0x4A68003Du||word==0x4A68003Eu){gte_data[9]=gte_data[25];gte_data[10]=gte_data[26];gte_data[11]=gte_data[27];gte_data[22]=gte_data[9];gte_data[23]=gte_data[10];gte_data[24]=gte_data[11];}\n";
-    source << "else if(function==0x06u||function==0x10u||function==0x11u||function==0x12u||function==0x13u||function==0x14u||function==0x16u||function==0x1Cu||function==0x1Eu||function==0x20u||function==0x28u||function==0x29u||function==0x2Au||function==0x3Du||function==0x3Eu){gte_data[25]=gte_data[0];gte_data[26]=gte_data[1];gte_data[27]=gte_data[2];gte_data[9]=gte_data[25];gte_data[10]=gte_data[26];gte_data[11]=gte_data[27];}\n";
+    source << "else if(cop_rs>=16u){if(anyps1_gte_execute(word,gte_data,gte_ctrl)==0){write_windows_trace(\"unsupported_cop2_word=\",word);native_exit(16u);}}\n";
+    source << "else{write_windows_trace(\"unsupported_cop2_word=\",word);native_exit(16u);}\n";
     source << "return;}\n";
     source << "case 13:\n";
     source << "if((word>>26)==8||((word>>26)==9))regs[rt]=regs[rs]+(uint32_t)(int32_t)(int16_t)immediate;\n";
@@ -2031,6 +2019,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "bios_events.deliver_event(0xf0000003u,0x20u);\n";
     source << "bios_events.deliver_event(0xf2000003u,0x02u);\n";
     source << "write_windows_trace(\"runtime_irq_entries=\",irq_count);\n";
+    source << "gpu_renderer.tick(headless_native&&!host_fast_headless_native?1024u:anyps1::HostTiming::native_frame_cycles);\n";
     source << "if(anyps1_host_loop_tick(headless_native&&!host_fast_headless_native?1024u:anyps1::HostTiming::native_frame_cycles)!=0)native_exit(18u);\n";
     source << "if(native_present_frame()!=0)native_exit(18u);\n";
     source << "if(!headless_native&&anyps1_host_loop_poll()!=0)native_exit(0u);\n";

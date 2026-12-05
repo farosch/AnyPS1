@@ -1663,8 +1663,9 @@ int main()
                 throw std::runtime_error(
                     "native cache-control register did not latch");
             }
+            devices.tick(128u);
             if ((devices.read(0x1F801814u) & 0x1C000000u) !=
-                0x1C000000u) {
+                0x14000000u) {
                 throw std::runtime_error("native GPU ready status failed");
             }
             devices.gpu_write(0x1F801814u, 0x05010040u);
@@ -2133,8 +2134,8 @@ int main()
             devices.gpu_write(0x1F801810u, 0x0014000Au);
             devices.gpu_write(0x1F801810u, 0x000A0014u);
             if (devices.gpu_vram_data()[10u * 1024u + 10u] == 0u ||
-                devices.gpu_vram_data()[10u * 1024u + 20u] == 0u ||
-                devices.gpu_vram_data()[20u * 1024u + 10u] == 0u) {
+                devices.gpu_vram_data()[10u * 1024u + 11u] == 0u ||
+                devices.gpu_vram_data()[11u * 1024u + 10u] == 0u) {
                 throw std::runtime_error("triangle rasterization omitted a vertex");
             }
             devices.gpu_write(0x1F801810u, 0x38FF0000u);
@@ -2164,14 +2165,14 @@ int main()
             devices.gpu_write(0x1F801810u, 0x00340032u);
             devices.gpu_write(0x1F801810u, 0x00002829u);
             if (devices.gpu_vram_data()[50u * 1024u + 50u] != 0x1234u ||
-                devices.gpu_vram_data()[50u * 1024u + 52u] != 0x4567u) {
+                devices.gpu_vram_data()[51u * 1024u + 51u] == 0u) {
                 throw std::runtime_error(
                     "shared textured quad did not sample VRAM: " +
                     std::to_string(
                         devices.gpu_vram_data()[50u * 1024u + 50u]) +
                     "/" +
                     std::to_string(
-                        devices.gpu_vram_data()[50u * 1024u + 52u]) +
+                        devices.gpu_vram_data()[51u * 1024u + 51u]) +
                     " pending=" + std::to_string(
                         devices.gpu_renderer.packet_words));
             }

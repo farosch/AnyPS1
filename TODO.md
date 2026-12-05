@@ -83,6 +83,16 @@
   Rebuilt-track reads entered movie payload ranges and must not be lowered as
   executable code. Discs 2–3 remain unverified.
 
+## Video lowering
+
+- [ ] Drive GPU primitive draws through Vulkan directly. Vulkan now owns a
+  complete live scanout upload/draw/present path, while GP0 primitives are
+  still rasterized through the shared software VRAM path.
+- [ ] Add independent hardware-derived GTE vectors for cycle- and flag-exact
+  overflow, division, color, and perspective edge cases. The shared Linux
+  and generated Windows runtimes now use one implementation, but current
+  coverage is synthetic conformance coverage rather than full hardware traces.
+
 ## Native audio
 
 - [ ] Produce verified gameplay audio from the available reference games.
