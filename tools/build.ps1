@@ -4,7 +4,9 @@ param(
     [string]$Target = "windows",
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Debug",
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [ValidateRange(1, 64)]
+    [int]$TestJobs = 8
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,19 +21,17 @@ $preset = if ($Configuration -eq "Release") {
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw "Docker is required; AnyPS1 does not use host compilers."
 }
-docker image inspect $image *> $null
-if ($LASTEXITCODE -ne 0) {
-    throw "Toolchain image $image is missing; run tools/bootstrap.sh."
-}
+& (Join-Path $PSScriptRoot "bootstrap.ps1")
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $test = ""
 if (-not $SkipTests) {
     $test = if ($Target -eq "windows") {
-        " && ctest --preset $preset -L windows-target"
+        " && ctest --preset $preset -L windows-target --parallel $TestJobs"
     } else {
-        " && ctest --preset $preset"
+        " && ctest --preset $preset --parallel $TestJobs"
     }
 }
-$command = "python3 tools/verify_toolchain.py && cmake --preset $preset && " +
+$command = "cmake --preset $preset && " +
     "cmake --build --preset $preset --parallel$test"
 docker run --rm -v "${root}:/work" -w /work `
     $image bash -lc $command

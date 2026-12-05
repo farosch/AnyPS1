@@ -31,9 +31,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
       - name: Build pinned toolchain
         run: ./tools/bootstrap.sh
       - name: Configure AddressSanitizer
@@ -41,16 +38,13 @@ jobs:
       - name: Build AddressSanitizer
         run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 cmake --build build/linux-x64/asan --parallel
       - name: Run AddressSanitizer tests
-        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 ctest --test-dir build/linux-x64/asan --output-on-failure
+        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 ctest --test-dir build/linux-x64/asan --output-on-failure --parallel 8
   static-analysis:
     name: Linux static analysis and warnings
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
       - name: Build pinned toolchain
         run: ./tools/bootstrap.sh
       - name: Configure strict warnings
@@ -67,28 +61,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
 
       - name: Build and test in pinned container
-        run: |
-          ./tools/bootstrap.sh
-          ./tools/build.sh linux
+        run: ./tools/build.sh linux
   test-windows-target:
     name: Windows PE target tests
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
 
       - name: Build and test Windows PE target
-        run: |
-          ./tools/bootstrap.sh
-          ./tools/build.sh windows
+        run: ./tools/build.sh windows
       - name: Generate native Windows smoke bundles
         run: |
           set -euo pipefail

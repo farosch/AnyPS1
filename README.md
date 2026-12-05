@@ -27,13 +27,18 @@ glslang `16.6.0`; SDL is pinned at `release-3.4.20`. Toolchain verification
 rejects a submodule that is at a different commit, lacks its release tag, or
 has local modifications.
 
-Bootstrap the native toolchain with `tools/bootstrap.ps1` on Windows or
-`tools/bootstrap.sh` on Linux. Neither script installs or invokes host
-compilers: both require Docker, build the pinned `.devcontainer` image, and
-verify the toolchain inside that image. Build scripts also run configure,
-build, and tests inside the same image. Platform binaries are not committed to
-the source tree; the lock file and bootstrap scripts make their acquisition
-reproducible.
+For a normal first checkout, run only the build command for the target below.
+It initializes every Git submodule recursively, builds the pinned container
+when it is missing, verifies the exact toolchain, and then configures, builds,
+and tests inside that container. Bootstrap is idempotent: repeated builds keep
+the existing image. Pass `--rebuild` to `tools/bootstrap.sh` or `-Rebuild` to
+`tools/bootstrap.ps1` only when the image itself must be rebuilt.
+CTest uses eight workers by default. Set `ANYPS1_TEST_JOBS` for `build.sh` or
+pass `-TestJobs` to `build.ps1` to tune it for the available machine.
+
+Neither bootstrap nor build scripts install or invoke host compilers; both
+require Git and Docker. Platform binaries are not committed to the source
+tree; the lock file and bootstrap scripts make their acquisition reproducible.
 
 There is one canonical container build:
 
@@ -55,12 +60,12 @@ Both targets are built and tested by the same Linux container toolchain.
 
 ### Building the relinker
 
-Clone the repository with all dependencies, or initialize every submodule in an
-existing checkout:
+The build command initializes all dependencies recursively. For an explicit
+setup-only pass, use:
 
-```sh
-git submodule sync --recursive
-git submodule update --init --recursive
+```text
+Windows: tools/bootstrap.ps1
+Linux:   tools/bootstrap.sh
 ```
 
 The canonical preset runs through the container entrypoint:

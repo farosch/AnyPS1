@@ -9,20 +9,39 @@ if ! command -v docker >/dev/null 2>&1; then
     exit 2
 fi
 
-case "${1:-}" in
-    "")
-        docker build \
-            -f "$root/.devcontainer/Dockerfile" \
-            -t "$image" \
-            "$root"
-        ;;
-    --verify-only)
-        ;;
-    *)
-        echo "usage: $0 [--verify-only]" >&2
-        exit 2
-        ;;
-esac
+force_rebuild=0
+verify_only=0
+for argument in "$@"; do
+    case "$argument" in
+        --rebuild) force_rebuild=1 ;;
+        --verify-only) verify_only=1 ;;
+        *) echo "usage: $0 [--verify-only] [--rebuild]" >&2; exit 2 ;;
+    esac
+done
+
+echo "Initializing AnyPS1 submodules..."
+git -C "$root" submodule sync --recursive
+if git -C "$root" submodule status --recursive |
+   grep -qE '^[+\\-U]'; then
+    git -C "$root" submodule update --init --recursive --jobs 8
+fi
+
+image_exists=0
+if docker image inspect "$image" >/dev/null 2>&1; then
+    image_exists=1
+fi
+if [[ "$verify_only" -eq 0 ]] &&
+   [[ "$force_rebuild" -ne 0 || "$image_exists" -eq 0 ]]; then
+    docker build \
+        -f "$root/.devcontainer/Dockerfile" \
+        -t "$image" \
+        "$root"
+fi
+
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    echo "toolchain image $image is missing; run tools/bootstrap.sh" >&2
+    exit 2
+fi
 
 docker run --rm \
     --user "$(id -u):$(id -g)" \

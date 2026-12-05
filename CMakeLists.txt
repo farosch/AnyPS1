@@ -40,6 +40,20 @@ set(PYTHON_EXECUTABLE "${Python3_EXECUTABLE}")
 option(ANYPS1_ENABLE_SPIRV_TOOLS "Build SPIR-V validation and optimization tools" OFF)
 option(ANYPS1_ENABLE_GLSLANG "Build glslang shader tooling" OFF)
 
+foreach(_anyps1_submodule
+        SDL
+        Vulkan-Headers
+        SPIRV-Headers
+        SPIRV-Tools
+        glslang)
+    if(NOT EXISTS
+            "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/${_anyps1_submodule}/CMakeLists.txt")
+        message(FATAL_ERROR
+            "Missing 3rdparty/${_anyps1_submodule}. Run tools/bootstrap.sh "
+            "or tools/bootstrap.ps1, then rebuild.")
+    endif()
+endforeach()
+
 add_library(vulkan_headers INTERFACE)
 target_include_directories(vulkan_headers INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Vulkan-Headers/include
