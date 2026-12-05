@@ -1,5 +1,6 @@
 #include "gpu/Graphics.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -16,6 +17,8 @@ namespace anyps1 {
 namespace {
 
 constexpr std::uint32_t SPIRV_MAGIC = 0x07230203u;
+
+#include "gpu/GeneratedPrimitiveShaders.inc"
 
 bool select_composite_alpha(
     VkCompositeAlphaFlagsKHR supported,
@@ -292,6 +295,7 @@ GraphicsIr lower_gp0_gp1(
                 : GraphicsPrimitive::Polygon;
             lowered.textured = textured;
             lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
+            lowered.raw_texture = (word & 1u) != 0u;
             lowered.blend_mode =
                 static_cast<GraphicsBlendMode>((word >> 21) & 3u);
             lowered.dithering = result.state.dithering;
@@ -312,6 +316,10 @@ GraphicsIr lower_gp0_gp1(
                     const std::uint32_t uv = gp0_words[index++];
                     vertex.u = uv & 0xffu;
                     vertex.v = (uv >> 8) & 0xffu;
+                    if (vertex_index == 0u) {
+                        lowered.clut =
+                            static_cast<std::uint16_t>(uv >> 16);
+                    }
                     if (vertex_index == 1u) {
                         const std::uint32_t mode =
                             (uv >> 23) & 3u;
@@ -321,9 +329,21 @@ GraphicsIr lower_gp0_gp1(
                                 : mode == 1u
                                     ? GraphicsTexturePageMode::Clut8
                                     : GraphicsTexturePageMode::Direct15;
+                        result.state.texture_page_x =
+                            static_cast<std::uint16_t>(
+                                (uv >> 16) & 15u) * 64u;
+                        result.state.texture_page_y =
+                            static_cast<std::uint16_t>(
+                                ((uv >> 20) & 1u) * 256u);
+                        result.state.blend_mode =
+                            static_cast<GraphicsBlendMode>(
+                                (uv >> 21) & 3u);
                     }
                 }
                 lowered.vertices.push_back(vertex);
+            }
+            if (textured) {
+                result.state.texture_mode = lowered.texture_mode;
             }
             lowered.state = result.state;
             result.commands.push_back(lowered);
@@ -341,11 +361,13 @@ GraphicsIr lower_gp0_gp1(
                 : GraphicsPrimitive::Rectangle;
             lowered.textured = textured;
             lowered.semi_transparent = ((word >> 25) & 1u) != 0u;
+            lowered.raw_texture = (word & 1u) != 0u;
             GraphicsVertex vertex = make_vertex(gp0_words[index++], word);
             if (textured) {
                 const std::uint32_t uv = gp0_words[index++];
                 vertex.u = uv & 0xffu;
                 vertex.v = (uv >> 8) & 0xffu;
+                lowered.clut = static_cast<std::uint16_t>(uv >> 16);
             }
             lowered.vertices.push_back(vertex);
             if (fixed) {
@@ -633,32 +655,35 @@ VulkanPrimitiveBatch build_vulkan_primitive_batch(
     if (command.type != GraphicsCommandType::Draw) {
         return batch;
     }
-    if (!command.vertices.empty()) {
-        const std::uint32_t color = command.vertices.front().color;
-        batch.color15 =
-            ((color & 0xffu) * 31u / 255u) |
-            ((((color >> 8u) & 0xffu) * 31u / 255u) << 5u) |
-            ((((color >> 16u) & 0xffu) * 31u / 255u) << 10u);
-    }
     const auto coordinate = [](std::int16_t value) {
         unsigned raw = static_cast<std::uint16_t>(value) & 0x7ffu;
         return raw & 0x400u
             ? static_cast<int>(raw) - 0x800
             : static_cast<int>(raw);
     };
-    const auto add_vertex = [&batch](float x, float y) {
-        batch.vertices.push_back({x, y});
-    };
     const float offset_x =
         static_cast<float>(command.state.draw_offset_x);
     const float offset_y =
         static_cast<float>(command.state.draw_offset_y);
+    const auto make_vertex = [&](std::size_t index, float x_offset = 0.0f,
+                                 float y_offset = 0.0f) {
+        const GraphicsVertex& vertex = command.vertices[index];
+        const std::uint32_t color = vertex.color;
+        return VulkanPrimitiveVertex{
+            static_cast<float>(coordinate(vertex.x)) + offset_x + x_offset,
+            static_cast<float>(coordinate(vertex.y)) + offset_y + y_offset,
+            static_cast<float>(color & 255u) / 255.0f,
+            static_cast<float>((color >> 8u) & 255u) / 255.0f,
+            static_cast<float>((color >> 16u) & 255u) / 255.0f,
+            0.0f,
+            static_cast<float>(vertex.u) + x_offset,
+            static_cast<float>(vertex.v) + y_offset
+        };
+    };
     if (command.primitive == GraphicsPrimitive::Line) {
         batch.line = true;
-        for (const GraphicsVertex& vertex : command.vertices) {
-            add_vertex(
-                static_cast<float>(coordinate(vertex.x)) + offset_x,
-                static_cast<float>(coordinate(vertex.y)) + offset_y);
+        for (std::size_t index = 0; index < command.vertices.size(); ++index) {
+            batch.vertices.push_back(make_vertex(index));
         }
         return batch;
     }
@@ -673,33 +698,31 @@ VulkanPrimitiveBatch build_vulkan_primitive_batch(
             offset_y;
         const float right = left + command.rect.width;
         const float bottom = top + command.rect.height;
-        add_vertex(left, top);
-        add_vertex(right, top);
-        add_vertex(left, bottom);
-        add_vertex(right, top);
-        add_vertex(right, bottom);
-        add_vertex(left, bottom);
+        (void)left;
+        (void)top;
+        (void)right;
+        (void)bottom;
+        batch.vertices.push_back(make_vertex(0u, 0.0f, 0.0f));
+        batch.vertices.push_back(make_vertex(0u, command.rect.width, 0.0f));
+        batch.vertices.push_back(make_vertex(0u, 0.0f, command.rect.height));
+        batch.vertices.push_back(make_vertex(0u, command.rect.width, 0.0f));
+        batch.vertices.push_back(
+            make_vertex(0u, command.rect.width, command.rect.height));
+        batch.vertices.push_back(make_vertex(0u, 0.0f, command.rect.height));
         return batch;
     }
     if (command.vertices.size() < 3u) return batch;
-    const auto positioned = [&](std::size_t index) {
-        return VulkanPrimitiveVertex{
-            static_cast<float>(coordinate(command.vertices[index].x)) +
-                offset_x,
-            static_cast<float>(coordinate(command.vertices[index].y)) +
-                offset_y};
-    };
     if (command.vertices.size() == 4u) {
-        batch.vertices.push_back(positioned(0u));
-        batch.vertices.push_back(positioned(1u));
-        batch.vertices.push_back(positioned(2u));
-        batch.vertices.push_back(positioned(1u));
-        batch.vertices.push_back(positioned(2u));
-        batch.vertices.push_back(positioned(3u));
+        batch.vertices.push_back(make_vertex(0u));
+        batch.vertices.push_back(make_vertex(1u));
+        batch.vertices.push_back(make_vertex(2u));
+        batch.vertices.push_back(make_vertex(1u));
+        batch.vertices.push_back(make_vertex(2u));
+        batch.vertices.push_back(make_vertex(3u));
     } else {
-        batch.vertices.push_back(positioned(0u));
-        batch.vertices.push_back(positioned(1u));
-        batch.vertices.push_back(positioned(2u));
+        batch.vertices.push_back(make_vertex(0u));
+        batch.vertices.push_back(make_vertex(1u));
+        batch.vertices.push_back(make_vertex(2u));
     }
     return batch;
 }
@@ -707,18 +730,10 @@ VulkanPrimitiveBatch build_vulkan_primitive_batch(
 bool can_vulkan_render_primitive(const GraphicsCommand& command)
 {
     if (command.type != GraphicsCommandType::Draw ||
-        command.textured || command.semi_transparent ||
-        command.state.dithering ||
-        command.state.set_mask_on_draw ||
-        command.state.check_mask_on_draw ||
         command.vertices.empty() ||
         command.state.draw_area.width == 0u ||
         command.state.draw_area.height == 0u) {
         return false;
-    }
-    const std::uint32_t color = command.vertices.front().color;
-    for (const GraphicsVertex& vertex : command.vertices) {
-        if (vertex.color != color) return false;
     }
     return build_vulkan_primitive_batch(command).vertices.size() != 0u;
 }
@@ -926,44 +941,19 @@ const std::vector<std::uint32_t>& scanout_fragment_spirv()
     return words;
 }
 
+const std::vector<std::uint32_t>& primitive_vertex_spirv()
+{
+    static const std::vector<std::uint32_t> words(
+        primitive_vertex_shader_words,
+        primitive_vertex_shader_words + primitive_vertex_shader_word_count);
+    return words;
+}
+
 const std::vector<std::uint32_t>& primitive_fragment_spirv()
 {
-    static const std::vector<std::uint32_t> words = {
-        0x07230203u, 0x00010000u, 0x0008000bu, 0x00000012u, 0x00000000u,
-        0x00020011u, 0x00000001u, 0x0006000bu, 0x00000001u, 0x4c534c47u,
-        0x6474732eu, 0x3035342eu, 0x00000000u,
-        0x0003000eu, 0x00000000u, 0x00000001u,
-        0x0006000fu, 0x00000004u, 0x00000004u, 0x6e69616du, 0x00000000u,
-        0x00000009u,
-        0x00030010u, 0x00000004u, 0x00000007u,
-        0x00040005u, 0x00000004u, 0x6e69616du, 0x00000000u,
-        0x00050005u, 0x00000009u, 0x4374756fu, 0x726f6c6fu, 0x00000000u,
-        0x00050005u, 0x0000000au, 0x6f6c6f43u, 0x73755072u, 0x00000068u,
-        0x00050006u, 0x0000000au, 0x00000000u, 0x6f6c6f63u, 0x00000072u,
-        0x00050005u, 0x0000000cu, 0x6f6c6f63u, 0x73755072u, 0x00000068u,
-        0x00040047u, 0x00000009u, 0x0000001eu, 0x00000000u,
-        0x00030047u, 0x0000000au, 0x00000002u,
-        0x00050048u, 0x0000000au, 0x00000000u, 0x00000023u, 0x00000000u,
-        0x00020013u, 0x00000002u,
-        0x00030021u, 0x00000003u, 0x00000002u,
-        0x00030016u, 0x00000006u, 0x00000020u,
-        0x00040017u, 0x00000007u, 0x00000006u, 0x00000004u,
-        0x00040020u, 0x00000008u, 0x00000003u, 0x00000007u,
-        0x0004003bu, 0x00000008u, 0x00000009u, 0x00000003u,
-        0x0003001eu, 0x0000000au, 0x00000007u,
-        0x00040020u, 0x0000000bu, 0x00000009u, 0x0000000au,
-        0x0004003bu, 0x0000000bu, 0x0000000cu, 0x00000009u,
-        0x00040015u, 0x0000000du, 0x00000020u, 0x00000001u,
-        0x0004002bu, 0x0000000du, 0x0000000eu, 0x00000000u,
-        0x00040020u, 0x0000000fu, 0x00000009u, 0x00000007u,
-        0x00050036u, 0x00000002u, 0x00000004u, 0x00000000u, 0x00000003u,
-        0x000200f8u, 0x00000005u,
-        0x00050041u, 0x0000000fu, 0x00000010u, 0x0000000cu, 0x0000000eu,
-        0x0004003du, 0x00000007u, 0x00000011u, 0x00000010u,
-        0x0003003eu, 0x00000009u, 0x00000011u,
-        0x000100fdu,
-        0x00010038u
-    };
+    static const std::vector<std::uint32_t> words(
+        primitive_fragment_shader_words,
+        primitive_fragment_shader_words + primitive_fragment_shader_word_count);
     return words;
 }
 
@@ -1069,6 +1059,7 @@ struct VulkanSwapchainRuntime::Impl {
     VkImageView primitive_image_view = VK_NULL_HANDLE;
     VkFramebuffer primitive_framebuffer = VK_NULL_HANDLE;
     VkShaderModule vertex_shader = VK_NULL_HANDLE;
+    VkShaderModule primitive_vertex_shader = VK_NULL_HANDLE;
     VkShaderModule fragment_shader = VK_NULL_HANDLE;
     VkShaderModule primitive_fragment_shader = VK_NULL_HANDLE;
     VkCommandPool command_pool = VK_NULL_HANDLE;
@@ -1087,10 +1078,14 @@ struct VulkanSwapchainRuntime::Impl {
     VkDescriptorSetLayout descriptor_set_layout = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
     VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+    VkDescriptorSet primitive_descriptor_set = VK_NULL_HANDLE;
     VkBuffer pixel_buffer = VK_NULL_HANDLE;
     VkDeviceMemory pixel_memory = VK_NULL_HANDLE;
     VkDeviceSize pixel_capacity = 0;
     void* pixel_mapping = nullptr;
+    VkBuffer raw_vram_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory raw_vram_memory = VK_NULL_HANDLE;
+    void* raw_vram_mapping = nullptr;
     bool primitive_image_initialized = false;
 };
 
@@ -1714,6 +1709,12 @@ bool VulkanSwapchainRuntime::initialize(
         primitive_fragment_spirv().size() * sizeof(std::uint32_t);
     primitive_fragment_shader_info.pCode =
         primitive_fragment_spirv().data();
+    VkShaderModuleCreateInfo primitive_vertex_shader_info{};
+    primitive_vertex_shader_info.sType =
+        VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    primitive_vertex_shader_info.codeSize =
+        primitive_vertex_spirv().size() * sizeof(std::uint32_t);
+    primitive_vertex_shader_info.pCode = primitive_vertex_spirv().data();
     if (impl_->create_shader_module(
             impl_->device, &vertex_shader_info, nullptr,
             &impl_->vertex_shader) != VK_SUCCESS ||
@@ -1722,7 +1723,10 @@ bool VulkanSwapchainRuntime::initialize(
             &impl_->fragment_shader) != VK_SUCCESS ||
         impl_->create_shader_module(
             impl_->device, &primitive_fragment_shader_info, nullptr,
-            &impl_->primitive_fragment_shader) != VK_SUCCESS) {
+            &impl_->primitive_fragment_shader) != VK_SUCCESS ||
+        impl_->create_shader_module(
+            impl_->device, &primitive_vertex_shader_info, nullptr,
+            &impl_->primitive_vertex_shader) != VK_SUCCESS) {
         error = "cannot create Vulkan presentation shaders";
         shutdown();
         return false;
@@ -1960,6 +1964,48 @@ bool VulkanSwapchainRuntime::initialize(
         return false;
     }
 
+    VkBufferCreateInfo raw_vram_buffer_info = pixel_buffer_info;
+    raw_vram_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (impl_->create_buffer(
+            impl_->device, &raw_vram_buffer_info, nullptr,
+            &impl_->raw_vram_buffer) != VK_SUCCESS) {
+        error = "cannot create Vulkan primitive VRAM buffer";
+        shutdown();
+        return false;
+    }
+    VkMemoryRequirements raw_vram_requirements{};
+    impl_->get_buffer_memory_requirements(
+        impl_->device, impl_->raw_vram_buffer, &raw_vram_requirements);
+    allocate_info.allocationSize = raw_vram_requirements.size;
+    memory_type = UINT32_MAX;
+    for (std::uint32_t index = 0;
+         index < memory_properties.memoryTypeCount; ++index) {
+        if ((raw_vram_requirements.memoryTypeBits & (1u << index)) != 0u &&
+            (memory_properties.memoryTypes[index].propertyFlags &
+             (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+            memory_type = index;
+            break;
+        }
+    }
+    allocate_info.memoryTypeIndex = memory_type;
+    if (memory_type == UINT32_MAX ||
+        impl_->allocate_memory(
+            impl_->device, &allocate_info, nullptr,
+            &impl_->raw_vram_memory) != VK_SUCCESS ||
+        impl_->bind_buffer_memory(
+            impl_->device, impl_->raw_vram_buffer,
+            impl_->raw_vram_memory, 0) != VK_SUCCESS ||
+        impl_->map_memory(
+            impl_->device, impl_->raw_vram_memory, 0, impl_->pixel_capacity,
+            0, &impl_->raw_vram_mapping) != VK_SUCCESS) {
+        error = "cannot allocate Vulkan primitive VRAM memory";
+        shutdown();
+        return false;
+    }
+
     VkImageCreateInfo primitive_image_info{};
     primitive_image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     primitive_image_info.imageType = VK_IMAGE_TYPE_2D;
@@ -2083,10 +2129,12 @@ bool VulkanSwapchainRuntime::initialize(
     }
     VkPushConstantRange primitive_push{};
     primitive_push.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    primitive_push.size = sizeof(float) * 4u;
+    primitive_push.size = sizeof(std::int32_t) * 15u;
     VkPipelineLayoutCreateInfo primitive_layout_info{};
     primitive_layout_info.sType =
         VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    primitive_layout_info.setLayoutCount = 1;
+    primitive_layout_info.pSetLayouts = &impl_->descriptor_set_layout;
     primitive_layout_info.pushConstantRangeCount = 1;
     primitive_layout_info.pPushConstantRanges = &primitive_push;
     if (impl_->create_pipeline_layout(
@@ -2119,13 +2167,36 @@ bool VulkanSwapchainRuntime::initialize(
     primitive_viewport_state.pScissors = &primitive_scissor;
     VkPipelineShaderStageCreateInfo primitive_stages[] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-         VK_SHADER_STAGE_VERTEX_BIT, impl_->vertex_shader, "main", nullptr},
+         VK_SHADER_STAGE_VERTEX_BIT, impl_->primitive_vertex_shader, "main",
+         nullptr},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
          VK_SHADER_STAGE_FRAGMENT_BIT, impl_->primitive_fragment_shader,
          "main", nullptr}
     };
+    VkVertexInputBindingDescription primitive_vertex_binding{};
+    primitive_vertex_binding.binding = 0;
+    primitive_vertex_binding.stride = sizeof(VulkanPrimitiveVertex);
+    primitive_vertex_binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription primitive_attributes[] = {
+        {0, 0, VK_FORMAT_R32G32_SFLOAT,
+         static_cast<std::uint32_t>(offsetof(VulkanPrimitiveVertex, x))},
+        {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+         static_cast<std::uint32_t>(offsetof(VulkanPrimitiveVertex, red))},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT,
+         static_cast<std::uint32_t>(offsetof(VulkanPrimitiveVertex, u))}
+    };
+    VkPipelineVertexInputStateCreateInfo primitive_vertex_input{};
+    primitive_vertex_input.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    primitive_vertex_input.vertexBindingDescriptionCount = 1;
+    primitive_vertex_input.pVertexBindingDescriptions =
+        &primitive_vertex_binding;
+    primitive_vertex_input.vertexAttributeDescriptionCount = 3;
+    primitive_vertex_input.pVertexAttributeDescriptions =
+        primitive_attributes;
     VkGraphicsPipelineCreateInfo primitive_pipeline_info = pipeline_info;
     primitive_pipeline_info.pStages = primitive_stages;
+    primitive_pipeline_info.pVertexInputState = &primitive_vertex_input;
     primitive_pipeline_info.pViewportState = &primitive_viewport_state;
     primitive_pipeline_info.pDynamicState = &primitive_dynamic;
     primitive_pipeline_info.layout = impl_->primitive_pipeline_layout;
@@ -2154,11 +2225,11 @@ bool VulkanSwapchainRuntime::initialize(
 
     VkDescriptorPoolSize descriptor_pool_size{};
     descriptor_pool_size.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    descriptor_pool_size.descriptorCount = 1;
+    descriptor_pool_size.descriptorCount = 2;
     VkDescriptorPoolCreateInfo descriptor_pool_info{};
     descriptor_pool_info.sType =
         VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    descriptor_pool_info.maxSets = 1;
+    descriptor_pool_info.maxSets = 2;
     descriptor_pool_info.poolSizeCount = 1;
     descriptor_pool_info.pPoolSizes = &descriptor_pool_size;
     if (impl_->create_descriptor_pool(
@@ -2172,15 +2243,21 @@ bool VulkanSwapchainRuntime::initialize(
     descriptor_allocate.sType =
         VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     descriptor_allocate.descriptorPool = impl_->descriptor_pool;
-    descriptor_allocate.descriptorSetCount = 1;
-    descriptor_allocate.pSetLayouts = &impl_->descriptor_set_layout;
+    VkDescriptorSetLayout descriptor_layouts[] = {
+        impl_->descriptor_set_layout, impl_->descriptor_set_layout
+    };
+    VkDescriptorSet descriptor_sets[] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    descriptor_allocate.descriptorSetCount = 2;
+    descriptor_allocate.pSetLayouts = descriptor_layouts;
     if (impl_->allocate_descriptor_sets(
             impl_->device, &descriptor_allocate,
-            &impl_->descriptor_set) != VK_SUCCESS) {
+            descriptor_sets) != VK_SUCCESS) {
         error = "cannot allocate Vulkan scanout descriptor set";
         shutdown();
         return false;
     }
+    impl_->descriptor_set = descriptor_sets[0];
+    impl_->primitive_descriptor_set = descriptor_sets[1];
     VkDescriptorBufferInfo pixel_descriptor{};
     pixel_descriptor.buffer = impl_->pixel_buffer;
     pixel_descriptor.offset = 0;
@@ -2194,6 +2271,15 @@ bool VulkanSwapchainRuntime::initialize(
     pixel_write.pBufferInfo = &pixel_descriptor;
     impl_->update_descriptor_sets(
         impl_->device, 1, &pixel_write, 0, nullptr);
+    VkDescriptorBufferInfo raw_vram_descriptor{};
+    raw_vram_descriptor.buffer = impl_->raw_vram_buffer;
+    raw_vram_descriptor.offset = 0;
+    raw_vram_descriptor.range = impl_->pixel_capacity;
+    VkWriteDescriptorSet raw_vram_write = pixel_write;
+    raw_vram_write.dstSet = impl_->primitive_descriptor_set;
+    raw_vram_write.pBufferInfo = &raw_vram_descriptor;
+    impl_->update_descriptor_sets(
+        impl_->device, 1, &raw_vram_write, 0, nullptr);
 
     VkCommandPoolCreateInfo command_pool_info{};
     command_pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
@@ -2268,6 +2354,7 @@ bool VulkanSwapchainRuntime::submit_draw(
     if (!can_vulkan_render_primitive(command) ||
         impl_->primitive_command_buffer == VK_NULL_HANDLE ||
         impl_->pixel_mapping == nullptr ||
+        impl_->raw_vram_mapping == nullptr ||
         impl_->vertex_mapping == nullptr ||
         vram == nullptr) {
         error = "Vulkan direct rasterization unsupported for primitive";
@@ -2288,6 +2375,13 @@ bool VulkanSwapchainRuntime::submit_draw(
             ((((pixel >> 5u) & 31u) * 255u / 31u) << 8u) |
             ((((pixel >> 10u) & 31u) * 255u / 31u) << 16u) |
             ((pixel & 0x8000u) != 0u ? 0xff000000u : 0u);
+    }
+    std::uint32_t* raw_upload =
+        static_cast<std::uint32_t*>(impl_->raw_vram_mapping);
+    for (std::size_t index = 0; index < 1024u * 512u; index += 2u) {
+        raw_upload[index / 2u] =
+            static_cast<std::uint32_t>(vram[index]) |
+            (static_cast<std::uint32_t>(vram[index + 1u]) << 16u);
     }
     VulkanPrimitiveVertex* vertices =
         static_cast<VulkanPrimitiveVertex*>(impl_->vertex_mapping) + 3u;
@@ -2360,15 +2454,35 @@ bool VulkanSwapchainRuntime::submit_draw(
         batch.line
             ? impl_->primitive_offscreen_line_pipeline
             : impl_->primitive_triangle_pipeline);
-    const float color[] = {
-        static_cast<float>(batch.color15 & 31u) / 31.0f,
-        static_cast<float>((batch.color15 >> 5u) & 31u) / 31.0f,
-        static_cast<float>((batch.color15 >> 10u) & 31u) / 31.0f,
-        0.0f
+    impl_->cmd_bind_descriptor_sets(
+        command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        impl_->primitive_pipeline_layout, 0, 1,
+        &impl_->primitive_descriptor_set, 0, nullptr);
+    const auto texture_mode =
+        command.state.texture_mode == GraphicsTexturePageMode::Clut4 ? 0 :
+        command.state.texture_mode == GraphicsTexturePageMode::Clut8 ? 1 :
+        command.state.texture_mode == GraphicsTexturePageMode::Direct15 ? 2 :
+        static_cast<std::int32_t>(0);
+    const std::int32_t draw_state[] = {
+        texture_mode,
+        command.state.texture_page_x,
+        command.state.texture_page_y,
+        command.clut,
+        static_cast<std::int32_t>(command.state.blend_mode),
+        command.state.check_mask_on_draw ? 1 : 0,
+        command.state.set_mask_on_draw ? 1 : 0,
+        command.textured ? 1 : 0,
+        command.raw_texture ? 1 : 0,
+        command.state.dithering ? 1 : 0,
+        static_cast<std::int32_t>(command.state.texture_window.x),
+        static_cast<std::int32_t>(command.state.texture_window.y),
+        static_cast<std::int32_t>(command.state.texture_window.width),
+        static_cast<std::int32_t>(command.state.texture_window.height),
+        command.semi_transparent ? 1 : 0
     };
     impl_->cmd_push_constants(
         command_buffer, impl_->primitive_pipeline_layout,
-        VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(color), color);
+        VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(draw_state), draw_state);
     const VkDeviceSize vertex_offset = 3u * sizeof(VulkanPrimitiveVertex);
     impl_->cmd_bind_vertex_buffers(
         command_buffer, 0, 1, &impl_->vertex_buffer, &vertex_offset);
@@ -2638,6 +2752,25 @@ void VulkanSwapchainRuntime::shutdown()
     }
     impl_->descriptor_pool = VK_NULL_HANDLE;
     impl_->descriptor_set = VK_NULL_HANDLE;
+    impl_->primitive_descriptor_set = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->raw_vram_buffer != VK_NULL_HANDLE &&
+        impl_->destroy_buffer != nullptr) {
+        if (impl_->raw_vram_mapping != nullptr &&
+            impl_->unmap_memory != nullptr) {
+            impl_->unmap_memory(impl_->device, impl_->raw_vram_memory);
+        }
+        impl_->destroy_buffer(
+            impl_->device, impl_->raw_vram_buffer, nullptr);
+    }
+    impl_->raw_vram_mapping = nullptr;
+    impl_->raw_vram_buffer = VK_NULL_HANDLE;
+    if (impl_->device != VK_NULL_HANDLE &&
+        impl_->raw_vram_memory != VK_NULL_HANDLE &&
+        impl_->free_memory != nullptr) {
+        impl_->free_memory(impl_->device, impl_->raw_vram_memory, nullptr);
+    }
+    impl_->raw_vram_memory = VK_NULL_HANDLE;
     if (impl_->device != VK_NULL_HANDLE &&
         impl_->pixel_buffer != VK_NULL_HANDLE &&
         impl_->destroy_buffer != nullptr) {
@@ -2701,10 +2834,15 @@ void VulkanSwapchainRuntime::shutdown()
             impl_->destroy_shader_module(
                 impl_->device, impl_->primitive_fragment_shader, nullptr);
         }
+        if (impl_->primitive_vertex_shader != VK_NULL_HANDLE) {
+            impl_->destroy_shader_module(
+                impl_->device, impl_->primitive_vertex_shader, nullptr);
+        }
     }
     impl_->vertex_shader = VK_NULL_HANDLE;
     impl_->fragment_shader = VK_NULL_HANDLE;
     impl_->primitive_fragment_shader = VK_NULL_HANDLE;
+    impl_->primitive_vertex_shader = VK_NULL_HANDLE;
     if (impl_->device != VK_NULL_HANDLE &&
         impl_->pipeline_layout != VK_NULL_HANDLE &&
         impl_->destroy_pipeline_layout != nullptr) {

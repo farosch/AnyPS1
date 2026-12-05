@@ -101,14 +101,11 @@
 - [ ] Add asynchronous GPU DMA and VBlank/IRQ scheduling to the generated
   Windows runtime, matching the shared runtime event progression.
 
-- [x] Drive flat, opaque, unmasked GPU primitives through Vulkan directly.
-  GP0 polygons, rectangles, sprites, and lines are rasterized into a
-  1024x512 Vulkan render target and copied back into authoritative CPU VRAM;
-  textured, blended, dithered, shaded, and mask-dependent draws retain the
-  verified software fallback.
-- [ ] Extend direct Vulkan primitive shading to textured, Gouraud, dithered,
-  semi-transparent, and mask-dependent PS1 commands, then retire the
-  corresponding per-primitive software fallback paths.
+- [x] Drive GPU primitives through Vulkan directly. GP0 polygons, rectangles,
+  sprites, and lines use Vulkan texturing, Gouraud interpolation, dithering,
+  PS1 blend modes, and draw-mask semantics in the 1024x512 render target,
+  then copy results back into authoritative CPU VRAM. Unsupported or
+  unavailable Vulkan states still use the explicit software path.
 - [ ] Add independent hardware-derived GTE vectors for cycle- and flag-exact
   overflow, division, color, and perspective edge cases. The shared Linux
   and generated Windows runtimes now use one implementation, but current

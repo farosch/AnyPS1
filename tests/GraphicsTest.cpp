@@ -113,9 +113,9 @@ int main()
             presentation.command_pool_count != 1u ||
             presentation.vertex_buffer_count != 1u ||
             presentation.pixel_buffer_count != 1u ||
-            presentation.descriptor_set_count != 1u ||
+            presentation.descriptor_set_count != 2u ||
             presentation.primitive_pipeline_count != 2u ||
-            presentation.primitive_buffer_count != 1u ||
+            presentation.primitive_buffer_count != 2u ||
             presentation.synchronization_object_count != 3u) {
             throw std::runtime_error(
                 "Vulkan presentation resource setup plan is incomplete");
@@ -330,7 +330,7 @@ int main()
             line_batch.vertices.size() != 2u ||
             triangle_batch.vertices.front().x != 0.0f ||
             triangle_batch.vertices.back().y != 16.0f ||
-            line_batch.color15 != 0x7c00u) {
+            line_batch.vertices.front().blue != 1.0f) {
             throw std::runtime_error(
                 "Vulkan primitive batch triangulation is incorrect");
         }
@@ -374,11 +374,36 @@ int main()
             throw std::runtime_error(
                 "line draw did not preserve Vulkan drawing state");
         }
-        anyps1::GraphicsCommand textured_fallback = direct_command;
-        textured_fallback.textured = true;
-        if (anyps1::can_vulkan_render_primitive(textured_fallback)) {
+        anyps1::GraphicsCommand extended_command = direct_command;
+        extended_command.textured = true;
+        extended_command.semi_transparent = true;
+        extended_command.state.dithering = true;
+        extended_command.state.set_mask_on_draw = true;
+        extended_command.state.check_mask_on_draw = true;
+        if (!anyps1::can_vulkan_render_primitive(extended_command)) {
             throw std::runtime_error(
-                "textured primitives must retain CPU fallback");
+                "extended PS1 shading did not select Vulkan");
+        }
+        const anyps1::GraphicsCommand textured =
+            anyps1::lower_gp0_gp1(
+                {0xE3000000u, 0xE407FFFFu,
+                 0x24008080u,
+                 0x00000000u, 0x12340000u,
+                 0x00000010u, 0x00800100u,
+                 0x00100010u, 0x00002222u},
+                {}).commands.back();
+        const anyps1::VulkanPrimitiveBatch textured_batch =
+            anyps1::build_vulkan_primitive_batch(textured);
+        if (!textured.textured ||
+            textured.clut != 0x1234u ||
+            textured.state.texture_page_x != 0u ||
+            textured.state.texture_mode !=
+                anyps1::GraphicsTexturePageMode::Clut8 ||
+            textured_batch.vertices.size() != 3u ||
+            textured_batch.vertices[1].v != 1.0f ||
+            textured_batch.vertices[1].u != 0.0f) {
+            throw std::runtime_error(
+                "Vulkan textured primitive attributes were not lowered");
         }
         }
 

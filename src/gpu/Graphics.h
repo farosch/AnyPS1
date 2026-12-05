@@ -111,6 +111,8 @@ struct GraphicsCommand {
     bool semi_transparent = false;
     bool read_framebuffer = false;
     bool dithering = false;
+    bool raw_texture = false;
+    std::uint16_t clut = 0;
     GraphicsPrimitive primitive = GraphicsPrimitive::Polygon;
     std::vector<GraphicsVertex> vertices;
 };
@@ -146,20 +148,25 @@ struct VulkanPresentationResourcePlan {
     std::uint32_t command_pool_count = 1;
     std::uint32_t vertex_buffer_count = 1;
     std::uint32_t pixel_buffer_count = 1;
-    std::uint32_t descriptor_set_count = 1;
+    std::uint32_t descriptor_set_count = 2;
     std::uint32_t primitive_pipeline_count = 2;
-    std::uint32_t primitive_buffer_count = 1;
+    std::uint32_t primitive_buffer_count = 2;
     std::uint32_t synchronization_object_count = 3;
 };
 
 struct VulkanPrimitiveVertex {
     float x = 0.0f;
     float y = 0.0f;
+    float red = 0.0f;
+    float green = 0.0f;
+    float blue = 0.0f;
+    float alpha = 0.0f;
+    float u = 0.0f;
+    float v = 0.0f;
 };
 
 struct VulkanPrimitiveBatch {
     bool line = false;
-    std::uint32_t color15 = 0;
     std::vector<VulkanPrimitiveVertex> vertices;
 };
 
