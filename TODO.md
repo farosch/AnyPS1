@@ -85,6 +85,22 @@
 
 ## Video lowering
 
+- [ ] Replace synchronous GPU DMA with a resumable timing model. Gate block
+  transfers on GPUSTAT/DREQ, preserve MADR/BCR/CHCR between slices, and
+  defer DICR/I_STAT assertion until transfer completion. Keep a defensive
+  transfer limit only as an explicit malformed-state error.
+- [ ] Finish P1 partial A0 row flush semantics. GP1(01h) now terminates an
+  incomplete upload, but it must also preserve and commit the held
+  halfword/partial row behavior measured by the GPU variants being modeled.
+- [ ] Use display-range-derived dimensions in generated Windows output as
+  well as shared scanout. Preserve the current 640x480 host presentation
+  surface while sizing/sampling the guest viewport from GP1(06h)/(07h).
+- [ ] Record exact CRTC field/scanline timing independently of host frame
+  cadence, including PAL/NTSC alternating interlace lengths and VBlank level
+  behavior.
+- [ ] Add asynchronous GPU DMA and VBlank/IRQ scheduling to the generated
+  Windows runtime, matching the shared runtime event progression.
+
 - [ ] Drive GPU primitive draws through Vulkan directly. Vulkan now owns a
   complete live scanout upload/draw/present path, while GP0 primitives are
   still rasterized through the shared software VRAM path.
@@ -92,6 +108,21 @@
   overflow, division, color, and perspective edge cases. The shared Linux
   and generated Windows runtimes now use one implementation, but current
   coverage is synthetic conformance coverage rather than full hardware traces.
+
+## Relinker core
+
+- [ ] Implement nonzero MDEC RLE/YUV macroblock decoding through DMA1
+  output control `0x01000200`; zero-coefficient blocks already complete.
+- [ ] Implement shared BIOS `C0 SysInitMemory` function `0x08` and the
+  state/table setup it depends on.
+- [ ] Resolve FFVII indirect target zero at `0x8003D138` and classify the
+  original-layout/raw-disc overlay path separately from rebuilt track input.
+- [ ] Complete common timer/interrupt startup progression for Tony Hawk,
+  Castlevania, and Tekken before adding title-specific compatibility rules.
+- [ ] Verify PAD/MMIO input initialization during streamed Spyro sequences,
+  then continue through menu selection to the first gameplay frame.
+- [ ] Preserve explicitly unsupported COP0/GTE/BIOS/instruction states with
+  visible diagnostics; add coverage only when a real guest reaches them.
 
 ## Native audio
 
