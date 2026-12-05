@@ -1,6 +1,8 @@
 #include "host/GpuDma.h"
 #include "host/GpuRenderer.h"
+#include "host/DmaRuntime.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <iostream>
@@ -57,6 +59,24 @@ void test_status_and_timing()
     renderer.tick(3413u * 263u);
     require(renderer.frame_field == 0u,
             "GPU field did not alternate across consecutive frames");
+
+    anyps1::Ps1GpuRenderer ntsc_timing;
+    require(ntsc_timing.tick(
+                anyps1::HostTiming::ntsc_scanline_cycles *
+                anyps1::HostTiming::ntsc_active_scanlines) == 1u &&
+                ntsc_timing.in_vblank() &&
+                ntsc_timing.tick(
+                    anyps1::HostTiming::ntsc_scanline_cycles *
+                    (anyps1::HostTiming::ntsc_scanlines -
+                     anyps1::HostTiming::ntsc_active_scanlines)) == 0u,
+            "NTSC VBlank was coupled to presentation cadence");
+    anyps1::Ps1GpuRenderer pal_timing;
+    require(pal_timing.write_gp1(0x08000008u) == 0 &&
+                pal_timing.tick(
+                    anyps1::HostTiming::pal_scanline_cycles *
+                    anyps1::HostTiming::pal_active_scanlines) == 1u &&
+                pal_timing.in_vblank(),
+            "PAL CRTC cadence did not enter VBlank on its active scanline");
 
     renderer.write_gp1(0x08000001u);
     renderer.write_gp1(0x060C80280u);
@@ -184,6 +204,35 @@ void test_transfer_semantics()
                 renderer.upload_remaining == 0u &&
                 renderer.write_gp0(vram.data(), 0xE1000000u) == 0,
             "GP1 FIFO clear did not terminate an incomplete A0 upload");
+
+    std::fill(vram.begin(), vram.end(), 0u);
+    require(gpu_words(
+                renderer, vram.data(),
+                {0xA0000000u, 0x00010004u, 0x00020003u,
+                 0x22221111u}) == 0 &&
+                vram[4u + 1024u] == 0x1111u &&
+                vram[5u + 1024u] == 0x2222u,
+            "A0 upload did not retain its partial first row");
+    const unsigned partial_column = renderer.upload_column;
+    require(renderer.write_gp1(0x01000000u) == 0 &&
+                renderer.upload_remaining == 0u &&
+                renderer.upload_column == 0u &&
+                partial_column == 2u &&
+                vram[5u + 1024u] == 0x2222u &&
+                gpu_words(
+                    renderer, vram.data(),
+                    {0xE1000000u}) == 0,
+            "GP1 cancellation lost partial-row data or leaked a held halfword");
+
+    require(gpu_words(
+                renderer, vram.data(),
+                {0xA0000000u, 0x00020008u, 0x00010003u,
+                 0x44443333u, 0x66665555u}) == 0 &&
+                vram[8u + 2u * 1024u] == 0x3333u &&
+                vram[9u + 2u * 1024u] == 0x4444u &&
+                vram[10u + 2u * 1024u] == 0x5555u &&
+                vram[11u + 2u * 1024u] == 0u,
+            "odd A0 upload wrote its unused held halfword");
 }
 
 void test_status_reset_and_mode()
@@ -209,30 +258,144 @@ void test_gpu_dma()
     ram[2] = 0xE3000000u;
     std::vector<std::uint32_t> words;
     unsigned control = (1u << 24u) | (2u << 9u) | 1u;
-    unsigned transferred = 0;
-    unsigned nodes = 0;
-    require(anyps1::transfer_gpu_dma(
-                ram.data(), 0u, 0u, control, transferred,
+    unsigned address = 0u;
+    unsigned bcr = 0u;
+    anyps1::GpuDmaTransfer transfer;
+    unsigned nodes = 0u;
+    require(anyps1::begin_gpu_dma(
+                transfer, address, bcr, control) == 0 &&
+            (control & 0x01000000u) != 0u,
+            "resumable linked-list GPU DMA did not start");
+    require(anyps1::step_gpu_dma(
+                ram.data(), transfer, address, bcr, control,
+                anyps1::gpu_dma_words_per_slice,
+                anyps1::gpu_dma_nodes_per_slice,
+                true, nodes,
                 [&words](unsigned word) {
                     words.push_back(word);
                     return 0;
-                },
-                &nodes) == 0,
+                }) == 0,
             "linked-list GPU DMA failed");
-    require(transferred == 2u && nodes == 1u &&
+    require(transfer.words == 2u && transfer.nodes == 1u &&
                 words.size() == 2u,
             "linked-list GPU DMA payload was truncated");
     require((control & 0x11000000u) == 0u,
             "completed GPU DMA retained busy bits");
 
     control = (1u << 24u) | (2u << 9u) | 1u;
-    transferred = 0u;
-    require(anyps1::transfer_gpu_dma(
-                ram.data(), 0x00ffffffu, 0u, control, transferred,
-                [](unsigned) { return 17; }) == 0 &&
-                transferred == 0u &&
+    address = 0x00ffffffu;
+    transfer.reset();
+    require(anyps1::begin_gpu_dma(
+                transfer, address, bcr, control) == 0 &&
+                !transfer.active &&
+                transfer.words == 0u &&
                 (control & 0x11000000u) == 0u,
             "empty 0xFFFFFF linked list did not complete");
+
+    address = 0u;
+    bcr = 0u;
+    control = (1u << 24u) | (2u << 9u) | 1u;
+    require(anyps1::begin_gpu_dma(
+                transfer, address, bcr, control) == 0 &&
+            anyps1::step_gpu_dma(
+                ram.data(), transfer, address, bcr, control,
+                1u, 1u, false, nodes,
+                [](unsigned) { return 17; }) == 0 &&
+                transfer.active &&
+                transfer.words == 0u,
+            "GPU DMA advanced without DREQ");
+
+    control = (1u << 24u) | (3u << 9u) | 1u;
+    address = 2u;
+    require(anyps1::begin_gpu_dma(
+                transfer, address, bcr, control) == 17 &&
+                !transfer.active,
+            "malformed GPU DMA state was not rejected explicitly");
+
+    ram.fill(0);
+    for (unsigned index = 0u; index < 100u; ++index)
+        ram[index] = 0xE1000000u + index;
+    std::vector<std::uint32_t> block_words;
+    address = 0u;
+    bcr = 100u;
+    control = (1u << 24u) | (0u << 9u) | 1u;
+    require(anyps1::begin_gpu_dma(
+                transfer, address, bcr, control) == 0,
+            "GPU block DMA did not start");
+    const int block_status = anyps1::step_gpu_dma(
+                ram.data(), transfer, address, bcr, control,
+                64u, 1u, true, nodes,
+                [&block_words](unsigned word) {
+                    block_words.push_back(word);
+                    return 0;
+                });
+    require(block_status == 0 &&
+                transfer.active,
+            "first resumable GPU DMA slice did not remain active");
+    require(
+                transfer.words == 64u &&
+                address == 64u * 4u &&
+                bcr == 100u - 64u &&
+                (control & 0x01000000u) != 0u,
+            "GPU block DMA did not preserve resumable register state");
+    require(anyps1::step_gpu_dma(
+                ram.data(), transfer, address, bcr, control,
+                64u, 1u, true, nodes,
+                [&block_words](unsigned word) {
+                    block_words.push_back(word);
+                    return 0;
+                }) == 0 &&
+                !transfer.active &&
+                transfer.words == 100u &&
+                block_words.size() == 100u &&
+                (control & 0x11000000u) == 0u,
+            "GPU block DMA did not finish at an exact slice boundary");
+
+    address = 0u;
+    bcr = 2u;
+    control = (1u << 24u) | 1u;
+    require(anyps1::begin_gpu_dma(
+                transfer, address, bcr, control) == 0 &&
+            anyps1::step_gpu_dma(
+                ram.data(), transfer, address, bcr, control,
+                2u, 0u, true, nodes,
+                [](unsigned) { return 0; }) == 0 &&
+                !transfer.active &&
+                transfer.words == 2u,
+            "block GPU DMA incorrectly consumed the linked-list budget");
+
+    std::array<std::uint16_t, 1024u * 512u> vram{};
+    anyps1::Ps1GpuRenderer renderer;
+    renderer.write_gp1(0x04000002u);
+    require(gpu_words(
+                renderer, vram.data(), {0x20FF0000u}) == 0 &&
+                renderer.packet_words == 1u &&
+                (renderer.status() & 0x02000000u) != 0u,
+            "DREQ deasserted between resumable DMA GP0 packet words");
+
+    anyps1::DmaRuntime dma;
+    std::uint32_t interrupt_status = 0u;
+    dma.write_interrupt_control(
+        (1u << 23u) | (1u << 18u), interrupt_status);
+    dma.complete(2u, interrupt_status);
+    require(dma.dma_channel_completed[2u] &&
+                dma.read_interrupt_control() & 0x84000000u &&
+                interrupt_status & 8u &&
+                dma.dma_channel_words[2u] == 0u,
+            "DICR GPU completion did not preserve IRQ and count state");
+    anyps1::GpuDmaTransfer active_reset;
+    control = (1u << 24u) | (2u << 9u) | 1u;
+    address = 0u;
+    require(anyps1::begin_gpu_dma(
+                active_reset, address, bcr, control) == 0 &&
+                active_reset.active,
+            "GPU DMA reset test did not start");
+    dma.gpu_dma_transfer = active_reset;
+    dma.dma_channel_chcr[2u] = control;
+    dma.cancel(2u);
+    require(!dma.gpu_dma_transfer.active &&
+                (dma.dma_channel_chcr[2u] & 0x11000000u) == 0u,
+            "GPU reset did not cancel active DMA state");
 }
 
 }

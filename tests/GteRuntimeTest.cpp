@@ -26,6 +26,9 @@ void identity(std::uint32_t (&control)[32])
     control[2] = 0x00001000u;
     control[3] = 0u;
     control[4] = 0x00001000u;
+    control[5] = 0u;
+    control[6] = 0u;
+    control[7] = 0u;
 }
 
 void require(bool condition, const char* message)
@@ -76,6 +79,46 @@ int main()
                 static_cast<std::int32_t>(data[10]) == -2 &&
                 data[11] == 1u,
             "OP cross product failed");
+
+    control[0] = 0x7fff7fffu;
+    control[1] = 0x00007fffu;
+    control[2] = 0x7fff7fffu;
+    control[3] = 0x00007fffu;
+    control[4] = 0x7fff7fffu;
+    control[5] = 0x7fffffffu;
+    control[6] = 0x7fffffffu;
+    control[7] = 0x7fffffffu;
+    data[0] = 0x7fff7fffu;
+    data[1] = 0x7fffu;
+    require(execute(cop2(0x12u), data, control) == 1,
+            "hardware-edge MVMVA failed");
+    require((control[31] &
+                 ((1u << 19) | (1u << 20) | (1u << 21))) != 0u &&
+                (control[31] & (1u << 31)) != 0u,
+            "MAC positive overflow was not accumulated");
+
+    identity(control);
+    data[0] = 0xffff0001u;
+    data[1] = 0u;
+    data[6] = 0u;
+    control[26] = 100u;
+    require(execute(cop2(0x01u) | (1u << 19), data, control) == 1 &&
+                data[14] == 0xfc0003ffu,
+            "RTPS zero-depth division saturation failed");
+    require((control[31] & (1u << 15)) != 0u &&
+                (control[31] & (1u << 14)) != 0u,
+            "RTPS division error flags missing");
+
+    data[8] = 4096u;
+    data[9] = data[10] = data[11] = 4096u;
+    data[6] = 0x00408020u;
+    require(execute(cop2(0x3du), data, control) == 1 &&
+                (data[22] & 0x00ffffffu) == 0x00ffffffu,
+            "GPF RGB saturation failed");
+    require((control[31] &
+                 ((1u << 25) | (1u << 26) | (1u << 27))) != 0u &&
+                (control[31] & (1u << 31)) != 0u,
+            "GPF RGB overflow flags missing");
 
     data[2] = 0x00060005u;
     data[3] = 7u;
@@ -139,6 +182,9 @@ int main()
     control[18] = 0u;
     control[19] = 0x3000u;
     control[20] = 0u;
+    control[21] = 0x00007000u;
+    control[22] = 0x00006000u;
+    control[23] = 0x00005000u;
     require(execute(cop2(0x1eu) | (1u << 19), data, control) == 1,
             "NCS failed");
     require(data[22] == 0x181008u,
@@ -146,6 +192,9 @@ int main()
     require(data[9] == 128u && data[10] == 256u &&
                 data[11] == 384u,
             "NCS color-matrix result failed");
+    require(execute(cop2(0x1bu) | (1u << 19), data, control) == 1 &&
+                data[22] == 0x181008u,
+            "NCCS incorrectly included far-color depth terms");
 
     data[16] = 100u;
     data[17] = 200u;

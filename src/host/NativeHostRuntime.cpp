@@ -1096,6 +1096,11 @@ NativeHostLoopRuntime::take_pending_bios_event_callback()
     return impl_->devices.bios_events.take_pending_event_callback();
 }
 
+void NativeHostLoopRuntime::reset_bios_state()
+{
+    impl_->devices.bios_events = {};
+}
+
 std::uint32_t NativeHostLoopRuntime::read(std::uint32_t address)
 {
     return address >= 0x1F801C00u && address < 0x1F801E00u
@@ -1177,7 +1182,8 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     }
     impl_->devices.set_controller_state(
         static_cast<std::uint32_t>(impl_->input_state.buttons));
-    impl_->devices.tick(cycles);
+    const int device_status = impl_->devices.tick(cycles);
+    if (device_status != 0) return device_status;
     for (int slot = 0; slot < 2; ++slot) {
         if (impl_->devices.joy_port.take_card_dirty(
                 static_cast<unsigned>(slot))) {

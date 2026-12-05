@@ -159,6 +159,7 @@ enum class Ps1BiosEffect {
     CardStatus,
     InitializeDevice96,
     InitializeBu,
+    InitializeMemory,
     InitializePad,
     InitializeTimer,
     EnableTimer,

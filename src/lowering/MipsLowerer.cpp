@@ -712,7 +712,9 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 plan.leaders.insert(address + 8u);
                 work.push(address + 8u);
             }
-        } else if (!jr && !jalr && !stop) {
+        } else if (!jr && !jalr && !stop &&
+                   plan.delay_slots.find(address) ==
+                       plan.delay_slots.end()) {
             plan.leaders.insert(address + 4u);
             work.push(address + 4u);
         }
@@ -913,6 +915,10 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                         added = true;
                     }
                 }
+            }
+            if (plan.delay_slots.find(address) !=
+                plan.delay_slots.end()) {
+                continue;
             }
             const std::uint32_t next = address + 4u;
             if (next >= plan.load_address + plan.file_size) continue;

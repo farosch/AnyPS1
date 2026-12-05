@@ -559,6 +559,36 @@ int main()
         if (c0_timer.kind != anyps1::Ps1BiosCallKind::C0InitRCnt) {
             throw std::runtime_error("C0 InitRCnt BIOS call mapping failed");
         }
+        const anyps1::Ps1BiosCallPlan c0_init_memory =
+            anyps1::map_ps1_bios_call(0xC0u, 0x08u);
+        const anyps1::Ps1BiosExecutionPlan c0_init_memory_plan =
+            anyps1::build_ps1_bios_execution_plan(0xC0u, 0x08u);
+        const anyps1::Ps1BiosSemanticPlan c0_init_memory_semantics =
+            anyps1::describe_ps1_bios_call(0xC0u, 0x08u);
+        if (c0_init_memory.kind !=
+                anyps1::Ps1BiosCallKind::C0SysInitMemory ||
+            c0_init_memory_plan.effect !=
+                anyps1::Ps1BiosEffect::InitializeMemory ||
+            c0_init_memory_semantics.state !=
+                anyps1::Ps1BiosSemanticState::Implemented) {
+            throw std::runtime_error(
+                "C0 SysInitMemory BIOS plan was not implemented");
+        }
+        bios_table_ram.assign(bios_table_ram.size(), 0xFFFFFFFFu);
+        if (!bios_tables.initialize_system(
+                bios_table_ram.data(), bios_table_ram.size()) ||
+            bios_table_ram[
+                (anyps1::BiosTableRuntime::a0_table_address &
+                 0x1FFFFFFFu) >> 2u] != 0xA0001000u ||
+            bios_table_ram[
+                ((anyps1::BiosTableRuntime::b0_table_address &
+                  0x1FFFFFFFu) >> 2u)] != 0xB0001000u ||
+            bios_table_ram[
+                ((anyps1::BiosTableRuntime::c0_table_address &
+                  0x1FFFFFFFu) >> 2u)] != 0xC0001000u) {
+            throw std::runtime_error(
+                "C0 SysInitMemory did not initialize all BIOS tables");
+        }
         const anyps1::Ps1BiosCallPlan c0_change_clear =
             anyps1::map_ps1_bios_call(0xC0u, 0x0Au);
         if (c0_change_clear.kind != anyps1::Ps1BiosCallKind::C0ChangeClearRCnt) {
@@ -817,7 +847,8 @@ int main()
                 devices.write(0x1F801824u, 0x60000000u) ||
                 devices.read(0x1F801824u) != 0x90040000u ||
                 devices.write(0x1F801824u, 0x80000000u) ||
-                devices.write(0x1F801820u, 0x20000001u) == 0) {
+                devices.write(0x1F801820u, 0x20000001u) != 0 ||
+                devices.write(0x1F801824u, 0xe0000000u)) {
                 throw std::runtime_error("MDEC control was echoed as status or a command was dropped");
             }
             std::array<unsigned, 32> table{};
@@ -862,6 +893,131 @@ int main()
                     throw std::runtime_error(
                         "MDEC zero-block output was not zero");
                 }
+            }
+            {
+                const auto configure_mdec =
+                    [](anyps1::MdecPort& decoder) {
+                        decoder.write_control(0xe0000000u);
+                        if (decoder.write_word(0x40000001u) != 0)
+                            throw std::runtime_error(
+                                "MDEC quantization command was rejected");
+                        for (unsigned index = 0u; index < 32u; ++index) {
+                            if (decoder.write_word(0x01010101u) != 0)
+                                throw std::runtime_error(
+                                    "MDEC quantization data was rejected");
+                        }
+                        if (decoder.write_word(0x60000000u) != 0)
+                            throw std::runtime_error(
+                                "MDEC scale command was rejected");
+                        for (unsigned index = 0u; index < 32u; ++index) {
+                            const unsigned low = static_cast<std::uint16_t>(
+                                anyps1::MdecPort::default_scale[index * 2u]);
+                            const unsigned high =
+                                static_cast<std::uint16_t>(
+                                    anyps1::MdecPort::default_scale[
+                                        index * 2u + 1u]);
+                            if (decoder.write_word(low | (high << 16u)) != 0)
+                                throw std::runtime_error(
+                                    "MDEC scale data was rejected");
+                        }
+                    };
+                const auto decode_mono =
+                    [&](anyps1::MdecPort& decoder,
+                        unsigned command,
+                        const std::vector<unsigned>& words,
+                        unsigned output_words,
+                        std::vector<unsigned>& output) {
+                        configure_mdec(decoder);
+                        if (decoder.write_word(command) != 0)
+                            throw std::runtime_error(
+                                "MDEC nonzero command was rejected");
+                        for (const unsigned word : words) {
+                            if (decoder.write_word(word) != 0)
+                                throw std::runtime_error(
+                                    "MDEC RLE stream was rejected");
+                        }
+                        if (!decoder.decode_ready ||
+                            decoder.output_word_count != output_words)
+                            throw std::runtime_error(
+                                "MDEC did not finish the compressed block");
+                        output.assign(output_words, 0u);
+                        if (decoder.transfer_output(
+                                0x01000200u, 0u,
+                                output_words, output.data()) != 0)
+                            throw std::runtime_error(
+                                "MDEC decoded DMA output was rejected");
+                    };
+
+                anyps1::MdecPort mono4;
+                std::vector<unsigned> mono_output;
+                decode_mono(
+                    mono4, 0x20000001u,
+                    {0xfe000040u}, 8u, mono_output);
+                if ((mono_output[0u] & 0xfu) != 9u ||
+                    mono4.decode_output_block_count != 1u)
+                    throw std::runtime_error(
+                        "MDEC 4-bit mono packing or DMA counters failed");
+
+                anyps1::MdecPort mono8;
+                decode_mono(
+                    mono8, 0x2c000002u,
+                    {0x04010401u, 0xfe00fe00u},
+                    16u, mono_output);
+                if (((mono_output[0u] & 0xffu) & 0x80u) != 0u ||
+                    mono8.status & 0x08000000u)
+                    throw std::runtime_error(
+                        "MDEC signed RLE 8-bit packing or status failed");
+
+                anyps1::MdecPort color15;
+                configure_mdec(color15);
+                if (color15.write_word(0x3a000006u) != 0)
+                    throw std::runtime_error(
+                        "MDEC colored 15-bit command was rejected");
+                for (unsigned index = 0u; index < 6u; ++index) {
+                    const unsigned dc =
+                        index >= 2u ? 100u : 0u;
+                    if (color15.write_word(
+                            0xfe000000u | dc) != 0)
+                        throw std::runtime_error(
+                            "MDEC colored RLE stream was rejected");
+                }
+                std::vector<unsigned> color_output(128u);
+                if (color15.output_word_count != 128u ||
+                    color15.transfer_output(
+                        0x01000200u, 0u, 0x00040020u,
+                        color_output.data()) != 0 ||
+                    static_cast<std::uint16_t>(
+                        color_output[0u]) != 0xce73u)
+                    throw std::runtime_error(
+                        "MDEC 15-bit color conversion or bit15 failed");
+
+                anyps1::MdecPort color24;
+                configure_mdec(color24);
+                if (color24.write_word(0x30000006u) != 0)
+                    throw std::runtime_error(
+                        "MDEC colored 24-bit command was rejected");
+                for (unsigned index = 0u; index < 6u; ++index) {
+                    if (color24.write_word(
+                            0xfe000000u |
+                            (index >= 2u ? 100u : 0u)) != 0)
+                        throw std::runtime_error(
+                            "MDEC colored 24-bit RLE was rejected");
+                }
+                color_output.resize(192u);
+                if (color24.output_word_count != 192u ||
+                    color24.transfer_output(
+                        0x01000200u, 0u, 0x00060020u,
+                        color_output.data()) != 0 ||
+                    (color_output[0u] & 0x00ffffffu) != 0x00999999u)
+                    throw std::runtime_error(
+                        "MDEC 24-bit RGB packing failed");
+
+                anyps1::MdecPort truncated;
+                configure_mdec(truncated);
+                if (truncated.write_word(0x3a000001u) != 0 ||
+                    truncated.write_word(0xfe000064u) == 0)
+                    throw std::runtime_error(
+                        "MDEC truncated colored stream was not rejected");
             }
             devices.set_controller_state(0x5F7Fu);
             std::array<std::uint8_t, 264u> pad_ram{};
@@ -1774,6 +1930,7 @@ int main()
                 std::vector<std::uint32_t> waiting_ram(0x200u, 0u);
                 waiting_ram[0] = 0x00800001u;
                 waiting_ram[1] = 0xE3000000u;
+                devices.write(0x1F801814u, 0x04000002u);
                 devices.write(0x1F8010A0u, 0u);
                 devices.write(0x1F8010A4u, 0u);
                 if (devices.write(
@@ -1788,6 +1945,7 @@ int main()
                         0x1F8010F0u, 0x00000800u,
                         waiting_ram.data()) != 0 ||
                     devices.dma_channel_waiting[2u] ||
+                    devices.gpu_dma_transfer.active ||
                     !devices.dma_channel_completed_value(2u)) {
                     throw std::runtime_error(
                         "DPCR enable did not resume waiting DMA2");
@@ -1956,7 +2114,9 @@ int main()
                 std::vector<std::uint32_t> cycle_ram(524288u, 0u);
                 cycle_ram[0x100u >> 2u] = 0x01000000u | 0x100u;
                 cycle_ram[0x104u >> 2u] = 0u;
-                if (devices.execute_dma_channel(2u, cycle_ram.data()) != 17) {
+                devices.write(0x1F801814u, 0x04000002u);
+                if (devices.execute_dma_channel(
+                        2u, cycle_ram.data()) != 17) {
                     throw std::runtime_error(
                         "linked-list DMA chain did not reject an out-of-bounds header");
                 }
@@ -2012,6 +2172,7 @@ int main()
                 devices.write(0x1F8010A4u, 0x00010001u);
                 devices.write(0x1F8010A8u, 0x01000401u);
                 if (devices.execute_dma_channel(2u, dma_ram.data()) != 0 ||
+                    devices.tick_gpu_dma() != 0 ||
                     !devices.dma_channel_completed_value(2u)) {
                     throw std::runtime_error(
                         "bounded DMA2 linked-list completion failed");
@@ -2086,8 +2247,10 @@ int main()
                     vram_writes_before_rejected_dma) {
                 throw std::runtime_error("DMA started with CHCR start bit clear");
             }
+            devices.gpu_write(0x1F801814u, 0x04000002u);
             devices.write(0x1F8010A8u, 0x01000401u);
             if (devices.execute_dma_channel(2u, dma_ram.data()) != 0 ||
+                devices.tick_gpu_dma() != 0 ||
                 devices.gpu_vram_write_count_value() < 1u ||
                 devices.gpu_vram_data()[32u * 1024u + 32u] != 0xABCDu) {
                 throw std::runtime_error("native linked-list DMA did not write VRAM");
@@ -2114,7 +2277,8 @@ int main()
             devices.write(0x1F8010A0u, 0x00000200u);
             devices.write(0x1F8010A4u, 0x00010004u);
             devices.write(0x1F8010A8u, 0x01000001u);
-            if (devices.execute_dma_channel(2u, block_ram.data()) != 0) {
+            if (devices.execute_dma_channel(2u, block_ram.data()) != 0 ||
+                devices.tick_gpu_dma() != 0) {
                 throw std::runtime_error("native block DMA execution failed");
             }
             if (devices.gpu_vram_data()[64u * 1024u + 64u] != 0xABCDu) {

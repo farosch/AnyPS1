@@ -228,6 +228,10 @@ void MipsLinuxLowerer::lower(
                 source << "1:\n";
             }
         }
+        if (jr || jalr) {
+            source << "movl " << rs * 4 << "(%r12), %r14d\n";
+            source << "movl 124(%r12), %r13d\n";
+        }
         if (mips_has_delay_slot(ir)) {
             const std::uint32_t delay_address = address + 4;
             std::uint32_t delay_instruction = 0u;
@@ -389,7 +393,34 @@ void MipsLinuxLowerer::lower(
                         source << "jmp 3f\n4:\n";
                         source << "movl $0, 8(%r12)\n3:\n";
                     } else {
-                        source << "movl $0, 8(%r12)\n";
+                        const std::uint32_t c0_function =
+                            (jump_target & 0x00FFFFFFu) >=
+                                    BiosTableRuntime::bios_stub_vector_offset
+                                ? ((jump_target & 0x00FFFFFFu) -
+                                   BiosTableRuntime::bios_stub_vector_offset) /
+                                      4u
+                                : 0u;
+                        const bool known_c0_function =
+                            (jump_target & 0x00FFFFFFu) >=
+                            BiosTableRuntime::bios_stub_vector_offset;
+                        if (build_ps1_bios_execution_plan(
+                                0xC0u, c0_function).effect ==
+                            Ps1BiosEffect::InitializeMemory) {
+                            source << "leaq ram(%rip), %rdi\n";
+                            source << "call "
+                                      "anyps1_host_loop_bios_sys_init_memory\n";
+                            source << "movl %eax, 8(%r12)\n";
+                            source << "jmp 3f\n";
+                        } else if (!known_c0_function) {
+                            source << "cmpl $0x08, %eax\n";
+                            source << "jne 2f\n";
+                            source << "leaq ram(%rip), %rdi\n";
+                            source << "call "
+                                      "anyps1_host_loop_bios_sys_init_memory\n";
+                            source << "movl %eax, 8(%r12)\n";
+                            source << "jmp 3f\n2:\n";
+                        }
+                        source << "movl $0, 8(%r12)\n3:\n";
                     }
                     source << "movl $"
                            << ((jump_target & 0xFF000000u) == 0xB0000000u
@@ -456,11 +487,11 @@ void MipsLinuxLowerer::lower(
             if (rs == 31) {
                 source << "movl $" << address << ", trace_source_pc(%rip)\n";
                 source << "movl $31, trace_target_register(%rip)\n";
-                source << "movl 124(%r12), %eax\n";
+                source << "movl %r14d, %eax\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
                 source << "movl native_call_depth(%rip), %eax\n";
                 source << "movl %eax, trace_stack_depth(%rip)\n";
-                source << "movl 124(%r12), %eax\n";
+                source << "movl %r14d, %eax\n";
                 source << "cmpl $0, native_call_depth(%rip)\n";
                 source << "je jr_ra_dispatch_" << std::hex << address
                        << std::dec << "\n";
@@ -469,25 +500,25 @@ void MipsLinuxLowerer::lower(
                 source << "addl native_call_depth(%rip), %eax\n";
                 source << "decl %eax\n";
                 source << "movl native_call_expected_ra(,%rax,4), %eax\n";
-                source << "cmpl %eax, 124(%r12)\n";
+                source << "cmpl %eax, %r14d\n";
                 source << "jne jr_ra_dispatch_" << std::hex << address
                        << std::dec << "\n";
                 source << "decl native_call_depth(%rip)\n";
                 source << "ret\n";
                 source << "jr_ra_dispatch_" << std::hex << address
                        << std::dec << ":\n";
-                source << "movl 124(%r12), %eax\n";
+                source << "movl %r14d, %eax\n";
                 source << "jmp indirect_jump\n";
             } else {
                 source << "movl $" << address << ", trace_source_pc(%rip)\n";
                 source << "movl $" << rs << ", trace_target_register(%rip)\n";
-                source << "movl " << rs * 4 << "(%r12), %eax\n";
+                source << "movl %r14d, %eax\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
                 source << "movl irq_active(%rip), %eax\n";
                 source << "shll $8, %eax\n";
                 source << "addl native_call_depth(%rip), %eax\n";
                 source << "movl %eax, trace_stack_depth(%rip)\n";
-                source << "movl " << rs * 4 << "(%r12), %eax\n";
+                source << "movl %r14d, %eax\n";
                 source << "pushq %rax\n";
                 std::uint32_t delay_instruction = 0u;
                 if (read_mips_planned_word(
@@ -912,9 +943,18 @@ void MipsLinuxLowerer::lower(
                        std::uint32_t function) {
                         output << "cmpl $0x" << std::hex << function
                                << std::dec << ", %ecx\n";
-                        if (function == 0x0Au) output << "nop\n";
-                        output << "movl $0, 8(%r12)\n";
-                        output << "je bios_dynamic_return\n";
+                        if (build_ps1_bios_execution_plan(
+                                0xC0u, function).effect ==
+                            Ps1BiosEffect::InitializeMemory) {
+                            output << "jne 1f\n";
+                            output << "leaq ram(%rip), %rdi\n";
+                            output << "call anyps1_host_loop_bios_sys_init_memory\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n1:\n";
+                        } else {
+                            output << "movl $0, 8(%r12)\n";
+                            output << "je bios_dynamic_return\n";
+                        }
                     },
                     [](std::ofstream& output, std::uint32_t) {
                         output << "jmp unsupported_bios_exit\n";
@@ -924,7 +964,7 @@ void MipsLinuxLowerer::lower(
                 source << "movl bios_dispatch_function(%rip), %esi\n";
                 source << "movl 8(%r12), %edx\n";
                 source << "call anyps1_host_loop_trace_bios_result\n";
-                source << "movl 124(%r12), %eax\n";
+                source << "movl %r13d, %eax\n";
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
                 source << "cmpl $0, native_call_depth(%rip)\n";
@@ -945,7 +985,7 @@ void MipsLinuxLowerer::lower(
                 source << "movl bios_dispatch_function(%rip), %esi\n";
                 source << "xorl %edx, %edx\n";
                 source << "call anyps1_host_loop_trace_bios_result\n";
-                source << "movl 124(%r12), %eax\n";
+                source << "movl %r13d, %eax\n";
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
                 source << "cmpl $0, native_call_depth(%rip)\n";
@@ -972,7 +1012,10 @@ void MipsLinuxLowerer::lower(
             const std::string preserve_return_label =
                 "bios_jalr_preserve_return" + suffix.str();
             const std::string dispatch_label = "jalr_dispatch" + suffix.str();
-            source << "movl " << rs * 4 << "(%r12), %eax\n";
+            if (rd == 31u) {
+                source << "movl $" << address + 8u << ", %r13d\n";
+            }
+            source << "movl %r14d, %eax\n";
             source << "pushq %rax\n";
             std::uint32_t delay_instruction = 0u;
             if (read_mips_planned_word(
@@ -1384,12 +1427,23 @@ void MipsLinuxLowerer::lower(
                 [](std::ofstream& output, std::uint32_t) {
                     output << "movl bios_dispatch_function(%rip), %ecx\n";
                 },
-                [&return_label](std::ofstream& output,
-                                std::uint32_t,
-                                std::uint32_t function) {
+                [&return_label, &preserve_return_label](
+                    std::ofstream& output,
+                    std::uint32_t,
+                    std::uint32_t function) {
                     output << "cmpl $0x" << std::hex << function
-                           << std::dec << ", %ecx\nje "
-                           << return_label << "\n";
+                           << std::dec << ", %ecx\n";
+                    if (build_ps1_bios_execution_plan(
+                            0xC0u, function).effect ==
+                        Ps1BiosEffect::InitializeMemory) {
+                        output << "jne 1f\n";
+                        output << "leaq ram(%rip), %rdi\n";
+                        output << "call anyps1_host_loop_bios_sys_init_memory\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label << "\n1:\n";
+                    } else {
+                        output << "je " << return_label << "\n";
+                    }
                 },
                 [](std::ofstream& output, std::uint32_t) {
                     output << "jmp unsupported_bios_exit\n";

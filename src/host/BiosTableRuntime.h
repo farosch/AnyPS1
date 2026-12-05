@@ -84,6 +84,19 @@ struct BiosTableRuntime {
         }
         return address;
     }
+
+    bool initialize_system(
+        uint32_t* ram,
+        size_t ram_word_count)
+    {
+        for (bool& state : initialized) state = false;
+        const uint32_t a0 = initialize(0xA0u, ram, ram_word_count);
+        const uint32_t b0 = initialize(0xB0u, ram, ram_word_count);
+        const uint32_t c0 = initialize(0xC0u, ram, ram_word_count);
+        return a0 == a0_table_address &&
+            b0 == b0_table_address &&
+            c0 == c0_table_address;
+    }
 };
 
 }

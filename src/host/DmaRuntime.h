@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "host/GpuDma.h"
 
 namespace anyps1 {
 
@@ -17,6 +18,7 @@ struct DmaRuntime {
     uint32_t dma_control = 0x07654321u;
     bool dma_control_valid = false;
     uint32_t dma_interrupt_control = 0u;
+    GpuDmaTransfer gpu_dma_transfer;
 
     static bool handles(uint32_t address)
     {
@@ -85,6 +87,7 @@ struct DmaRuntime {
     {
         const uint32_t channel = channel_for(address);
         if (channel >= 7u) return 17;
+        if (channel == 2u && gpu_dma_transfer.active) return 17;
         ++dma_write_count;
         const uint32_t offset = register_for(address);
         if (offset == 0u)
@@ -131,6 +134,15 @@ struct DmaRuntime {
         dma_channel_completed[channel] = true;
         dma_interrupt_control |= 1u << (24u + channel);
         if (interrupt_requested()) interrupt_status |= 8u;
+    }
+
+    void cancel(uint32_t channel)
+    {
+        if (channel >= 7u) return;
+        dma_channel_chcr[channel] &= ~0x11000000u;
+        dma_channel_waiting[channel] = false;
+        dma_channel_completed[channel] = false;
+        if (channel == 2u) gpu_dma_transfer.reset();
     }
 
     int transfer_otc(

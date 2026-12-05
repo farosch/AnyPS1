@@ -163,6 +163,22 @@ class LoweringInventoryTest(unittest.TestCase):
             ).read_text(encoding="utf-8"),
             "C++ lowering must use shared control-flow classification",
         )
+        for diagnostic in (
+            "unsupported_cop0_word=",
+            "unsupported_cop2_word=",
+            "unsupported_bios_vector=",
+            "unsupported_instruction_pc=",
+        ):
+            self.assertIn(
+                diagnostic,
+                windows_text,
+                f"Windows runtime must report reached {diagnostic} explicitly",
+            )
+        self.assertIn(
+            "unsupported_instruction_exit:",
+            linux_text,
+            "Linux runtime must retain explicit unsupported-instruction exit",
+        )
         self.assertIn(
             "NativeRuntimeCadence::host_slice_cycles",
             (
@@ -184,7 +200,7 @@ class LoweringInventoryTest(unittest.TestCase):
             "GPU DMA lowering must cover linked-list mode",
         )
         self.assertIn(
-            "address >= 0x200000u",
+            "transfer.address >= 0x00200000u",
             dma_header,
             "GPU DMA lowering must reject RAM addresses outside PS1 RAM",
         )

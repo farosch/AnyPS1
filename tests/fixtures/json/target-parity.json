@@ -71,6 +71,7 @@
   },
   "host": [
     "anyps1_host_loop_controller_state",
+    "anyps1_host_loop_bios_sys_init_memory",
     "anyps1_host_loop_pad_init",
     "anyps1_host_loop_pad_start",
     "anyps1_host_loop_pad_stop",
@@ -105,6 +106,7 @@
       {"vector": "b0", "function": "4a", "semantics": "initialize-card-state"},
       {"vector": "b0", "function": "4b", "semantics": "initialize-card-state"},
       {"vector": "b0", "function": "4c", "semantics": "initialize-card-state"},
+      {"vector": "c0", "function": "08", "semantics": "initialize-bios-vector-tables-and-kernel-state"},
       {"vector": "c0", "function": "39", "semantics": "host-counter-or-cache-state"}
     ],
     "unsupported": [

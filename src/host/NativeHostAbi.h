@@ -16,6 +16,8 @@ std::uint32_t anyps1_host_loop_controller_state();
 std::uint32_t anyps1_host_loop_bios_table(
     std::uint32_t vector,
     std::uint32_t* ram);
+std::uint32_t anyps1_host_loop_bios_sys_init_memory(
+    std::uint32_t* ram);
 int anyps1_host_loop_pad_init(
     std::uint32_t buffer1,
     std::uint32_t size1,

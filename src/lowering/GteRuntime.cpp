@@ -212,16 +212,22 @@ struct Gte {
         const std::int64_t z = ir_value(3);
         const std::int64_t h = static_cast<std::uint16_t>(c[26]);
         const std::int64_t divisor = z > 0 ? z : 1;
-        std::int64_t x = (static_cast<std::int64_t>(s32(c[24])) +
-                          ((h * ir_value(1)) << 16) / divisor) >> 16;
-        std::int64_t y = (static_cast<std::int64_t>(s32(c[25])) +
-                          ((h * ir_value(2)) << 16) / divisor) >> 16;
+        auto project_component = [=](std::int64_t coordinate) {
+            const std::int64_t magnitude =
+                clamp64(-0x20000, 0x1ffff,
+                        (h * coordinate) / divisor);
+            return (z <= 0
+                        ? coordinate < 0 ? -0x20000 : 0x1ffff
+                        : magnitude);
+        };
+        const std::int64_t x = (
+            static_cast<std::int64_t>(s32(c[24])) +
+            (project_component(ir_value(1)) << 16)) >> 16;
+        const std::int64_t y = (
+            static_cast<std::int64_t>(s32(c[25])) +
+            (project_component(ir_value(2)) << 16)) >> 16;
         if (z <= 0 || h >= z * 2) {
             flag(kFlagDivision);
-        }
-        if (z <= 0) {
-            x = ir_value(1) < 0 ? -32768 : 32767;
-            y = ir_value(2) < 0 ? -32768 : 32767;
         }
         push_xy(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
         push_z(static_cast<std::int32_t>(
@@ -454,14 +460,14 @@ bool execute(std::uint32_t instruction, std::uint32_t* data, std::uint32_t* cont
         gte.normal_color(0, true, false, false);
         break;
     case 0x1b: // NCCS
-        gte.normal_color(0, false, false, true);
+        gte.normal_color(0, false, false, false);
         break;
     case 0x14: // CDP
         gte.color_product(true);
         break;
     case 0x1c: // CC
         gte.transform(16, 3, 1, sf, lm);
-        gte.color_product(true);
+        gte.color_product(false);
         break;
     case 0x1e: // NCS
         gte.normal_color(0, false, false, false);
@@ -473,7 +479,7 @@ bool execute(std::uint32_t instruction, std::uint32_t* data, std::uint32_t* cont
         gte.color_product(false);
         break;
     case 0x1f: // NCCT
-        gte.normal_color(0, true, false, true);
+        gte.normal_color(0, true, false, false);
         break;
     case 0x2b: // DCCT
         for (unsigned i = 0; i != 3; ++i) gte.color_product(true);

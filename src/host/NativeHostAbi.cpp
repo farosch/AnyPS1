@@ -187,6 +187,22 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_bios_table(
     return address;
 }
 
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_bios_sys_init_memory(
+    std::uint32_t* ram)
+{
+    if (!native_bios_tables.initialize_system(
+            ram, 0x200000u / 4u)) {
+        std::fprintf(
+            stderr,
+            "host_runtime_error=cannot initialize BIOS system memory\n");
+        return 0xffffffffu;
+    }
+    if (native_host_loop != nullptr) {
+        native_host_loop->reset_bios_state();
+    }
+    return 0u;
+}
+
 ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_init(
     std::uint32_t buffer1,
     std::uint32_t size1,

@@ -39,6 +39,8 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         return {plan.kind, Ps1BiosEffect::InitializeDevice96, 0u};
     case Ps1BiosCallKind::A0InitBu:
         return {plan.kind, Ps1BiosEffect::InitializeBu, 0u};
+    case Ps1BiosCallKind::C0SysInitMemory:
+        return {plan.kind, Ps1BiosEffect::InitializeMemory, 0u};
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::InitHeap:
         return {plan.kind, Ps1BiosEffect::InitializeHeap, 0u};
@@ -377,6 +379,7 @@ bool is_supported_ps1_bios_call(
     case Ps1BiosCallKind::B0Exit:
     case Ps1BiosCallKind::C0SysEnqIntRP:
     case Ps1BiosCallKind::C0SysDeqIntRP:
+    case Ps1BiosCallKind::C0SysInitMemory:
     case Ps1BiosCallKind::C0ChangeClearRCnt:
         return true;
     default:
@@ -499,6 +502,9 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::C0ChangeClearRCnt:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "host-counter-or-cache-state"};
+    case Ps1BiosCallKind::C0SysInitMemory:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "initialize-bios-vector-tables-and-kernel-state"};
     case Ps1BiosCallKind::B0Alloc:
     case Ps1BiosCallKind::B0Free:
         return {plan.kind, Ps1BiosSemanticState::Stubbed,

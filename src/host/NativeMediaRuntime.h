@@ -27,6 +27,8 @@ struct NativeGpuRuntimeState {
     std::uint32_t gpu_vram_write_count = 0;
     std::uint32_t gpu_dma_block_words = 0;
     std::uint32_t gpu_dma_linked_nodes = 0;
+    std::uint32_t* gpu_dma_ram = nullptr;
+    std::uint32_t* gpu_dma_scratchpad = nullptr;
     std::uint32_t gpu_gp0_mode = 0u;
     std::uint32_t gpu_gp0_x = 0u;
     std::uint32_t gpu_gp0_y = 0u;
@@ -117,6 +119,7 @@ struct NativeMediaRuntime
     int execute_dma_channel(std::uint32_t channel,
                             std::uint32_t* ram,
                             std::uint32_t* scratchpad = nullptr);
+    int tick_gpu_dma();
     int tick(std::uint32_t cycles);
     const std::uint16_t* gpu_vram_data() const;
     std::uint32_t gpu_vram_write_count_value() const;

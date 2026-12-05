@@ -988,10 +988,15 @@ void emit_linux_instruction_body(
                 source << ".Lsyscall_done_" << std::hex << address
                        << std::dec << ":\n";
             } else if (special == 0x0D) {
-                source << "movl $0x0D, %edi\n";
-                source << "movl $" << address << ", %esi\n";
-                source << "call anyps1_host_loop_trace_termination\n";
-                source << "mov $17, %edi\nmov $60, %eax\nsyscall\n";
+                if (((instruction >> 6u) & 0xFFFFFu) == 0u) {
+                    source << "movl $" << address + 4u << ", %eax\n";
+                    source << "jmp indirect_jump\n";
+                } else {
+                    source << "movl $0x0D, %edi\n";
+                    source << "movl $" << address << ", %esi\n";
+                    source << "call anyps1_host_loop_trace_termination\n";
+                    source << "mov $17, %edi\nmov $60, %eax\nsyscall\n";
+                }
             } else {
                 emit_unsupported_stub(source, instruction);
             }

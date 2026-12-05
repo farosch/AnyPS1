@@ -1,6 +1,8 @@
 #ifndef ANYPS1_GPU_RENDERER_H
 #define ANYPS1_GPU_RENDERER_H
 
+#include "host/HostTiming.h"
+
 namespace anyps1 {
 
 struct Ps1GpuRenderer {
@@ -110,6 +112,15 @@ struct Ps1GpuRenderer {
         const unsigned line_count =
             vertical_display_end - vertical_display_start;
         return line_count < 1u ? 1u : line_count;
+    }
+
+    bool in_vblank() const
+    {
+        const unsigned active =
+            display_pal
+                ? HostTiming::pal_active_scanlines
+                : HostTiming::ntsc_active_scanlines;
+        return scanline >= active;
     }
 
     static int sign_11(unsigned value)
@@ -959,10 +970,7 @@ struct Ps1GpuRenderer {
         if (command == 0x00u) {
             reset();
         } else if (command == 0x01u) {
-            upload_remaining = 0;
-            packet_words = packet_size = 0;
-            polyline_pending = false;
-            command_cycles = 0;
+            cancel_transfer();
         } else if (command == 0x02u) {
             irq_pending = false;
         } else if (command == 0x03u) {
@@ -1060,32 +1068,47 @@ struct Ps1GpuRenderer {
         return vram[first_y * width + first_x] | (second << 16);
     }
 
-    void tick(unsigned cycles)
+    unsigned tick(unsigned cycles)
     {
         if (cycles >= command_cycles) command_cycles = 0;
         else command_cycles -= cycles;
 
         display_cycles += cycles;
-        const unsigned lines =
-            display_pal ? 314u : 263u;
-        const unsigned line_cycles = display_pal ? 3469u : 3413u;
+        const unsigned lines = display_pal
+            ? HostTiming::pal_scanlines
+            : HostTiming::ntsc_scanlines;
+        const unsigned line_cycles = display_pal
+            ? HostTiming::pal_scanline_cycles
+            : HostTiming::ntsc_scanline_cycles;
+        const unsigned vblank_start = display_pal
+            ? HostTiming::pal_active_scanlines
+            : HostTiming::ntsc_active_scanlines;
         const unsigned line_advance = display_cycles / line_cycles;
+        unsigned vblank_edges = 0u;
         if (line_advance != 0u) {
             display_cycles %= line_cycles;
+            const unsigned previous_scanline = scanline;
             const unsigned total_lines = scanline + line_advance;
-            const unsigned completed_frames = total_lines / lines;
-            scanline = total_lines % lines;
+            const unsigned completed_frames =
+                total_lines / lines;
+            const unsigned remaining_lines =
+                total_lines % lines;
+            if (total_lines >= vblank_start) {
+                vblank_edges =
+                    (total_lines - vblank_start) / lines + 1u -
+                    (previous_scanline >= vblank_start ? 1u : 0u);
+            }
+            scanline = remaining_lines;
             if (display_interlaced && (completed_frames & 1u)) {
                 frame_field ^= 1u;
             }
         }
+        return vblank_edges;
     }
 
     unsigned status() const
     {
-        const bool in_vblank =
-            scanline >= vertical_display_end ||
-            scanline < vertical_display_start;
+        const bool vblank = in_vblank();
         unsigned result =
             draw_status |
             (dma_direction << 29u) |
@@ -1101,17 +1124,16 @@ struct Ps1GpuRenderer {
         const bool dma_request =
             (dma_direction == 2u &&
              (upload_remaining != 0u ||
-              (command_cycles == 0u && packet_words == 0u))) ||
+              command_cycles == 0u)) ||
             (dma_direction == 3u && read_active);
         if (dma_request) result |= 0x02000000u;
-        if (upload_remaining != 0u ||
-            (command_cycles == 0u && packet_words == 0u)) {
+        if (upload_remaining != 0u || command_cycles == 0u) {
             result |= 0x10000000u;
         }
         if ((frame_field & 1u) != 0u) {
             result |= 0x00002000u;
         }
-        if (!in_vblank) {
+        if (!vblank) {
             const bool line_bit =
                 display_interlaced && display_height >= 480u
                     ? (frame_field & 1u) == 0u
@@ -1159,6 +1181,16 @@ struct Ps1GpuRenderer {
         draw_mask = draw_mask_check = false;
         dithering = false;
         polyline_pending = false;
+    }
+
+private:
+    void cancel_transfer()
+    {
+        upload_remaining = 0u;
+        upload_column = 0u;
+        packet_words = packet_size = 0u;
+        polyline_pending = false;
+        command_cycles = 0u;
     }
 };
 

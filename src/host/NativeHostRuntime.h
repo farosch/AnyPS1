@@ -137,6 +137,7 @@ public:
         std::uint32_t event_class,
         std::uint32_t spec);
     std::uint32_t take_pending_bios_event_callback();
+    void reset_bios_state();
     std::uint32_t read(std::uint32_t address);
     int write(std::uint32_t address, std::uint32_t value);
     int spu_write(std::uint32_t address, std::uint32_t value);

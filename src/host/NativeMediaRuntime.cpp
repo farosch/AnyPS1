@@ -211,6 +211,8 @@ int NativeMediaRuntime::execute_dma_channel(
     dma_channel_completed[channel] = false;
     int status = 17;
     if (channel == 0u) {
+        mdec.dma_address = source;
+        mdec.dma_blocks = bcr;
         status = mdec.start_dma(chcr, ram);
     } else if (channel == 1u) {
         status = mdec.transfer_output(chcr, source, bcr, ram);
@@ -230,25 +232,15 @@ int NativeMediaRuntime::execute_dma_channel(
     } else if (channel == 6u) {
         status = DmaRuntime::transfer_otc(ram, interrupt_status);
     } else if (channel == 2u) {
-        std::uint32_t transferred_words = 0u;
-        std::uint32_t transferred_nodes = 0u;
-        status = transfer_gpu_dma(
-            ram,
-            source,
-            bcr,
-            chcr,
-            transferred_words,
-            [this](unsigned word) {
-                return gpu_write(0x1F801810u, word);
-            },
-            &transferred_nodes);
-        dma_channel_words[channel] = transferred_words;
+        status = begin_gpu_dma(
+            gpu_dma_transfer, source, bcr, chcr);
         if (status == 0) {
-            const std::uint32_t mode = (chcr >> 9u) & 3u;
-            if (mode == 2u) {
-                gpu_dma_linked_nodes += transferred_nodes;
-            } else {
-                gpu_dma_block_words += transferred_words;
+            gpu_dma_ram = ram;
+            gpu_dma_scratchpad = scratchpad;
+            status = tick_gpu_dma();
+            if (!gpu_dma_transfer.active) {
+                DmaRuntime::complete(channel, interrupt_status);
+                dma_channel_completed[channel] = true;
             }
         }
     } else if (channel == 3u) {
@@ -273,16 +265,60 @@ int NativeMediaRuntime::execute_dma_channel(
             for (std::size_t index = 0u; index < prefix_size; ++index) {
                 std::fprintf(stderr, "%02x", bytes[index]);
             }
+
             std::fputc('\n', stderr);
         }
     } else {
         status = 17;
     }
-    if (status == 0) {
+    if (status == 0 && (channel != 2u || !gpu_dma_transfer.active)) {
         if (!dma_channel_completed[channel])
             DmaRuntime::complete(channel, interrupt_status);
     }
     return status;
+}
+
+int NativeMediaRuntime::tick_gpu_dma()
+{
+    constexpr std::uint32_t channel = 2u;
+    if (!gpu_dma_transfer.active) return 0;
+    if (gpu_dma_ram == nullptr) return 17;
+
+    const std::uint32_t previous_words =
+        static_cast<std::uint32_t>(gpu_dma_transfer.words);
+    const std::uint32_t previous_nodes = gpu_dma_transfer.nodes;
+    std::uint32_t transferred_nodes = 0u;
+    const bool dma_request =
+        (gpu_renderer.status() & 0x02000000u) != 0u;
+    const int status = step_gpu_dma(
+        gpu_dma_ram,
+        gpu_dma_transfer,
+        dma_channel_source[channel],
+        dma_channel_bcr[channel],
+        dma_channel_chcr[channel],
+        gpu_dma_words_per_slice,
+        gpu_dma_nodes_per_slice,
+        dma_request,
+        transferred_nodes,
+        [this](unsigned word) {
+            return gpu_write(0x1F801810u, word);
+        });
+    if (status != 0) return status;
+
+    dma_channel_words[channel] = gpu_dma_transfer.words;
+    const std::uint32_t new_words =
+        static_cast<std::uint32_t>(gpu_dma_transfer.words) - previous_words;
+    if (gpu_dma_transfer.mode == 2u)
+        gpu_dma_linked_nodes += gpu_dma_transfer.nodes - previous_nodes;
+    else
+        gpu_dma_block_words += new_words;
+
+    if (!gpu_dma_transfer.active) {
+        DmaRuntime::complete(channel, interrupt_status);
+        gpu_dma_ram = nullptr;
+        gpu_dma_scratchpad = nullptr;
+    }
+    return 0;
 }
 
 int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
@@ -323,12 +359,21 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
             static_cast<unsigned>(value),
             status);
     }
+    if (address == 0x1F801814u &&
+        ((value >> 24u) == 0u || (value >> 24u) == 1u) &&
+        gpu_dma_transfer.active) {
+        DmaRuntime::cancel(2u);
+        gpu_dma_ram = nullptr;
+        gpu_dma_scratchpad = nullptr;
+    }
     return status;
 }
 
 int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
-    gpu_renderer.tick(cycles);
+    const std::uint32_t vblank_edges = gpu_renderer.tick(cycles);
+    const int dma_status = tick_gpu_dma();
+    if (dma_status != 0) return dma_status;
     joy_port.tick(cycles, interrupt_status);
     for (std::uint32_t slot = 0u; slot < 2u; ++slot) {
         const unsigned spec = joy_port.take_card_completion(slot);
@@ -345,9 +390,7 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
         }
     }
     TimerRuntime::tick(cycles, interrupt_status);
-    frame_cycles += cycles;
-    while (frame_cycles >= HostTiming::native_frame_cycles) {
-        frame_cycles -= HostTiming::native_frame_cycles;
+    for (std::uint32_t edge = 0u; edge < vblank_edges; ++edge) {
         ++presented_vblank_count;
         bios_events.deliver_event(0xF0000003u, 0x20u);
         bios_events.deliver_event(0xF2000003u, 0x02u);
