@@ -98,6 +98,9 @@ int main()
             anyps1::CdStatusPort cd;
             cd.reading = true;
             cd.mode = 0xA0u;
+            constexpr unsigned timing_track_start = 0u;
+            cd.configure_tracks(
+                1u, 1u, &timing_track_start, 1u, 4u);
             unsigned irq = 0u;
             unsigned reads = 0u;
             const auto read_sector =
@@ -139,12 +142,12 @@ int main()
             cd.cursor = 0u;
             cd.data_requested = true;
             cd.read_delay_cycles = 0u;
-            for (unsigned byte = 0u; byte < 2059u; ++byte) {
+            for (unsigned byte = 0u; byte < 2339u; ++byte) {
                 (void)cd.read_data();
             }
             if (cd.sector_size != 2340u || !cd.data_requested) {
                 throw std::runtime_error(
-                    "XA CD payload completed before its user-data boundary");
+                    "raw CD payload completed before the full 2340-byte boundary");
             }
             (void)cd.read_data();
             if (cd.sector_size != 0u || cd.cursor != 0u ||
@@ -152,7 +155,7 @@ int main()
                 cd.read_delay_cycles !=
                     anyps1::CdStatusPort::double_speed_sector_tick_cycles) {
                 throw std::runtime_error(
-                    "XA CD payload did not discard the sector trailer");
+                    "raw CD payload did not complete at the 2340-byte boundary");
             }
         }
         std::uint32_t normalized_guest_buffer = 0u;
@@ -750,7 +753,13 @@ int main()
                 throw std::runtime_error(
                     "PS-X executable handoff did not enable the BIOS IRQ mask");
             }
-            if (!devices.write(0x1F801801u, 0x0eu) ||
+            if (devices.write(0x1F801801u, 0x0eu) ||
+                devices.cd_port.flags != 5u ||
+                devices.read(0x1F801801u) != 0u ||
+                devices.read(0x1F801801u) != 0x20u ||
+                devices.write(0x1F801800u, 1u) ||
+                devices.write(0x1F801803u, 0x1fu) ||
+                devices.write(0x1F801800u, 0u) ||
                 devices.write(0x1F801802u, 0x80u) ||
                 devices.write(0x1F801801u, 0x0eu) ||
                 devices.cd_port.mode != 0x80u || devices.cd_port.flags != 3u ||
@@ -769,17 +778,17 @@ int main()
             }
             devices.cd_port.read_stream = true;
             devices.cd_port.staged_size = 2340u;
-            if ((devices.cd_port.read(0u) & 0x40u) == 0u) {
+            if ((devices.cd_port.read(0u) & 0x40u) != 0u) {
                 throw std::runtime_error(
-                    "staged CD stream sector did not assert data ready");
+                    "staged CD stream sector asserted data ready before BFRD");
             }
-            devices.cd_port.data_requested = true;
             devices.cd_port.write(3u, 0x80u, devices.interrupt_status);
-            if (devices.cd_port.sector_size != 2340u) {
+            if (devices.cd_port.sector_size != 2340u ||
+                (devices.cd_port.read(0u) & 0x40u) == 0u) {
                 throw std::runtime_error(
                     "filtered CD sector request did not stage payload");
             }
-            for (unsigned byte = 0u; byte < 2060u; ++byte) {
+            for (unsigned byte = 0u; byte < 2340u; ++byte) {
                 (void)devices.cd_port.read_data();
             }
             if (devices.cd_port.sector_size != 0u ||
@@ -1047,7 +1056,7 @@ int main()
             }
             if (runtime.mmio_write(0x1F801801u, 0x06u) != 0)
                 throw std::runtime_error("native host ReadN command failed");
-            if (runtime.mmio_read(0x1F801801u) != 0u)
+            if (runtime.mmio_read(0x1F801801u) != 0x22u)
                 throw std::runtime_error("native host ReadN acknowledgement failed");
             if (runtime.mmio_write(0x1F801800u, 1u) != 0 ||
                 runtime.mmio_write(0x1F801803u, 7u) != 0 ||
@@ -1121,17 +1130,30 @@ int main()
                 throw std::runtime_error("native SPU write failed");
             }
             if (devices.write(0x1F801800u, 0x06u) != 0 ||
-                devices.write(0x1F801801u, 0x06u) != 0 ||
+                devices.write(0x1F801800u, 0x00u) != 0 ||
                 devices.cd_write_count_value() != 2u) {
                 throw std::runtime_error("native CD register write failed");
             }
             devices.write(0x1F801800u, 0);
             devices.write(0x1F801801u, 1);
-            if (devices.read(0x1F801070u) != 0 ||
-                !(devices.read(0x1F801800u) & 32u) ||
-                devices.read(0x1F801801u) != 0 ||
-                (devices.read(0x1F801800u) & 32u)) {
-                throw std::runtime_error("masked CD response or FIFO drain failed");
+            const std::uint32_t masked_cd_irq =
+                devices.read(0x1F801070u);
+            const std::uint32_t response_status =
+                devices.read(0x1F801800u);
+            const std::uint32_t response_value =
+                devices.read(0x1F801801u);
+            const std::uint32_t drained_status =
+                devices.read(0x1F801800u);
+            if (masked_cd_irq != 0 ||
+                !(response_status & 32u) ||
+                response_value != 0u ||
+                (drained_status & 32u)) {
+                throw std::runtime_error(
+                    "masked CD response or FIFO drain failed: irq=" +
+                    std::to_string(masked_cd_irq) + " status=" +
+                    std::to_string(response_status) + " response=" +
+                    std::to_string(response_value) + " drained=" +
+                    std::to_string(drained_status));
             }
             devices.write(0x1F801800u, 1);
             devices.write(0x1F801802u, 7);
@@ -1146,6 +1168,17 @@ int main()
             if (devices.cd_port.enable != 7u || devices.cd_port.flags != 0u) {
                 throw std::runtime_error(
                     "CD audio index 3 was routed as interrupt control");
+            }
+            devices.write(0x1F801800u, 2u);
+            devices.write(0x1F801802u, 0x40u);
+            devices.write(0x1F801803u, 0u);
+            devices.write(0x1F801800u, 3u);
+            devices.write(0x1F801802u, 0x40u);
+            devices.write(0x1F801803u, 0u);
+            if (devices.cd_port.cd_volume_write_mask != 0x0fu ||
+                !devices.cd_matrix_set) {
+                throw std::runtime_error(
+                    "CD indexed audio matrix did not reach SPU routing");
             }
             devices.write(0x1F801070u, ~4u);
             if (devices.read(0x1F801070u) != 0) {
@@ -1954,6 +1987,10 @@ int main()
             cue_disc_runtime.track_sector(2u) != 10u ||
             cue_disc_runtime.track_sector(3u) != 15u ||
             cue_disc_runtime.sector_count() != 18u ||
+            cue_disc_runtime.sector_size(0u) != 2352u ||
+            cue_disc_runtime.sector_size(10u) != 2352u ||
+            cue_disc_runtime.is_audio_track(0u) ||
+            !cue_disc_runtime.is_audio_track(10u) ||
             !cue_disc_runtime.read_sector(
                 17u, cue_sector.data(), cue_sector.size(), host_error)) {
             throw std::runtime_error(
@@ -2119,6 +2156,7 @@ int main()
             port.write(0, 1, irq);
             port.write(3, 7, irq);
             port.write(0, 0, irq);
+            port.mode |= 0x08u;
             port.write(2, 3u, irq);
             port.write(2, 5u, irq);
             if (port.write(1, 0x0Du, irq) ||
@@ -2184,13 +2222,21 @@ int main()
             port.write(3, 0, irq);
             port.write(3, 128, irq);
             if (port.advance_read(irq, read_sector) ||
-                port.next_lba != 2u || port.flags != 1u)
+                port.next_lba != 1u || port.flags != 0u ||
+                port.cursor != 0u || port.sector_size != 2340u ||
+                port.staged_size != 2340u)
                 throw std::runtime_error(
-                    "discarded FIFO did not allow the next sector");
-            port.write(3, 0, irq);
-            port.write(3, 128, irq);
-            if (port.cursor || port.sector_size != 2340u || port.staged_size)
-                throw std::runtime_error("second sector did not replace the discarded FIFO");
+                    "BFRD reset did not restart the pending sector");
+            for (unsigned byte = 0u; byte < 2340u; ++byte) {
+                (void)port.read_data();
+            }
+            if (port.sector_size || port.staged_size ||
+                port.data_requested ||
+                port.advance_read(irq, read_sector) ||
+                port.next_lba != 2u || port.flags != 1u) {
+                throw std::runtime_error(
+                    "drained FIFO did not allow the next sector");
+            }
             acknowledge();
             if (port.write(1, 9, irq) || port.read(1) != 0x22u || port.flags != 3u)
                 throw std::runtime_error("Pause did not acknowledge the active read");
@@ -2203,6 +2249,176 @@ int main()
             acknowledge();
             if (port.advance_read(irq, read_sector) || port.next_lba != 2u)
                 throw std::runtime_error("sector stream continued after Pause");
+        }
+        {
+            anyps1::CdStatusPort port;
+            unsigned irq = 0u;
+            port.enable = anyps1::CdStatusPort::executable_entry_enable;
+            const auto acknowledge = [&](unsigned interrupt) {
+                while (port.response_pending) (void)port.read(1);
+                port.write(0, 1, irq);
+                port.write(3, interrupt, irq);
+                port.write(0, 0, irq);
+            };
+            if (port.write(1, 0x7fu, irq) ||
+                port.flags != 5u ||
+                port.read(1) != 0u ||
+                port.read(1) != 0x40u ||
+                !(irq & 4u)) {
+                throw std::runtime_error(
+                    "invalid CD opcode did not raise a two-byte INT5");
+            }
+            acknowledge(5u);
+            if (port.write(1, 0x0eu, irq) ||
+                port.flags != 5u ||
+                port.read(1) != 0u ||
+                port.read(1) != 0x20u) {
+                throw std::runtime_error(
+                    "wrong CD parameter count did not raise INT5");
+            }
+            acknowledge(5u);
+            port.write(2, 0x20u, irq);
+            if (port.write(1, 0x0eu, irq) ||
+                port.flags != 3u ||
+                port.mode != 0x20u) {
+                throw std::runtime_error(
+                    "valid CD command did not recover after INT5");
+            }
+            acknowledge(3u);
+
+            unsigned track_start = 0u;
+            port.configure_tracks(1u, 1u, &track_start, 1u, 2u);
+            port.reading = true;
+            port.mode = 0x20u;
+            unsigned sequence = 0u;
+            const auto sector_reader = [&](
+                unsigned,
+                unsigned char* destination,
+                unsigned size) {
+                    for (unsigned byte = 0u; byte < size; ++byte) {
+                        destination[byte] =
+                            static_cast<unsigned char>(sequence + byte);
+                    }
+                    ++sequence;
+                    return true;
+                };
+            if (port.advance_read(irq, sector_reader) ||
+                port.flags != 1u ||
+                (port.read(0) & 64u) != 0u) {
+                throw std::runtime_error(
+                    "CD data was ready before BFRD request");
+            }
+            acknowledge(1u);
+            port.write(3, 0x80u, irq);
+            if (port.read_data() != 0u ||
+                (port.read(0) & 64u) == 0u) {
+                throw std::runtime_error(
+                    "BFRD did not expose the staged CD sector");
+            }
+            port.write(3, 0u, irq);
+            port.write(3, 0x80u, irq);
+            if (port.read_data() != 0u) {
+                throw std::runtime_error(
+                    "clearing BFRD did not reset the CD FIFO position");
+            }
+            port.write(3, 0u, irq);
+            for (unsigned byte = 0u; byte < 2340u; ++byte) {
+                (void)port.read_data();
+            }
+            port.write(3, 0u, irq);
+            port.write(3, 0x80u, irq);
+            unsigned remaining = 2340u;
+            while (remaining--) (void)port.read_data();
+            if (port.staged_size != 0u ||
+                port.data_requested ||
+                port.sector_size != 0u) {
+                throw std::runtime_error(
+                    "full raw CD FIFO did not drain at 2340 bytes");
+            }
+            anyps1::DmaRuntime dma;
+            anyps1::CdStatusPort dma_cd;
+            dma_cd.fifo[0] = 0xaau;
+            dma_cd.sector_size = 1u;
+            dma_cd.cursor = 0u;
+            dma_cd.data_requested = true;
+            dma.dma_channel_bcr[3] = 1u;
+            dma.dma_channel_chcr[3] = 0x11000000u;
+            std::array<std::uint32_t, 8u> dma_ram{};
+            unsigned dma_irq = 0u;
+            if (dma.transfer_cd(
+                    3u, dma_ram.data(), nullptr, dma_cd, dma_irq) ||
+                dma_ram[0] != 0x000000aau ||
+                    dma_cd.sector_size != 0u) {
+                throw std::runtime_error(
+                    "CD DMA overread did not zero-fill its short sector");
+            }
+
+            anyps1::CdStatusPort xa;
+            xa.mode = 0x60u;
+            xa.configure_tracks(1u, 1u, &track_start, 1u, 1u);
+            xa.reading = true;
+            const auto xa_reader = [&](
+                unsigned,
+                unsigned char* destination,
+                unsigned size) {
+                    for (unsigned byte = 0u; byte < size; ++byte) {
+                        destination[byte] = 0u;
+                    }
+                    destination[3] = 2u;
+                    destination[4] = 3u;
+                    destination[5] = 5u;
+                    destination[6] = 0x44u;
+                    return true;
+                };
+            unsigned xa_irq = 0u;
+            xa.write(2, 3u, xa_irq);
+            xa.write(2, 5u, xa_irq);
+            xa.write(1, 0x0du, xa_irq);
+            while (xa.response_pending) (void)xa.read(1);
+            xa.write(0, 1, xa_irq);
+            xa.write(3, 3u, xa_irq);
+            xa.write(0, 0, xa_irq);
+            xa.reading = true;
+            if (xa.advance_read(xa_irq, xa_reader) ||
+                !xa.audio_sector_pending ||
+                xa.flags != 0u ||
+                xa.sector_size != 0u ||
+                (xa.read(0) & 64u) != 0u) {
+                throw std::runtime_error(
+                    "realtime XA audio was delivered as CPU data");
+            }
+            xa.release_audio_sector();
+            if (xa.write(1, 0x10u, xa_irq) ||
+                xa.flags != 3u ||
+                xa.read(1) != 0u ||
+                xa.read(1) != 0u ||
+                xa.read(1) != 0u ||
+                xa.read(1) != 0u ||
+                xa.read(1) != 2u) {
+                throw std::runtime_error(
+                    "GetlocL did not use the cached raw sector header");
+            }
+
+            anyps1::CdStatusPort seek;
+            seek.configure_tracks(1u, 1u, &track_start, 1u, 1u);
+            unsigned seek_irq = 0u;
+            if (seek.write(1, 0x15u, seek_irq) ||
+                seek.reading ||
+                seek.flags != 3u ||
+                !seek.completing_command) {
+                throw std::runtime_error(
+                    "SeekL incorrectly started continuous reading");
+            }
+            while (seek.response_pending) (void)seek.read(1);
+            seek.write(0, 1, seek_irq);
+            seek.write(3, 3u, seek_irq);
+            seek.write(0, 0, seek_irq);
+            seek.advance(seek_irq);
+            if (seek.flags != 2u ||
+                seek.completing_command != 0u) {
+                throw std::runtime_error(
+                    "SeekL did not deliver its second completion response");
+            }
         }
 
         if (anyps1::is_supported_bios_vector(0xE0000040u)) {

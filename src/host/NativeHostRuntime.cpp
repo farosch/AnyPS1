@@ -998,9 +998,12 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     impl_->devices.set_controller_state(
         static_cast<std::uint32_t>(impl_->input_state.buttons));
     impl_->devices.tick(cycles);
-    if (impl_->devices.cd_port.reading) {
+    if (impl_->devices.cd_port.reading ||
+        impl_->devices.cd_port.playing) {
         const std::uint32_t staged_lba =
             impl_->devices.cd_port.next_lba;
+        impl_->devices.cd_port.next_sector_audio =
+            impl_->disc.is_audio_track(staged_lba);
         const std::uint32_t previous_flags =
             impl_->devices.cd_port.flags;
         std::string disc_error;
@@ -1029,12 +1032,12 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                 impl_->devices.cd_port.flags);
         }
         if (impl_->devices.cd_port.next_lba != staged_lba &&
-            impl_->disc.is_open() &&
-            impl_->disc.is_mode2()) {
+            impl_->devices.cd_port.audio_sector_pending &&
+            impl_->disc.is_open()) {
             impl_->cd_lba = staged_lba;
             std::array<std::uint8_t, 2352u> sector{};
             const std::size_t disc_sector_size =
-                impl_->disc.sector_size();
+                impl_->disc.sector_size(impl_->cd_lba);
             if (impl_->disc.read_sector(
                     impl_->cd_lba,
                     sector.data(),
@@ -1042,25 +1045,11 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                     disc_error)) {
                 std::int16_t left[735]{};
                 std::int16_t right[735]{};
-                const bool xa_sector =
-                    sector[15] == 2u &&
-                    (sector[18] & 4u) != 0u &&
-                    sector[12] >= 1u &&
-                    sector[12] <= 2u &&
-                    impl_->devices.cd_port.accepts_audio_sector(
-                        sector[16], sector[17]);
-                const bool raw_sync =
-                    disc_sector_size == 2352u &&
-                    sector[0] == 0u &&
-                    std::all_of(
-                        sector.begin() + 1u,
-                        sector.begin() + 11u,
-                        [](std::uint8_t byte) {
-                            return byte == 0xffu;
-                        }) &&
-                    sector[11] == 0u;
                 std::size_t frame_count = 0u;
-                if (xa_sector) {
+                if (impl_->devices.cd_port.audio_sector_xa &&
+                    impl_->devices.cd_port.accepts_audio_sector(
+                        impl_->devices.cd_port.audio_file,
+                        impl_->devices.cd_port.audio_channel)) {
                     impl_->devices.note_xa_sector();
                     XaAudioFormat format{};
                     const std::size_t decoded_frames =
@@ -1078,8 +1067,7 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                         format.sample_rate,
                         44100u,
                         735u);
-                } else if (disc_sector_size == 2352u &&
-                           !raw_sync) {
+                } else if (disc_sector_size == 2352u) {
                     impl_->devices.note_cd_da_sector();
                     frame_count = disc_sector_size / 4u;
                     if (frame_count > 735u) frame_count = 735u;
@@ -1097,7 +1085,14 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                 }
                 impl_->devices.submit_cd_audio(
                     left, right, frame_count);
+                impl_->devices.cd_port.release_audio_sector();
                 ++impl_->cd_lba;
+            } else {
+                std::fprintf(
+                    stderr,
+                    "runtime_cd_audio_error=%s\n",
+                    disc_error.c_str());
+                impl_->devices.cd_port.release_audio_sector();
             }
         }
     }

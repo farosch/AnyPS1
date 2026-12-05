@@ -23,6 +23,11 @@ struct SpuRuntime {
     uint32_t status = 0u;
     uint32_t cd_volume_left = 0u;
     uint32_t cd_volume_right = 0u;
+    int32_t cd_matrix_ll = 0;
+    int32_t cd_matrix_lr = 0;
+    int32_t cd_matrix_rr = 0;
+    int32_t cd_matrix_rl = 0;
+    bool cd_matrix_set = false;
     uint32_t main_volume_left = 0u;
     uint32_t main_volume_right = 0u;
     uint32_t voice_volume_left[24]{};
@@ -193,6 +198,16 @@ struct SpuRuntime {
     void note_cd_da_sector()
     {
         ++cd_da_sector_count;
+    }
+
+    void set_cd_matrix(
+        uint8_t ll, uint8_t lr, uint8_t rr, uint8_t rl)
+    {
+        cd_matrix_ll = static_cast<int8_t>(ll);
+        cd_matrix_lr = static_cast<int8_t>(lr);
+        cd_matrix_rr = static_cast<int8_t>(rr);
+        cd_matrix_rl = static_cast<int8_t>(rl);
+        cd_matrix_set = true;
     }
 
     void submit_cd_audio(
@@ -369,14 +384,23 @@ struct SpuRuntime {
                              voice_volume_right[voice]))) >> 15u;
             }
             if (!cd_muted && frame < cd_audio_frames) {
-                left_mix += cd_audio_left[frame] *
-                    static_cast<int32_t>(
-                        static_cast<int16_t>(
-                            cd_volume_left)) >> 15u;
-                right_mix += cd_audio_right[frame] *
-                    static_cast<int32_t>(
-                        static_cast<int16_t>(
-                            cd_volume_right)) >> 15u;
+                if (cd_matrix_set) {
+                    left_mix +=
+                        (cd_audio_left[frame] * cd_matrix_ll +
+                         cd_audio_right[frame] * cd_matrix_rl) >> 7u;
+                    right_mix +=
+                        (cd_audio_right[frame] * cd_matrix_rr +
+                         cd_audio_left[frame] * cd_matrix_lr) >> 7u;
+                } else {
+                    left_mix += cd_audio_left[frame] *
+                        static_cast<int32_t>(
+                            static_cast<int16_t>(
+                                cd_volume_left)) >> 15u;
+                    right_mix += cd_audio_right[frame] *
+                        static_cast<int32_t>(
+                            static_cast<int16_t>(
+                                cd_volume_right)) >> 15u;
+                }
             }
             const int32_t scaled_left =
                 left_mix * static_cast<int32_t>(

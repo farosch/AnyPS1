@@ -5,6 +5,10 @@
 - [ ] Add CHD support behind the shared sector-reader interface. CHD is not
   required for executable relinking; BIN/CUE and extracted packages remain
   the primary inputs.
+- [ ] Add direct CUE parsing to generated Windows output. Packaged raw
+  `disc.bin` images already use shared manifest-backed multi-track geometry;
+  direct `ANYPS1_DISC_IMAGE=*.cue` parsing is currently Linux-only and fails
+  explicitly on Windows.
 
 ## Gameplay startup
 

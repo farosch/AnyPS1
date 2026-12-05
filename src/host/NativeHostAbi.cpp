@@ -439,6 +439,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write_scratchpad(
     std::uint32_t* scratchpad)
 {
     if (!native_host_loop) return host_runtime_error();
+    const bool cd_register =
+        address >= 0x1F801800u && address <= 0x1F801803u;
     const auto category =
         address >= 0x1F801100u && address < 0x1F801128u
             ? anyps1::DiagnosticCategory::Timer
@@ -453,11 +455,12 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write_scratchpad(
         {
             {"address", address, true},
             {"previous",
-             native_host_loop->mmio_read(address), true},
+             cd_register
+                ? 0u : native_host_loop->mmio_read(address), true},
             {"value", value, true},
         });
-    const std::uint32_t previous_value =
-        native_host_loop->mmio_read(address);
+    const std::uint32_t previous_value = cd_register
+        ? 0u : native_host_loop->mmio_read(address);
     runtime_diagnostics.observe_mmio(
         category, 0u, address, previous_value, value, false);
     if (std::getenv("ANYPS1_TRACE_GPU") != nullptr &&
@@ -531,7 +534,7 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write_scratchpad(
     }
     runtime_diagnostics.observe_mmio(
         category, 0u, address, value,
-        native_host_loop->mmio_read(address), true);
+        cd_register ? value : native_host_loop->mmio_read(address), true);
     if (address >= 0x1F801800u && address <= 0x1F801803u) {
         runtime_diagnostics.milestone("cd_write", value);
         if (address == 0x1F801801u) {

@@ -236,8 +236,9 @@ struct DmaRuntime {
                 : 1u;
         if ((mode != 0u && mode != 1u) ||
             block_word_count == 0u ||
-            block_count > cd.sector_size / 4u / block_word_count ||
-            !cd.data_requested)
+            block_count > 0x100000u / block_word_count ||
+            (dma_channel_chcr[channel] & 1u) != 0u ||
+            !cd.data_ready())
             return 17;
 
         const uint32_t words = block_word_count * block_count;

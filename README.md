@@ -173,6 +173,15 @@ its leaders are merged into the native output. The native Linux disc reader
 also accepts CUE sheets through `ANYPS1_DISC_IMAGE`, including separate
 binary and audio track files.
 
+CD-ROM lowering shares one register state between Linux and generated Windows
+outputs. It models queued CD interrupts, BFRD-gated positional sector DMA,
+cooked and raw Mode 1/2 payloads, XA filtering, CD-DA/XA audio separation,
+TOC and position commands, and the indexed CD audio mixing registers. Invalid
+commands and parameter counts are reported to the guest as CD error
+interrupts rather than terminating the native process. Generated Windows
+output uses the same manifest-backed raw-disc geometry as Linux; direct CUE
+parsing remains a Linux legacy-runtime feature.
+
 ## Current status
 
 - Native Linux ELF and Windows PE lowering are implemented for a tested MIPS subset.

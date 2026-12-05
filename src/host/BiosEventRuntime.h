@@ -149,6 +149,7 @@ struct BiosEventRuntime {
         case 2u: spec = 0x8000u; break;
         case 3u: spec = 0x0100u; break;
         case 4u: spec = 0x2000u; break;
+        case 5u: spec = 0x0040u; break;
         default: return 0u;
         }
         return deliver_event(0xF4000001u, spec) |

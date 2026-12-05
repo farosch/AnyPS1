@@ -425,6 +425,7 @@ bool DiscImageRuntime::open_disc(
                     0u,
                     0u,
                     sector_size,
+                    upper_type == "AUDIO",
                 });
                 continue;
             }
@@ -531,6 +532,7 @@ bool DiscImageRuntime::open_disc(
         0u,
         static_cast<std::uint32_t>(image_size_ / sector_size),
         static_cast<std::size_t>(sector_size),
+        false,
     });
     first_track_ = last_track_ = 1u;
     track_starts_.fill(0u);
@@ -626,7 +628,7 @@ bool DiscImageRuntime::read_sector(
         !mode2 && size == 2340u;
     const std::size_t read_size =
         expand_user_sector ? 2048u : size;
-    const std::streamoff payload_offset =
+    std::streamoff payload_offset =
         mode2
             ? (size == sector_size ? 0u :
                size == 2340u ? 12u : 24u)
@@ -644,7 +646,7 @@ bool DiscImageRuntime::read_sector(
         error = "disc sector LBA overflow";
         return false;
     }
-    const std::streamoff sector_offset =
+    std::streamoff sector_offset =
         static_cast<std::streamoff>(absolute_sector) * sector_size +
         payload_offset;
     const std::size_t destination_offset =
@@ -659,6 +661,19 @@ bool DiscImageRuntime::read_sector(
         return false;
     }
     const std::streamoff track_size = disc.tellg();
+    if (mode2 && size == 2048u) {
+        std::uint8_t mode_byte = 0u;
+        disc.seekg(
+            static_cast<std::streamoff>(absolute_sector) * sector_size +
+            15u);
+        disc.read(
+            reinterpret_cast<char*>(&mode_byte),
+            static_cast<std::streamsize>(1u));
+        payload_offset = mode_byte == 1u ? 16u : 24u;
+        sector_offset =
+            static_cast<std::streamoff>(absolute_sector) * sector_size +
+            payload_offset;
+    }
     if (sector_offset + static_cast<std::streamoff>(read_size) > track_size) {
         error = "disc sector read is outside disc image";
         return false;
@@ -734,6 +749,28 @@ std::uint32_t DiscImageRuntime::sector_count() const
 std::size_t DiscImageRuntime::sector_size() const
 {
     return tracks_.empty() ? 0u : tracks_.front().sector_size;
+}
+
+std::size_t DiscImageRuntime::sector_size(std::uint32_t lba) const
+{
+    for (const Track& track : tracks_) {
+        if (lba >= track.start_lba &&
+            lba < track.start_lba + track.sector_count) {
+            return track.sector_size;
+        }
+    }
+    return 0u;
+}
+
+bool DiscImageRuntime::is_audio_track(std::uint32_t lba) const
+{
+    for (const Track& track : tracks_) {
+        if (lba >= track.start_lba &&
+            lba < track.start_lba + track.sector_count) {
+            return track.audio;
+        }
+    }
+    return false;
 }
 
 }

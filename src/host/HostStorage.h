@@ -68,6 +68,7 @@ public:
         std::uint32_t file_sector = 0u;
         std::uint32_t sector_count = 0u;
         std::size_t sector_size = 0u;
+        bool audio = false;
     };
 
     bool open_disc(
@@ -81,6 +82,8 @@ public:
         std::string& error);
     bool is_open() const;
     std::size_t sector_size() const;
+    std::size_t sector_size(std::uint32_t lba) const;
+    bool is_audio_track(std::uint32_t lba) const;
     bool is_mode2() const;
     std::uint32_t first_track() const;
     std::uint32_t last_track() const;

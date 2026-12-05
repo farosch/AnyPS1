@@ -4,42 +4,68 @@
 namespace anyps1 {
 
 struct CdStatusPort {
-    // At PS-X EXE handoff the firmware CD driver has enabled INT1 through INT5.
     static constexpr unsigned executable_entry_enable = 0x1fu;
-    static constexpr unsigned double_speed_sector_tick_cycles = 131072u;
+    static constexpr unsigned double_speed_sector_tick_cycles = 225792u;
+
+    struct QueuedResponse {
+        unsigned interrupt = 0u;
+        unsigned char values[16]{};
+        unsigned count = 0u;
+    };
+
     unsigned index = 0;
     unsigned enable = 0;
     unsigned flags = 0;
     unsigned parameters = 0;
     unsigned parameter_fifo[16]{};
-    unsigned location_frames = 150;
-    unsigned mode = 0;
+    unsigned location_frames = 150u;
+    unsigned mode = 0x20u;
     unsigned last_command = 0;
-    unsigned drive_status = 0;
+    unsigned drive_status = 0u;
     unsigned response = 0;
     bool response_pending = false;
     unsigned char response_fifo[16]{};
     unsigned response_count = 0;
     unsigned response_cursor = 0;
+    QueuedResponse response_queue[4]{};
+    unsigned queued_response_count = 0u;
+    unsigned dropped_response_count = 0u;
     unsigned completing_command = 0;
+    unsigned command_delay_cycles = 0u;
     bool muted = false;
+    unsigned cd_volume_left_to_left = 0u;
+    unsigned cd_volume_right_to_left = 0u;
+    unsigned cd_volume_right_to_right = 0u;
+    unsigned cd_volume_left_to_right = 0u;
+    unsigned cd_volume_write_mask = 0u;
     bool reading = false;
+    bool playing = false;
+    bool media_present = true;
+    bool shell_open = false;
     unsigned next_lba = 0;
     unsigned xa_file_filter = 0;
     unsigned xa_channel_filter = 0;
     bool xa_filter_set = false;
     bool read_stream = false;
-    unsigned char sector[2340]{};
+    unsigned char sector[2352]{};
     unsigned char fifo[2340]{};
+    unsigned char cached_header[8]{};
+    bool cached_header_valid = false;
     unsigned staged_size = 0;
     unsigned sector_size = 0;
     unsigned cursor = 0;
     bool data_requested = false;
+    bool audio_sector_pending = false;
+    bool audio_sector_xa = false;
+    bool next_sector_audio = false;
+    unsigned audio_file = 0u;
+    unsigned audio_channel = 0u;
     unsigned read_delay_cycles = 0;
     unsigned first_track = 1;
     unsigned last_track = 1;
     unsigned track_starts[100]{};
     unsigned disc_sector_count = 0;
+    unsigned last_error = 0u;
 
     static unsigned to_bcd(unsigned value)
     {
@@ -66,15 +92,16 @@ struct CdStatusPort {
         last_track = last >= first_track ? last : first_track;
         disc_sector_count = sectors;
         const unsigned capacity =
-            static_cast<unsigned>(
-                sizeof(track_starts) / sizeof(track_starts[0]));
+            sizeof(track_starts) / sizeof(track_starts[0]);
         for (unsigned track = first_track;
              track <= last_track && track - first_track < capacity;
              ++track) {
-            const unsigned index = track - first_track;
-            track_starts[index] =
-                index < start_count ? starts[index] : 0u;
+            const unsigned slot = track - first_track;
+            track_starts[slot] =
+                slot < start_count ? starts[slot] : 0u;
         }
+        media_present = sectors != 0u;
+        if (media_present) shell_open = false;
     }
 
     static bool parse_manifest_number(
@@ -91,8 +118,8 @@ struct CdStatusPort {
         for (position = start; position + key_length + 2u <= size;
              ++position) {
             bool matches = true;
-            for (unsigned index = 0u; index < key_length; ++index) {
-                if (text[position + index] != key[index]) {
+            for (unsigned offset = 0u; offset < key_length; ++offset) {
+                if (text[position + offset] != key[offset]) {
                     matches = false;
                     break;
                 }
@@ -113,7 +140,7 @@ struct CdStatusPort {
             bool digits = false;
             while (cursor < size &&
                    text[cursor] >= '0' && text[cursor] <= '9') {
-                parsed = parsed * 10u + (unsigned)(text[cursor] - '0');
+                parsed = parsed * 10u + (text[cursor] - '0');
                 ++cursor;
                 digits = true;
             }
@@ -126,28 +153,23 @@ struct CdStatusPort {
         return false;
     }
 
-    void configure_tracks_from_manifest(
-        const char* text,
-        unsigned size)
+    void configure_tracks_from_manifest(const char* text, unsigned size)
     {
         if (!text || size == 0u) return;
         unsigned first = 0u;
         unsigned last = 0u;
         unsigned starts[100]{};
-        unsigned tracks_key = 0u;
-        unsigned unused = 0u;
-        if (!parse_manifest_number(
-                text, size, "\"sector_count\"", 0u,
-                tracks_key, unused)) {
-            unused = disc_sector_count;
-        }
+        unsigned sector_count = disc_sector_count;
         unsigned position = 0u;
+        (void)parse_manifest_number(
+            text, size, "\"sector_count\"", 0u,
+            position, sector_count);
+        const char tracks_key[] = "\"tracks\"";
         unsigned tracks_marker = 0u;
-        const char tracks_key_text[] = "\"tracks\"";
-        for (; position + 8u <= size; ++position) {
+        for (position = 0u; position + 8u <= size; ++position) {
             bool matches = true;
-            for (unsigned index = 0u; index < 8u; ++index) {
-                if (text[position + index] != tracks_key_text[index]) {
+            for (unsigned offset = 0u; offset < 8u; ++offset) {
+                if (text[position + offset] != tracks_key[offset]) {
                     matches = false;
                     break;
                 }
@@ -183,8 +205,7 @@ struct CdStatusPort {
             }
             if (number != 0u && number <= 100u) {
                 starts[number - 1u] = lba;
-                first = first == 0u ? number :
-                    (number < first ? number : first);
+                first = first == 0u || number < first ? number : first;
                 last = number > last ? number : last;
             }
             position = lba_position;
@@ -195,8 +216,76 @@ struct CdStatusPort {
                 compact[track - first] = starts[track - 1u];
             }
             configure_tracks(
-                first, last, compact, last - first + 1u, unused);
+                first, last, compact, last - first + 1u, sector_count);
         }
+    }
+
+    unsigned track_start_lba(unsigned track) const
+    {
+        if (track < first_track || track > last_track ||
+            track - first_track >=
+                sizeof(track_starts) / sizeof(track_starts[0])) {
+            return 0u;
+        }
+        return track_starts[track - first_track];
+    }
+
+    unsigned track_for_lba(unsigned lba) const
+    {
+        unsigned track = first_track;
+        for (unsigned candidate = first_track;
+             candidate <= last_track;
+             ++candidate) {
+            const unsigned start = track_start_lba(candidate);
+            if (start > lba) break;
+            track = candidate;
+        }
+        return track;
+    }
+
+    unsigned current_location_frame() const
+    {
+        return reading && next_lba != 0u
+            ? next_lba - 1u + 150u
+            : location_frames;
+    }
+
+    void activate_response(const QueuedResponse& queued)
+    {
+        response_count = queued.count;
+        response_cursor = 0u;
+        for (unsigned i = 0u; i < queued.count; ++i) {
+            response_fifo[i] = queued.values[i];
+        }
+        response = queued.count ? queued.values[0] : 0u;
+        response_pending = queued.count != 0u;
+        flags = queued.interrupt;
+    }
+
+    void enqueue_response(
+        const unsigned char* values,
+        unsigned count,
+        unsigned interrupt,
+        unsigned& interrupt_status)
+    {
+        QueuedResponse queued{};
+        queued.interrupt = interrupt;
+        queued.count = count < 16u ? count : 16u;
+        for (unsigned i = 0u; i < queued.count; ++i) {
+            queued.values[i] = values[i];
+        }
+        if (flags == 0u && !response_pending) {
+            activate_response(queued);
+        } else if (queued_response_count <
+                   sizeof(response_queue) / sizeof(response_queue[0])) {
+            response_queue[queued_response_count++] = queued;
+        } else if (interrupt == 1u) {
+            response_queue[queued_response_count - 1u] = queued;
+            ++dropped_response_count;
+        } else {
+            ++dropped_response_count;
+        }
+        if (flags & enable) interrupt_status |= 4u;
     }
 
     void queue_response(unsigned first)
@@ -227,65 +316,164 @@ struct CdStatusPort {
             count < sizeof(response_fifo) / sizeof(response_fifo[0])
                 ? count
                 : sizeof(response_fifo) / sizeof(response_fifo[0]);
-        for (unsigned index = 0u; index < response_count; ++index) {
-            response_fifo[index] = values[index];
+        for (unsigned i = 0u; i < response_count; ++i) {
+            response_fifo[i] = values[i];
         }
         response_cursor = 0u;
         response = response_count ? response_fifo[0] : 0u;
         response_pending = response_count != 0u;
     }
 
-    unsigned track_start_lba(unsigned track) const
+    void promote_response(unsigned& interrupt_status)
     {
-        if (track < first_track || track > last_track ||
-            track - first_track >=
-                sizeof(track_starts) / sizeof(track_starts[0])) {
-            return 0u;
+        if (flags != 0u || queued_response_count == 0u) return;
+        const QueuedResponse queued = response_queue[0];
+        for (unsigned i = 1u; i < queued_response_count; ++i) {
+            response_queue[i - 1u] = response_queue[i];
         }
-        return track_starts[track - first_track];
+        --queued_response_count;
+        activate_response(queued);
+        if (flags & enable) interrupt_status |= 4u;
     }
 
-    unsigned current_location_frame() const
+    void error_response(unsigned reason, unsigned& interrupt_status)
     {
-        return reading && next_lba != 0u
-            ? next_lba - 1u + 150u
-            : location_frames;
+        const unsigned char values[] = {
+            static_cast<unsigned char>(
+                drive_status | (reason == 0x10u ? 1u : 0u)),
+            static_cast<unsigned char>(reason),
+        };
+        parameters = 0u;
+        last_error = reason;
+        enqueue_response(values, 2u, 5u, interrupt_status);
+    }
+
+    void status_response(unsigned interrupt, unsigned& interrupt_status)
+    {
+        const unsigned char values[] = {
+            static_cast<unsigned char>(drive_status),
+        };
+        enqueue_response(values, 1u, interrupt, interrupt_status);
+    }
+
+    void command_response(
+        const unsigned char* values,
+        unsigned count,
+        unsigned& interrupt_status)
+    {
+        enqueue_response(values, count, 3u, interrupt_status);
     }
 
     void remove()
     {
         flags = parameters = cursor = sector_size = staged_size = 0;
-        response_pending = completing_command = 0;
+        response_pending = false;
         response_count = response_cursor = 0;
+        queued_response_count = 0u;
         drive_status = response = 0;
-        read_delay_cycles = 0;
+        completing_command = command_delay_cycles = 0;
         xa_file_filter = xa_channel_filter = 0;
         xa_filter_set = false;
         read_stream = false;
-        reading = data_requested = false;
+        reading = playing = data_requested = false;
+        audio_sector_pending = false;
+        next_sector_audio = false;
+        cached_header_valid = false;
+        media_present = false;
     }
 
-    bool accepts_audio_sector(
-        unsigned file,
-        unsigned channel) const
+    bool accepts_audio_sector(unsigned file, unsigned channel) const
     {
-        return !xa_filter_set ||
+        return !(mode & 0x08u) || !xa_filter_set ||
             (file == xa_file_filter && channel == xa_channel_filter);
+    }
+
+    bool data_ready() const
+    {
+        return data_requested && sector_size != 0u;
+    }
+
+    bool is_raw_sector_read() const
+    {
+        return (mode & 0x20u) != 0u;
     }
 
     template<class ReadSector>
     int advance_read(unsigned& irq, ReadSector read_sector)
     {
-        if (!reading || flags || response_pending || staged_size ||
-            sector_size) return 0;
-        const unsigned size = (mode & 0x20u) ? 2340u : 2048u;
-        if (!read_sector(next_lba, sector, size)) return 17;
+        if ((!reading && !playing) ||
+            staged_size || sector_size || audio_sector_pending) {
+            return 0;
+        }
+        if (!media_present || shell_open) {
+            reading = false;
+            drive_status = shell_open ? 0x10u : 0x02u;
+            error_response(shell_open ? 0x08u : 0x80u, irq);
+            return 0;
+        }
+        const unsigned size = next_sector_audio
+            ? 2352u
+            : is_raw_sector_read() ? 2340u : 2048u;
+        if (next_lba >= disc_sector_count) {
+            reading = false;
+            drive_status = 0x02u;
+            status_response(4u, irq);
+            return 0;
+        }
+        if (!read_sector(next_lba, sector, size)) {
+            reading = false;
+            error_response(0x80u, irq);
+            return 0;
+        }
         ++next_lba;
+        if (size >= 8u && is_raw_sector_read() &&
+            !next_sector_audio) {
+            for (unsigned i = 0u; i < 8u; ++i) {
+                cached_header[i] = sector[i];
+            }
+            cached_header_valid = true;
+        } else {
+            const unsigned absolute = next_lba - 1u + 150u;
+            cached_header[0] =
+                static_cast<unsigned char>(to_bcd((absolute / 75u) / 60u));
+            cached_header[1] =
+                static_cast<unsigned char>(to_bcd((absolute / 75u) % 60u));
+            cached_header[2] =
+                static_cast<unsigned char>(to_bcd(absolute % 75u));
+            cached_header[3] = 2u;
+            for (unsigned i = 4u; i < 8u; ++i) cached_header[i] = 0u;
+            cached_header_valid = true;
+        }
+        const bool xa_audio =
+            (mode & 0x40u) != 0u && size == 2340u &&
+            sector[3] == 2u &&
+            (sector[6] & 0x04u) != 0u &&
+            (sector[6] & 0x40u) != 0u;
+        if (xa_audio || next_sector_audio) {
+            audio_sector_pending = true;
+            audio_sector_xa = xa_audio;
+            audio_file = sector[4];
+            audio_channel = sector[5];
+            staged_size = size;
+            next_sector_audio = false;
+            if ((sector[6] & 0x80u) != 0u) {
+                xa_file_filter = xa_channel_filter = 0u;
+                xa_filter_set = false;
+            }
+            if (xa_audio &&
+                !accepts_audio_sector(audio_file, audio_channel)) {
+                audio_sector_pending = false;
+                staged_size = 0u;
+                read_delay_cycles = sector_interval_cycles();
+            }
+            return 0;
+        }
+        audio_sector_pending = false;
+        audio_sector_xa = false;
+        next_sector_audio = false;
         staged_size = size;
         response = drive_status;
-        queue_response(drive_status);
-        flags = 1u;
-        if (flags & enable) irq |= 4u;
+        status_response(1u, irq);
         return 0;
     }
 
@@ -304,6 +492,15 @@ struct CdStatusPort {
         return advance_read(irq, read_sector);
     }
 
+    void release_audio_sector()
+    {
+        audio_sector_pending = false;
+        audio_sector_xa = false;
+        staged_size = 0u;
+        sector_size = cursor = 0u;
+        read_delay_cycles = sector_interval_cycles();
+    }
+
     unsigned sector_interval_cycles() const
     {
         return (mode & 0x80u) != 0u
@@ -313,41 +510,67 @@ struct CdStatusPort {
 
     unsigned read_data()
     {
-        if (!data_requested || !sector_size) return 0;
-        const unsigned byte = fifo[cursor++];
-        const unsigned payload_size =
-            ((mode & 0x20u) != 0u || xa_filter_set || read_stream) &&
-                    sector_size >= 2060u
-                ? 2060u
-                : sector_size;
-        if (cursor == payload_size) {
+        if (!data_ready()) return 0u;
+        const unsigned value =
+            cursor < sector_size ? fifo[cursor] : 0u;
+        ++cursor;
+        if (cursor >= sector_size) {
             sector_size = cursor = 0;
+            staged_size = 0u;
             data_requested = false;
             read_delay_cycles = sector_interval_cycles();
         }
-        return byte;
+        return value;
     }
 
-    void advance(unsigned& interrupt_status)
+    void advance(unsigned& interrupt_status, unsigned cycles = ~0u)
     {
         if (!completing_command || flags || response_pending) return;
-        if (completing_command == 0x0au) mode = 0x20u;
-        completing_command = 0;
-        drive_status = 2u; // Motor on; neither seeking nor reading.
-        queue_response(drive_status);
-        flags = 2u; // INT2: command completed.
-        if (flags & enable) interrupt_status |= 4u;
+        if (command_delay_cycles) {
+            const unsigned elapsed =
+                cycles < command_delay_cycles
+                    ? cycles : command_delay_cycles;
+            command_delay_cycles -= elapsed;
+        }
+        if (command_delay_cycles) return;
+        const unsigned command = completing_command;
+        completing_command = 0u;
+        if (command == 0x0au) {
+            mode = 0x20u;
+            drive_status = 2u;
+        } else if (command == 0x08u) {
+            reading = playing = false;
+            drive_status = 2u;
+        } else if (command == 0x09u) {
+            reading = playing = false;
+            drive_status = 2u;
+        } else if (command == 0x15u || command == 0x16u ||
+                   command == 0x07u) {
+            drive_status = 2u;
+        } else if (command == 0x1au) {
+            const unsigned char values[] = {
+                static_cast<unsigned char>(drive_status),
+                0x00u,
+                0x20u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+            };
+            enqueue_response(values, 9u, 2u, interrupt_status);
+            return;
+        }
+        status_response(2u, interrupt_status);
     }
 
     unsigned read(unsigned port)
     {
         switch (port) {
-        case 0: return index | (parameters == 0 ? 8u : 0u) |
-                       (parameters < 16 ? 16u : 0u) |
-                       (response_pending ? 32u : 0u) |
-                       (staged_size || sector_size ? 64u : 0u);
+        case 0:
+            return index | (parameters == 0 ? 8u : 0u) |
+                (parameters < 16 ? 16u : 0u) |
+                (response_pending ? 32u : 0u) |
+                (data_ready() ? 64u : 0u) |
+                (completing_command ? 128u : 0u);
         case 1: {
-            if (!response_pending || response_cursor >= response_count) {
+            if (!response_pending ||
+                response_cursor >= response_count) {
                 response_pending = false;
                 response_count = response_cursor = 0;
                 return response;
@@ -356,181 +579,381 @@ struct CdStatusPort {
             response_pending = response_cursor < response_count;
             return value;
         }
-        case 3: return 0xe0u | (index == 1u ? flags : enable);
-        case 2: return read_data();
-        default: return 0;
+        case 2:
+            return read_data();
+        case 3:
+            return 0xe0u | (index == 1u ? flags : enable);
+        default:
+            return 0u;
         }
+    }
+
+    void recompute_interrupt(unsigned& interrupt_status)
+    {
+        if (flags & enable) interrupt_status |= 4u;
+    }
+
+    void acknowledge(
+        unsigned value,
+        unsigned& interrupt_status)
+    {
+        flags &= ~(value & 0x1fu);
+        if (flags == 0u) {
+            response_pending = false;
+            response_count = response_cursor = 0u;
+        }
+        if (value & 0x40u) {
+            parameters = 0u;
+        }
+        recompute_interrupt(interrupt_status);
+        promote_response(interrupt_status);
     }
 
     int write(unsigned port, unsigned value, unsigned& interrupt_status)
     {
-        const unsigned previous_irq = flags & enable;
         value &= 0xffu;
         if (port == 0) {
             index = value & 3u;
-        } else if (index == 0 && port == 2) {
-            if (parameters >= 16) return 17;
-            parameter_fifo[parameters++] = value;
-        } else if (index == 1u && port == 2) {
-            enable = value & 31u;
-        } else if (index == 0 && port == 3) {
-            if (data_requested && !(value & 128u)) {
-                const bool discarded = sector_size != 0u;
-                sector_size = cursor = 0;
-                if (discarded) read_delay_cycles = sector_interval_cycles();
-            }
-            data_requested = (value & 128u) != 0;
-            if (data_requested && !sector_size && staged_size) {
-                for (unsigned i = 0; i < staged_size; ++i) fifo[i] = sector[i];
-                sector_size = staged_size;
-                staged_size = cursor = 0;
-            }
-        } else if (index == 1u && port == 3) {
-            flags &= ~(value & 31u);
-            if (value & 64u) parameters = 0;
-        } else if (index == 0 && port == 1) {
-            last_command = value;
-            if (flags || completing_command) return 17;
-            if (value == 2u) {
-                if (parameters != 3u) return 17;
-                unsigned msf[3]{};
-                for (unsigned i = 0; i < 3; ++i) {
-                    const unsigned bcd = parameter_fifo[i];
-                    if ((bcd >> 4) > 9 || (bcd & 15u) > 9) return 17;
-                    msf[i] = (bcd >> 4) * 10u + (bcd & 15u);
+            return 0;
+        }
+        if (index == 0 && port == 2) {
+            if (parameters < 16u) {
+                parameter_fifo[parameters++] = value;
+            } else {
+                for (unsigned i = 1u; i < 16u; ++i) {
+                    parameter_fifo[i - 1u] = parameter_fifo[i];
                 }
-                if (msf[1] >= 60 || msf[2] >= 75) return 17;
-                location_frames = (msf[0] * 60u + msf[1]) * 75u + msf[2];
-                parameters = 0;
-            } else if (value == 6u || value == 0x15u ||
-                       value == 0x1bu) {
-                read_stream = value == 0x1bu;
-                if (parameters || location_frames < 150u) return 17;
+                parameter_fifo[15u] = value;
+            }
+            return 0;
+        }
+        if (index == 1u && port == 2) {
+            enable = value & 0x1fu;
+            recompute_interrupt(interrupt_status);
+            return 0;
+        }
+        if (index == 0u && port == 3) {
+            data_requested = (value & 0x80u) != 0u;
+            if (!data_requested) {
+                sector_size = cursor = 0u;
+            } else if (!sector_size && staged_size) {
+                for (unsigned i = 0u; i < staged_size; ++i) {
+                    fifo[i] = sector[i];
+                }
+                sector_size = staged_size;
+                cursor = 0u;
+            }
+            return 0;
+        }
+        if (index == 1u && port == 3) {
+            acknowledge(value, interrupt_status);
+            return 0;
+        }
+        if (index == 2u && port == 2) {
+            cd_volume_left_to_left = value;
+            cd_volume_write_mask |= 1u;
+            return 0;
+        }
+        if (index == 2u && port == 3) {
+            cd_volume_right_to_left = value;
+            cd_volume_write_mask |= 2u;
+            return 0;
+        }
+        if (index == 3u && port == 2) {
+            cd_volume_right_to_right = value;
+            cd_volume_write_mask |= 4u;
+            return 0;
+        }
+        if (index == 3u && port == 3) {
+            cd_volume_left_to_right = value;
+            cd_volume_write_mask |= 8u;
+            return 0;
+        }
+        if (index != 0u || port != 1) {
+            return 17;
+        }
+
+        last_command = value;
+        if (flags || completing_command) {
+            error_response(0x80u, interrupt_status);
+            return 0;
+        }
+        const unsigned command = value;
+        unsigned error = 0u;
+        unsigned expected = 0u;
+        switch (command) {
+        case 0x00u: expected = 0u; break;
+        case 0x01u: expected = 0u; break;
+        case 0x02u: expected = 3u; break;
+        case 0x03u: expected = 0u; break;
+        case 0x04u: expected = 0u; break;
+        case 0x05u: expected = 0u; break;
+        case 0x06u: expected = 0u; break;
+        case 0x07u: expected = 0u; break;
+        case 0x08u: expected = 0u; break;
+        case 0x09u: expected = 0u; break;
+        case 0x0au: expected = 0u; break;
+        case 0x0bu: expected = 0u; break;
+        case 0x0cu: expected = 0u; break;
+        case 0x0du: expected = 2u; break;
+        case 0x0eu: expected = 1u; break;
+        case 0x0fu: expected = 0u; break;
+        case 0x10u: expected = 0u; break;
+        case 0x11u: expected = 0u; break;
+        case 0x12u: expected = 1u; break;
+        case 0x13u: expected = 0u; break;
+        case 0x14u: expected = 1u; break;
+        case 0x15u: expected = 0u; break;
+        case 0x16u: expected = 0u; break;
+        case 0x19u: expected = 1u; break;
+        case 0x1au: expected = 0u; break;
+        case 0x1bu: expected = 0u; break;
+        case 0x1du: expected = 2u; break;
+        case 0x1eu: expected = 1u; break;
+        case 0x1fu: expected = 0u; break;
+        default:
+            error_response(0x40u, interrupt_status);
+            return 0;
+        }
+        const bool parameter_count_valid =
+            (command == 0x03u && parameters <= 1u) ||
+            (command == 0x19u &&
+             parameters >= 1u && parameters <= 16u) ||
+            (command != 0x03u && command != 0x19u &&
+             parameters == expected);
+        if (!parameter_count_valid) {
+            error_response(0x20u, interrupt_status);
+            return 0;
+        }
+        if (shell_open || !media_present) {
+            const bool command_without_media =
+                command == 0u || command == 1u || command == 0x0au ||
+                command == 0x0bu || command == 0x0cu ||
+                command == 0x0eu || command == 0x0fu ||
+                command == 0x19u;
+            if (!command_without_media) {
+                error_response(shell_open ? 0x08u : 0x80u, interrupt_status);
+                return 0;
+            }
+        }
+
+        bool second_response = false;
+        if (command == 0x02u) {
+            unsigned msf[3]{};
+            for (unsigned i = 0u; i < 3u; ++i) {
+                if (!from_bcd(parameter_fifo[i], msf[i])) {
+                    error = 0x10u;
+                    break;
+                }
+            }
+            if (msf[1] >= 60u || msf[2] >= 75u) error = 0x10u;
+            if (!error) {
+                location_frames =
+                    (msf[0] * 60u + msf[1]) * 75u + msf[2];
+                next_lba =
+                    location_frames >= 150u ? location_frames - 150u : 0u;
+            }
+        } else if (command == 0x03u) {
+            if (parameters == 1u) {
+                unsigned track = 0u;
+                if (!from_bcd(parameter_fifo[0], track) ||
+                    track < first_track || track > last_track) {
+                    error = 0x10u;
+                } else {
+                    next_lba = track_start_lba(track);
+                    location_frames = next_lba + 150u;
+                }
+            }
+            reading = false;
+            playing = !error;
+            if (!error) drive_status = 0x82u;
+        } else if (command == 0x04u || command == 0x05u) {
+            const unsigned step =
+                (mode & 0x80u) != 0u ? 150u : 75u;
+            next_lba = command == 0x04u
+                ? disc_sector_count > step &&
+                    next_lba < disc_sector_count - step
+                    ? next_lba + step : disc_sector_count
+                : next_lba >= step ? next_lba - step : 0u;
+            location_frames = next_lba + 150u;
+            playing = true;
+            drive_status = 0x82u;
+        } else if (command == 0x06u || command == 0x1bu) {
+            read_stream = command == 0x1bu;
+            if (location_frames >= 150u) {
                 if (!reading) {
                     next_lba = location_frames - 150u;
-                    reading = true;
-                    read_delay_cycles = 0;
-                    staged_size = sector_size = cursor = 0;
-                    data_requested = false;
                 }
-            } else if (value == 0x0eu) {
-                if (parameters != 1u) return 17;
-                mode = parameter_fifo[0];
-                parameters = 0;
-            } else if (value == 0x0du) {
-                if (parameters != 2u) return 17;
-                xa_file_filter = parameter_fifo[0];
-                xa_channel_filter = parameter_fifo[1];
-                xa_filter_set = true;
-                parameters = 0;
-            } else if (value == 0x0fu) {
-                if (parameters) return 17;
-                const unsigned char values[] = {
-                    static_cast<unsigned char>(drive_status),
-                    static_cast<unsigned char>(mode),
-                    static_cast<unsigned char>(xa_file_filter),
-                    static_cast<unsigned char>(xa_channel_filter),
-                    0u,
-                };
-                queue_response_values(
-                    values, static_cast<unsigned>(sizeof(values)));
-                parameters = 0;
-            } else if (value == 0x10u) {
-                if (parameters) return 17;
-                const unsigned absolute = current_location_frame();
-                const bool has_sector_header =
-                    staged_size != 0u || sector_size != 0u;
-                const unsigned char values[] = {
-                    static_cast<unsigned char>(drive_status),
-                    static_cast<unsigned char>(has_sector_header
-                        ? sector[0] : to_bcd(
-                            (absolute / 75u) / 60u)),
-                    static_cast<unsigned char>(has_sector_header
-                        ? sector[1] : to_bcd(
-                            (absolute / 75u) % 60u)),
-                    static_cast<unsigned char>(has_sector_header
-                        ? sector[2] : to_bcd(absolute % 75u)),
-                    static_cast<unsigned char>(
-                        has_sector_header ? sector[3] :
-                            (mode ? 2u : 0u)),
-                    static_cast<unsigned char>(
-                        has_sector_header ? sector[4] : xa_file_filter),
-                    static_cast<unsigned char>(
-                        has_sector_header ? sector[5] : xa_channel_filter),
-                    static_cast<unsigned char>(
-                        has_sector_header ? sector[6] : 0u),
-                    static_cast<unsigned char>(
-                        has_sector_header ? sector[7] : 0u),
-                };
-                queue_response_values(
-                    values, static_cast<unsigned>(sizeof(values)));
-                parameters = 0;
-            } else if (value == 0x11u) {
-                if (parameters) return 17;
-                const unsigned absolute = current_location_frame();
-                const unsigned char values[] = {
-                    static_cast<unsigned char>(drive_status),
-                    static_cast<unsigned char>(to_bcd(1u)),
-                    1u,
-                    static_cast<unsigned char>(
-                        to_bcd((absolute / 75u) / 60u)),
-                    static_cast<unsigned char>(
-                        to_bcd((absolute / 75u) % 60u)),
-                    static_cast<unsigned char>(
-                        to_bcd(absolute % 75u)),
-                    static_cast<unsigned char>(
-                        to_bcd((absolute / 75u) / 60u)),
-                    static_cast<unsigned char>(
-                        to_bcd((absolute / 75u) % 60u)),
-                    static_cast<unsigned char>(
-                        to_bcd(absolute % 75u)),
-                };
-                queue_response_values(
-                    values, static_cast<unsigned>(sizeof(values)));
-                parameters = 0;
-            } else if (value == 0x13u) {
-                if (parameters) return 17;
-                queue_response(drive_status, to_bcd(first_track),
-                               to_bcd(last_track));
-            } else if (value == 0x14u) {
-                if (parameters != 1u) return 17;
-                unsigned track = 0u;
-                if (!from_bcd(parameter_fifo[0], track)) return 17;
-                unsigned lba = 0u;
-                if (track == 0u || track == last_track + 1u) {
-                    lba = disc_sector_count;
-                } else {
-                    if (track < first_track || track > last_track) {
-                        return 17;
-                    }
-                    lba = track_start_lba(track);
-                }
-                const unsigned absolute = lba + 150u;
-                queue_response(
-                    drive_status,
-                    to_bcd((absolute / 75u) / 60u),
-                    to_bcd((absolute / 75u) % 60u));
-                parameters = 0;
-            } else if ((value != 0u && value != 1u && value != 8u && value != 9u && value != 0x0au && value != 0x0bu &&
-                        value != 0x0cu && value != 0x0du && value != 0x13u &&
-                        value != 0x0fu && value != 0x10u &&
-                        value != 0x11u &&
-                        value != 0x1bu) ||
-                       parameters) return 17;
-            if (value == 9u || value == 0x0au) completing_command = value;
-            if (value == 0x0bu || value == 0x0cu) muted = value == 0x0bu;
-            response = drive_status;
-            if (value == 6u || value == 0x15u || value == 0x1bu)
+                reading = true;
+                playing = false;
+                read_delay_cycles = 0u;
+                staged_size = sector_size = cursor = 0u;
+                data_requested = false;
+                audio_sector_pending = false;
                 drive_status = 0x22u;
-            if (value == 8u || value == 9u) reading = false;
-            if (value == 8u || value == 0x0au) {
-                reading = data_requested = false;
-                staged_size = sector_size = cursor = 0;
+            } else {
+                error = 0x10u;
             }
-            response_pending = true;
-            flags = 3; // INT3: command acknowledged.
+        } else if (command == 0x07u) {
+            drive_status = 2u;
+            second_response = true;
+        } else if (command == 0x08u) {
+            reading = playing = false;
+            staged_size = sector_size = cursor = 0u;
+            data_requested = audio_sector_pending = false;
+            second_response = true;
+        } else if (command == 0x09u) {
+            reading = playing = false;
+            second_response = true;
+        } else if (command == 0x0au) {
+            reading = playing = false;
+            drive_status = 2u;
+            second_response = true;
+        } else if (command == 0x0bu || command == 0x0cu) {
+            muted = command == 0x0bu;
+        } else if (command == 0x0du) {
+            xa_file_filter = parameter_fifo[0];
+            xa_channel_filter = parameter_fifo[1];
+            xa_filter_set = true;
+        } else if (command == 0x0eu) {
+            mode = parameter_fifo[0];
+        } else if (command == 0x0fu) {
+            const unsigned char values[] = {
+                static_cast<unsigned char>(drive_status),
+                static_cast<unsigned char>(mode),
+                static_cast<unsigned char>(xa_file_filter),
+                static_cast<unsigned char>(xa_channel_filter),
+                0u,
+            };
+            parameters = 0u;
+            command_response(
+                values, sizeof(values), interrupt_status);
+            return 0;
+        } else if (command == 0x10u) {
+            if (!cached_header_valid) {
+                parameters = 0u;
+                error_response(0x80u, interrupt_status);
+                return 0;
+            }
+            unsigned char values[8]{};
+            values[0] = static_cast<unsigned char>(drive_status);
+            for (unsigned i = 0u; i < 7u; ++i) values[i + 1u] =
+                cached_header[i];
+            parameters = 0u;
+            command_response(values, 8u, interrupt_status);
+            return 0;
+        } else if (command == 0x11u) {
+            const unsigned absolute = current_location_frame();
+            const unsigned track = track_for_lba(
+                absolute >= 150u ? absolute - 150u : 0u);
+            const unsigned track_start =
+                track_start_lba(track) + 150u;
+            const unsigned relative =
+                absolute >= track_start ? absolute - track_start : 0u;
+            const unsigned char values[] = {
+                static_cast<unsigned char>(drive_status),
+                static_cast<unsigned char>(to_bcd(track)),
+                1u,
+                static_cast<unsigned char>(to_bcd(
+                    (relative / 75u) / 60u)),
+                static_cast<unsigned char>(to_bcd(
+                    (relative / 75u) % 60u)),
+                static_cast<unsigned char>(to_bcd(relative % 75u)),
+                static_cast<unsigned char>(to_bcd(
+                    (absolute / 75u) / 60u)),
+                static_cast<unsigned char>(to_bcd(
+                    (absolute / 75u) % 60u)),
+                static_cast<unsigned char>(to_bcd(absolute % 75u)),
+            };
+            parameters = 0u;
+            command_response(values, 9u, interrupt_status);
+            return 0;
+        } else if (command == 0x12u) {
+            reading = playing = false;
+            drive_status = 2u;
+            second_response = true;
+        } else if (command == 0x13u) {
+            unsigned char values[] = {
+                static_cast<unsigned char>(drive_status),
+                static_cast<unsigned char>(to_bcd(first_track)),
+                static_cast<unsigned char>(to_bcd(last_track)),
+            };
+            parameters = 0u;
+            command_response(values, 3u, interrupt_status);
+            return 0;
+        } else if (command == 0x14u) {
+            unsigned track = 0u;
+            if (!from_bcd(parameter_fifo[0], track)) {
+                error = 0x10u;
+            } else {
+                unsigned lba = 0u;
+                if (track == last_track + 1u) {
+                    lba = disc_sector_count;
+                } else if (track >= first_track && track <= last_track) {
+                    lba = track_start_lba(track);
+                } else {
+                    error = 0x10u;
+                }
+                if (!error) {
+                    const unsigned absolute = lba + 150u;
+                    unsigned char values[] = {
+                        static_cast<unsigned char>(drive_status),
+                        static_cast<unsigned char>(
+                            to_bcd((absolute / 75u) / 60u)),
+                        static_cast<unsigned char>(
+                            to_bcd((absolute / 75u) % 60u)),
+                    };
+                    parameters = 0u;
+                    command_response(values, 3u, interrupt_status);
+                    return 0;
+                }
+            }
+        } else if (command == 0x15u || command == 0x16u) {
+            reading = playing = false;
+            drive_status = 0x42u;
+            second_response = true;
+        } else if (command == 0x19u) {
+            if (parameter_fifo[0] == 0x20u) {
+                const unsigned char values[] = {
+                    static_cast<unsigned char>(drive_status),
+                    0x95u, 0x05u, 0x16u, 0x00u, 0x00u, 0x00u, 0x00u,
+                };
+                parameters = 0u;
+                command_response(values, 8u, interrupt_status);
+                return 0;
+            }
+            error = 0x10u;
+        } else if (command == 0x1au) {
+            drive_status = 2u;
+            second_response = true;
+        } else if (command == 0x1du) {
+            const unsigned char values[] = {
+                static_cast<unsigned char>(drive_status),
+                0u,
+            };
+            parameters = 0u;
+            command_response(values, 2u, interrupt_status);
+            return 0;
+        } else if (command == 0x1eu) {
+            reading = playing = false;
+            drive_status = 2u;
+            second_response = true;
+        } else if (command == 0x1fu) {
+            reading = playing = false;
+            drive_status = 2u;
+            second_response = true;
         }
-        if (!previous_irq && (flags & enable)) interrupt_status |= 4u;
+        parameters = 0u;
+        if (error) {
+            error_response(error, interrupt_status);
+            return 0;
+        }
+        status_response(3u, interrupt_status);
+        if (second_response) {
+            completing_command = command;
+            command_delay_cycles =
+                command == 0x0au ? 4000000u : 30000u;
+        }
         return 0;
     }
 };

@@ -81,10 +81,41 @@ int NativeMediaRuntime::write(
     }
     if (address >= 0x1F801800u && address <= 0x1F801803u) {
         ++cd_write_count;
+        const std::uint32_t previous_pending =
+            cd_port.flags & cd_port.enable;
         const std::uint32_t previous_flags = cd_port.flags;
         const int status =
             cd_port.write(address & 3u, value, interrupt_status);
-        if (status == 0 && cd_port.flags != previous_flags &&
+        if (status == 0 && cd_port.index >= 2u &&
+            cd_port.cd_volume_write_mask == 0x0fu) {
+            set_cd_matrix(
+                static_cast<std::uint8_t>(
+                    cd_port.cd_volume_left_to_left),
+                static_cast<std::uint8_t>(
+                    cd_port.cd_volume_left_to_right),
+                static_cast<std::uint8_t>(
+                    cd_port.cd_volume_right_to_right),
+                static_cast<std::uint8_t>(
+                    cd_port.cd_volume_right_to_left));
+        }
+        if (std::getenv("ANYPS1_TRACE_CD") != nullptr) {
+            std::fprintf(
+                stderr,
+                "runtime_cd_write_state command=0x%08x status=%d "
+                "index=%u flags=%u enable=%u response=%u "
+                "parameters=%u\n",
+                static_cast<unsigned>(value),
+                status,
+                cd_port.index,
+                cd_port.flags,
+                cd_port.enable,
+                cd_port.response_pending ? cd_port.response_count : 0u,
+                cd_port.parameters);
+        }
+        if (status == 0 &&
+            (cd_port.flags != previous_flags ||
+             ((previous_pending == 0u) &&
+              (cd_port.flags & cd_port.enable) != 0u)) &&
             cd_port.flags != 0u) {
             deliver_cd_interrupt(cd_port.flags);
         }
@@ -263,7 +294,7 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
     if (cycles) {
         const std::uint32_t previous_flags = cd_port.flags;
-        cd_port.advance(interrupt_status);
+        cd_port.advance(interrupt_status, cycles);
         if (cd_port.flags != previous_flags && cd_port.flags != 0u) {
             deliver_cd_interrupt(cd_port.flags);
         }
