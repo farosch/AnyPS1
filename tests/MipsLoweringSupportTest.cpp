@@ -2,6 +2,8 @@
 #include "lowering/MipsLowerer.h"
 #include "lowering/NativeLoweringIr.h"
 #include "lowering/NativeLoweringCommon.h"
+#include "host/GuestFileRuntime.h"
+#include "host/NativeRuntimeCore.h"
 #include "format/PsExe.h"
 #include "relinker/Relinker.h"
 
@@ -112,8 +114,34 @@ int main()
                 0x80010000u,
                 0x10000002u);
         if (branch.kind != anyps1::MipsInstructionKind::Branch ||
-            branch.target != 0x8001000Cu) {
+            branch.target != 0x8001000Cu ||
+            !anyps1::mips_is_control_transfer(branch) ||
+            !anyps1::mips_has_delay_slot(branch) ||
+            !anyps1::mips_ends_native_block(branch)) {
             throw std::runtime_error("branch was not decoded into the instruction IR");
+        }
+        if (anyps1::classify_native_mmio(0x1F801810u) !=
+                anyps1::NativeMmioDevice::Gpu ||
+            anyps1::classify_native_mmio(0x1F801C00u) !=
+                anyps1::NativeMmioDevice::Spu ||
+            anyps1::NativeRuntimeCadence::device_cycles(false, false) !=
+                1024u) {
+            throw std::runtime_error(
+                "shared native runtime policy classified devices incorrectly");
+        }
+        const std::uint8_t path_memory[] =
+            "CdRom:\\PSX\\DATA\\LEVEL;1";
+        char normalized_path[64]{};
+        if (!anyps1::GuestFileRuntime::normalize_path(
+                path_memory,
+                0x80000000u,
+                sizeof(path_memory),
+                normalized_path,
+                sizeof(normalized_path),
+                '\\') ||
+            std::strcmp(normalized_path, "PSX\\DATA\\LEVEL") != 0) {
+            throw std::runtime_error(
+                "shared guest file path normalization failed");
         }
         const anyps1::MipsInstructionIr load =
             anyps1::build_mips_instruction_ir(

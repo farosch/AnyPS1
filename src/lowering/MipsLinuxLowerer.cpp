@@ -12,6 +12,7 @@
 #include "host/BiosTableRuntime.h"
 #include "host/HostServices.h"
 #include "host/NativeHostAbi.h"
+#include "host/NativeRuntimeCore.h"
 #include "MipsLoweringSupport.h"
 #include "NativeLoweringIr.h"
 
@@ -149,10 +150,12 @@ void MipsLinuxLowerer::lower(
         source << "movl $" << address << ", current_guest_pc(%rip)\n";
         if (native_host_loop_required) {
             source << "incl host_frame_counter(%rip)\n";
-            source << "cmpl $1024, host_frame_counter(%rip)\n";
+            source << "cmpl $" << NativeRuntimeCadence::host_slice_cycles
+                   << ", host_frame_counter(%rip)\n";
             source << "jb host_frame_tick_done_" << std::hex << address << std::dec << "\n";
             source << "movl $0, host_frame_counter(%rip)\n";
-            source << "movl $1024, %edi\n";
+            source << "movl $" << NativeRuntimeCadence::host_slice_cycles
+                   << ", %edi\n";
             source << "call anyps1_host_loop_tick\n";
             source << "testl %eax, %eax\n";
             source << "jne host_shutdown_exit\n";
@@ -175,10 +178,7 @@ void MipsLinuxLowerer::lower(
             const MipsInstructionIr ir =
                 build_mips_instruction_ir(address, instruction);
             const bool address_is_control =
-                ir.kind == MipsInstructionKind::Branch ||
-                ir.kind == MipsInstructionKind::Jump ||
-                ir.kind == MipsInstructionKind::Jr ||
-                ir.kind == MipsInstructionKind::Jalr;
+                mips_is_control_transfer(ir);
             if (!address_is_control) {
                 emit_normal(address, instruction);
                 emitted_addresses.insert(address);
@@ -228,7 +228,7 @@ void MipsLinuxLowerer::lower(
                 source << "1:\n";
             }
         }
-        if (branch || jump || jr || jalr) {
+        if (mips_has_delay_slot(ir)) {
             const std::uint32_t delay_address = address + 4;
             std::uint32_t delay_instruction = 0u;
             if (read_mips_planned_word(

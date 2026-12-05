@@ -134,6 +134,9 @@ install(FILES
     src/audio/XaAdpcm.h
     DESTINATION ${CMAKE_INSTALL_DATADIR}/anyps1/native-runtime/audio)
 install(FILES
+    src/host/NativeRuntimeCore.h
+    src/host/BiosServices.cpp
+    src/host/BiosServices.h
     src/host/BiosEventRuntime.h
     src/host/BiosTableRuntime.h
     src/host/CdStatusPort.h
@@ -141,6 +144,9 @@ install(FILES
     src/host/GpuDma.h
     src/host/GpuRenderer.h
     src/host/GpuUpload.h
+    src/host/GuestFileRuntime.h
+    src/host/GuestMemoryRuntime.h
+    src/host/HostTiming.h
     src/host/InterruptRuntime.h
     src/host/JoyPort.h
     src/host/MdecPort.h

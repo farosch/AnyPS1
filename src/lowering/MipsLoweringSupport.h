@@ -60,6 +60,9 @@ MipsInstructionIr build_mips_instruction_ir(
     std::uint32_t instruction);
 
 int mips_written_register(const MipsInstructionIr& instruction);
+bool mips_is_control_transfer(const MipsInstructionIr& instruction);
+bool mips_has_delay_slot(const MipsInstructionIr& instruction);
+bool mips_ends_native_block(const MipsInstructionIr& instruction);
 
 std::uint32_t resolve_static_indirect_target(
     const std::vector<unsigned char>& data,

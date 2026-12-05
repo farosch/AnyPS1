@@ -687,50 +687,18 @@ static bool resolve_guest_file_path(
     std::uint32_t address,
     std::string& path)
 {
-    address &= 0x1FFFFFFFu;
-    if (ram == nullptr || address >= 0x00200000u) return false;
-    const auto* bytes =
-        reinterpret_cast<const std::uint8_t*>(ram);
-    std::string raw;
-    for (std::uint32_t index = 0u;
-         address + index < 0x00200000u && index < 4096u;
-         ++index) {
-        const char character =
-            static_cast<char>(bytes[address + index]);
-        if (character == '\0') break;
-        raw.push_back(character);
-    }
-    if (raw.empty() || raw.size() == 4096u) return false;
-    const auto starts_with = [](const std::string& text,
-                                const char* prefix) {
-        std::size_t index = 0u;
-        for (; prefix[index] != '\0'; ++index) {
-            if (index >= text.size() ||
-                std::tolower(static_cast<unsigned char>(text[index])) !=
-                    static_cast<unsigned char>(prefix[index])) {
-                return false;
-            }
-        }
-        return true;
-    };
-    if (starts_with(raw, "sim:")) {
-        raw.erase(0u, 4u);
-    } else if (starts_with(raw, "cdrom:")) {
-        raw.erase(0u, 6u);
-    } else {
+    std::array<char, 4096u> normalized{};
+    if (!GuestFileRuntime::normalize_path(
+            reinterpret_cast<const std::uint8_t*>(ram),
+            address,
+            0x00200000u,
+            normalized.data(),
+            normalized.size(),
+            '/')) {
         return false;
     }
-    for (char& character : raw) {
-        if (character == '\\') character = '/';
-    }
-    while (!raw.empty() && raw.front() == '/') raw.erase(raw.begin());
-    if (raw.size() >= 2u && raw[1] == ':') raw.erase(0u, 2u);
-    while (!raw.empty() && raw.front() == '/') raw.erase(raw.begin());
-    const std::size_t version = raw.find(';');
-    if (version != std::string::npos) raw.resize(version);
-    std::replace(raw.begin(), raw.end(), ':', '/');
-    path = raw;
-    return !path.empty();
+    path = normalized.data();
+    return true;
 }
 
 static std::string resolve_case_insensitive_file(const std::string& path)

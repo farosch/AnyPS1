@@ -44,13 +44,7 @@ NativeLoweringIr build_native_lowering_ir(
             if (!read_mips_planned_word(plan, data, current, word)) break;
             block.instructions.push_back(
                 build_mips_instruction_ir(current, word));
-            const MipsInstructionKind kind =
-                block.instructions.back().kind;
-            if (kind == MipsInstructionKind::Branch ||
-                kind == MipsInstructionKind::Jump ||
-                kind == MipsInstructionKind::Jr ||
-                kind == MipsInstructionKind::Jalr ||
-                kind == MipsInstructionKind::System) {
+            if (mips_ends_native_block(block.instructions.back())) {
                 break;
             }
         }

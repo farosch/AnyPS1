@@ -223,6 +223,25 @@ int mips_written_register(const MipsInstructionIr& instruction)
     }
 }
 
+bool mips_is_control_transfer(const MipsInstructionIr& instruction)
+{
+    return instruction.kind == MipsInstructionKind::Branch ||
+        instruction.kind == MipsInstructionKind::Jump ||
+        instruction.kind == MipsInstructionKind::Jr ||
+        instruction.kind == MipsInstructionKind::Jalr;
+}
+
+bool mips_has_delay_slot(const MipsInstructionIr& instruction)
+{
+    return mips_is_control_transfer(instruction);
+}
+
+bool mips_ends_native_block(const MipsInstructionIr& instruction)
+{
+    return mips_is_control_transfer(instruction) ||
+        instruction.kind == MipsInstructionKind::System;
+}
+
 std::uint32_t resolve_static_indirect_target(
     const std::vector<unsigned char>& data,
     std::uint32_t load_address,

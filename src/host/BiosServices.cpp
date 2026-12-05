@@ -2,8 +2,8 @@
 
 namespace anyps1 {
 Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
-    std::uint32_t vector,
-    std::uint32_t function)
+    uint32_t vector,
+    uint32_t function)
 {
     const Ps1BiosCallPlan plan = map_ps1_bios_call(vector, function);
     switch (plan.kind) {
@@ -102,10 +102,10 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
 }
 
 Ps1BiosCallPlan map_ps1_bios_call(
-    std::uint32_t vector,
-    std::uint32_t function)
+    uint32_t vector,
+    uint32_t function)
 {
-    std::uint32_t vector_id = vector;
+    uint32_t vector_id = vector;
     if ((vector & 0xFF000000u) == 0xA0000000u ||
         (vector & 0xFF000000u) == 0xB0000000u ||
         (vector & 0xFF000000u) == 0xC0000000u) {
@@ -294,10 +294,10 @@ Ps1BiosCallPlan map_ps1_bios_call(
 }
 
 bool is_supported_ps1_bios_call(
-    std::uint32_t vector,
-    std::uint32_t function)
+    uint32_t vector,
+    uint32_t function)
 {
-    std::uint32_t vector_id = vector;
+    uint32_t vector_id = vector;
     if ((vector & 0xFF000000u) == 0xA0000000u ||
         (vector & 0xFF000000u) == 0xB0000000u ||
         (vector & 0xFF000000u) == 0xC0000000u) {
@@ -385,8 +385,8 @@ bool is_supported_ps1_bios_call(
 }
 
 Ps1BiosSemanticPlan describe_ps1_bios_call(
-    std::uint32_t vector,
-    std::uint32_t function)
+    uint32_t vector,
+    uint32_t function)
 {
     const Ps1BiosCallPlan plan = map_ps1_bios_call(vector, function);
     if (!is_supported_ps1_bios_call(vector, function)) {
@@ -509,15 +509,15 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     }
 }
 
-bool is_supported_bios_vector(std::uint32_t vector)
+bool is_supported_bios_vector(uint32_t vector)
 {
-    const std::uint32_t function =
+    const uint32_t function =
         (vector & 0xFF000000u) == 0xA0000000u ||
         (vector & 0xFF000000u) == 0xB0000000u ||
         (vector & 0xFF000000u) == 0xC0000000u
             ? vector & 0xFFu
             : 0u;
-    const std::uint32_t vector_id =
+    const uint32_t vector_id =
         (vector >> 24) & 0xFFu;
     return map_ps1_bios_call(vector_id, function).kind !=
         Ps1BiosCallKind::Unsupported;

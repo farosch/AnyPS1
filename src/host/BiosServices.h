@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 namespace anyps1 {
 
@@ -127,8 +127,8 @@ enum class Ps1BiosCallKind {
 
 struct Ps1BiosCallPlan {
     Ps1BiosCallKind kind = Ps1BiosCallKind::Unsupported;
-    std::uint32_t vector = 0;
-    std::uint32_t function = 0;
+    uint32_t vector = 0;
+    uint32_t function = 0;
 };
 
 enum class Ps1BiosSemanticState {
@@ -176,24 +176,24 @@ enum class Ps1BiosEffect {
 struct Ps1BiosExecutionPlan {
     Ps1BiosCallKind kind = Ps1BiosCallKind::Unsupported;
     Ps1BiosEffect effect = Ps1BiosEffect::None;
-    std::uint32_t result_value = 0;
+    uint32_t result_value = 0;
 };
 
 Ps1BiosCallPlan map_ps1_bios_call(
-    std::uint32_t vector,
-    std::uint32_t function);
+    uint32_t vector,
+    uint32_t function);
 
 bool is_supported_ps1_bios_call(
-    std::uint32_t vector,
-    std::uint32_t function);
+    uint32_t vector,
+    uint32_t function);
 
 Ps1BiosSemanticPlan describe_ps1_bios_call(
-    std::uint32_t vector,
-    std::uint32_t function);
+    uint32_t vector,
+    uint32_t function);
 
 Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
-    std::uint32_t vector,
-    std::uint32_t function);
+    uint32_t vector,
+    uint32_t function);
 
 template<class Output,
          class EmitStart,
@@ -201,18 +201,18 @@ template<class Output,
          class EmitFallback>
 void emit_ps1_bios_dispatch(
     Output& output,
-    std::uint32_t vector,
+    uint32_t vector,
     EmitStart&& emit_start,
     EmitFunction&& emit_function,
     EmitFallback&& emit_fallback)
 {
     emit_start(output, vector);
-    for (std::uint32_t function = 0u; function <= 0xFFu; ++function) {
+    for (uint32_t function = 0u; function <= 0xFFu; ++function) {
         if (!is_supported_ps1_bios_call(vector, function)) continue;
         emit_function(output, vector, function);
     }
     emit_fallback(output, vector);
 }
-bool is_supported_bios_vector(std::uint32_t vector);
+bool is_supported_bios_vector(uint32_t vector);
 
 }

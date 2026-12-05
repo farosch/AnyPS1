@@ -318,12 +318,7 @@ void MipsWindowsLowerer::lower(
                       << std::dec << "u+4u;\n";
                 emit_windows_instruction_ir(chunk, instruction_ir);
                 chunk << "if(delay_remaining==1u)return true;\n";
-                const std::uint32_t instruction_kind =
-                    static_cast<std::uint32_t>(instruction_ir.kind);
-                if (instruction_kind >= 14u &&
-                    instruction_kind <= 17u) {
-                    chunk << "break;\n";
-                } else if (instruction_kind == 22u) {
+                if (mips_ends_native_block(instruction_ir)) {
                     chunk << "break;\n";
                 }
             }

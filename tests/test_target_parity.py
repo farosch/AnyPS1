@@ -150,6 +150,27 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux lowering must not maintain a separate support classifier",
         )
         self.assertIn(
+            "mips_is_control_transfer",
+            (
+                ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
+            ).read_text(encoding="utf-8"),
+            "Assembly lowering must use shared control-flow classification",
+        )
+        self.assertIn(
+            "mips_ends_native_block",
+            (
+                ROOT / "src" / "lowering" / "MipsWindowsLowerer.cpp"
+            ).read_text(encoding="utf-8"),
+            "C++ lowering must use shared control-flow classification",
+        )
+        self.assertIn(
+            "NativeRuntimeCadence::host_slice_cycles",
+            (
+                ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
+            ).read_text(encoding="utf-8"),
+            "Linux and Windows must share device scheduling cadence",
+        )
+        self.assertIn(
             "leader_chunks",
             windows_text,
             "Windows lowering must consume bounded leader chunks",
@@ -467,9 +488,9 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux BIOS dispatch must consume the reusable shared helper",
         )
         self.assertIn(
-            "emit_ps1_bios_dispatch",
+            "is_supported_ps1_bios_call",
             windows_text,
-            "Windows BIOS dispatch must consume the reusable shared helper",
+            "Windows BIOS dispatch must consume the shared BIOS catalog",
         )
         self.assertIn(
             "EmitFallback",
@@ -589,6 +610,38 @@ class LoweringInventoryTest(unittest.TestCase):
             'source << "#include \\"host/GuestFileRuntime.h\\"\\n";',
             windows_text,
             "Windows must use the shared guest file runtime",
+        )
+        self.assertIn(
+            "GuestFileRuntime::normalize_path",
+            windows_text,
+            "Windows must use shared BIOS/file path semantics",
+        )
+        self.assertNotIn(
+            "const bool cdrom=length>=6u",
+            windows_text,
+            "Windows must not retain a duplicate guest path parser",
+        )
+        self.assertIn(
+            "NativeRuntimeCore.h",
+            windows_text,
+            "Windows freestanding runtime must consume shared MMIO/schedule/tracing policy",
+        )
+        self.assertIn(
+            "classify_native_mmio",
+            windows_text,
+            "Windows must consume shared MMIO routing semantics",
+        )
+        self.assertIn(
+            "classify_native_mmio",
+            (
+                ROOT / "src" / "host" / "NativeMediaRuntime.cpp"
+            ).read_text(encoding="utf-8"),
+            "Linked native host runtime must consume shared MMIO routing semantics",
+        )
+        self.assertIn(
+            'source << "#include \\"host/BiosServices.cpp\\"\\n";',
+            windows_text,
+            "Freestanding Windows must compile the shared BIOS call catalog",
         )
         self.assertIn(
             'source << "movb $0, pending_load_valid(%rip)\\n";',

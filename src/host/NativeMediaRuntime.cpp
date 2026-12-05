@@ -1,6 +1,7 @@
 #include "host/NativeMediaRuntime.h"
 #include "host/HostTiming.h"
 #include "host/GpuDma.h"
+#include "host/NativeRuntimeCore.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -20,17 +21,18 @@ void NativeMediaRuntime::set_controller_state(std::uint32_t buttons)
 
 std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 {
-    if (address == 0x1FFE0130u) return cache_control;
-    if (address >= 0x1F801000u && address <= 0x1F801020u &&
-        (address & 3u) == 0u) {
+    const NativeMmioDevice device = classify_native_mmio(address);
+    if (device == NativeMmioDevice::CacheControl) return cache_control;
+    if (device == NativeMmioDevice::MemoryControl) {
         return memory_control[(address - 0x1F801000u) >> 2u];
     }
-    if (address == 0x1F801060u) return ram_size_config;
-    if (JoyPort::handles(address)) return joy_port.read(address);
-    if (address >= 0x1F801800u && address <= 0x1F801803u) return cd_port.read(address & 3u);
-    if (TimerRuntime::handles(address)) return TimerRuntime::read(address);
-    if (address == 0x1F801070u) return interrupt_status;
-    if (address == 0x1F801074u) return interrupt_mask;
+    if (device == NativeMmioDevice::RamSize) return ram_size_config;
+    if (device == NativeMmioDevice::Joy) return joy_port.read(address);
+    if (device == NativeMmioDevice::Cd) return cd_port.read(address & 3u);
+    if (device == NativeMmioDevice::Timer) return TimerRuntime::read(address);
+    if (device == NativeMmioDevice::Interrupt && address == 0x1F801070u)
+        return interrupt_status;
+    if (device == NativeMmioDevice::Interrupt) return interrupt_mask;
     if (address == 0x1F8010F0u ||
         address == 0x1F8010F4u) return DmaRuntime::read(address);
     if (address == 0x1F801810u) {
@@ -54,32 +56,32 @@ int NativeMediaRuntime::write(
     std::uint32_t* ram,
     std::uint32_t* scratchpad)
 {
-    if (address == 0x1FFE0130u) {
+    const NativeMmioDevice device = classify_native_mmio(address);
+    if (device == NativeMmioDevice::CacheControl) {
         cache_control = value;
         return 0;
     }
-    if (address >= 0x1F801000u && address <= 0x1F801020u &&
-        (address & 3u) == 0u) {
+    if (device == NativeMmioDevice::MemoryControl) {
         memory_control[(address - 0x1F801000u) >> 2u] = value;
         return 0;
     }
-    if (address == 0x1F801060u) {
+    if (device == NativeMmioDevice::RamSize) {
         ram_size_config = value;
         return 0;
     }
-    if (JoyPort::handles(address)) {
+    if (device == NativeMmioDevice::Joy) {
         const int status = joy_port.write(address, value);
         if (status == 0 && joy_port.irq_pending) interrupt_status |= 0x80u;
         return status;
     }
-    if (TimerRuntime::handles(address))
+    if (device == NativeMmioDevice::Timer)
         return TimerRuntime::write(address, value);
     if (address == 0x1F801820u) return mdec.write_word(value);
     if (address == 0x1F801824u) {
         mdec.write_control(value);
         return 0;
     }
-    if (address >= 0x1F801800u && address <= 0x1F801803u) {
+    if (device == NativeMmioDevice::Cd) {
         ++cd_write_count;
         const std::uint32_t previous_pending =
             cd_port.flags & cd_port.enable;
