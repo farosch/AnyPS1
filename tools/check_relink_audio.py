@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -199,6 +200,29 @@ def verify_sector(
         shutil.copyfile(args.fixture, executable)
         raw_track = root / "xa-sector.bin"
         raw_track.write_bytes(bytes(SECTOR_SIZE) + audio_sector)
+        (root / "manifest.json").write_text(
+            json.dumps({
+                "format": "AnyPS1 extracted disc",
+                "version": 2,
+                "sectorCount": 2,
+                "tracks": [{
+                    "number": 1,
+                    "mode": "MODE2/2352",
+                    "start_lba": 0,
+                }],
+                "extents": [{
+                    "startLba": 0,
+                    "sectorCount": 2,
+                    "kind": "raw",
+                    "source": "xa-sector.bin",
+                    "sourceOffset": 0,
+                    "payloadOffset": 0,
+                    "payloadSize": 2352,
+                    "overheadStride": 0,
+                }],
+            }),
+            encoding="utf-8",
+        )
         (root / "SYSTEM.CNF").write_text(
             "BOOT=cdrom:\\SCUS_941.63;1\n", encoding="utf-8")
         relink = subprocess.run(
@@ -213,7 +237,6 @@ def verify_sector(
         binary = root / ("game.exe" if target == "windows" else "game.elf")
         environment = os.environ.copy()
         environment.update({
-            "ANYPS1_CD_RAW_TRACK": str(raw_track),
             "ANYPS1_FORCE_CD_AUDIO": "1",
             "ANYPS1_TEST_HEADLESS": "1",
             "SDL_VIDEO_DRIVER": "dummy",

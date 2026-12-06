@@ -18,12 +18,15 @@ from analyze_psx_exe import (
     identify_calls,
 )
 from extract_psx_game import (
+    CueImage,
+    CueTrack,
     build_game_manifest,
-    materialize_raw_disc,
     parse_cue,
     prepare_extraction_output,
     safe_output_path,
+    write_compact_sector_chunks,
 )
+from inspect_psx_disc import IsoEntry
 
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -188,23 +191,38 @@ class GameExtractionTest(unittest.TestCase):
         root = FIXTURES / "cue" / "discs"
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "game"
-            manifests = []
-            for index in (1, 2):
+            manifests = [
+                {
+                    "format": "AnyPS1 extracted disc",
+                    "version": 2,
+                    "volume_id": f"DISC{index}",
+                    "sectorCount": 2,
+                    "locator": {"sectorCount": 2},
+                    "extents": [{
+                        "startLba": 0,
+                        "sectorCount": 2,
+                        "kind": "raw",
+                        "source": "media/residual-sectors.bin",
+                        "sourceOffset": 0,
+                        "payloadSize": 2352,
+                    }],
+                    "boot_entry": "SCUS_000.00",
+                    "files": [{
+                        "path": "SCUS_000.00",
+                        "lba": 1,
+                        "size": 8,
+                    }],
+                }
+                for index in (1, 2)
+            ]
+            for index, manifest in enumerate(manifests, start=1):
                 disc = output / f"disc{index}"
                 disc.mkdir(parents=True)
-                raw_disc = materialize_raw_disc(
-                    root / f"Disc{index}.cue", disc / "disc.bin")
-                manifest = {
-                    "format": "AnyPS1 extracted disc",
-                    "version": 1,
-                    "volume_id": f"DISC{index}",
-                    "raw_disc": raw_disc,
-                    "boot_entry": "SCUS_000.00",
-                    "files": [{"path": "SCUS_000.00", "lba": 23, "size": 8}],
-                }
                 (disc / "manifest.json").write_text(
                     json.dumps(manifest), encoding="utf-8")
-                manifests.append(manifest)
+                (disc / "media").mkdir()
+                (disc / "media" / "residual-sectors.bin").write_bytes(
+                    (root / f"Disc{index}.bin").read_bytes())
             package = build_game_manifest(manifests)
             (output / "manifest.json").write_text(
                 json.dumps(package), encoding="utf-8")
@@ -212,15 +230,55 @@ class GameExtractionTest(unittest.TestCase):
             first_manifest = json.loads(
                 (output / "disc1" / "manifest.json").read_text(
                     encoding="utf-8"))
-            self.assertEqual(first_manifest["version"], 1)
-            self.assertEqual(
-                first_manifest["raw_disc"]["sector_size"], 2352)
-            self.assertEqual(
-                (output / "disc1" / "disc.bin").read_bytes(),
-                (root / "Disc1.bin").read_bytes())
+            self.assertEqual(first_manifest["version"], 2)
+            self.assertFalse((output / "disc1" / "disc.bin").exists())
+            self.assertGreater(first_manifest["sectorCount"], 0)
+            self.assertTrue(first_manifest["extents"])
+            self.assertTrue(first_manifest["locator"]["sectorCount"])
             self.assertEqual(package["disc_count"], 2)
             self.assertEqual(package["boot_disc"], 1)
             self.assertTrue(first_manifest["files"])
+
+    def test_locator_separates_file_payload_from_sector_overhead(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = bytearray()
+            for lba in range(2):
+                sector = bytearray(2352)
+                sector[0:12] = b"\0" + b"\xff" * 10 + b"\0"
+                sector[15] = 2
+                sector[16:24] = bytes([0, 0, 0, 0]) * 2
+                sector[24:2072] = bytes([lba + 1]) * 2048
+                sector[2072:] = bytes([0xAA]) * 280
+                raw.extend(sector)
+            (root / "Game.bin").write_bytes(raw)
+            output = root / "extracted"
+            output.mkdir()
+            (output / "FILE.STR").write_bytes(bytes([1]) * 2048)
+            image = CueImage(
+                root / "Game.cue",
+                [CueTrack(
+                    1, "MODE2/2352", "Game.bin", 0, 0, 0)],
+            )
+            extents, locator = write_compact_sector_chunks(
+                output,
+                image,
+                [IsoEntry("FILE.STR", 0, 2048, False)],
+                2,
+            )
+            self.assertEqual(locator["sectorCount"], 2)
+            self.assertEqual([item["kind"] for item in extents],
+                             ["file", "raw"])
+            self.assertFalse((output / "disc.bin").exists())
+            self.assertEqual(
+                (output / "media" / "sector-overhead.bin").stat().st_size,
+                304,
+            )
+            self.assertEqual(
+                (output / "media" / "residual-sectors.bin").stat().st_size,
+                2352,
+            )
 
 
 if __name__ == "__main__":

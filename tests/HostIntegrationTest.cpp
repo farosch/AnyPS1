@@ -25,6 +25,34 @@
 #include <vector>
 #include <cstdlib>
 
+namespace {
+
+void write_locator_package(
+    const std::filesystem::path& root,
+    const std::filesystem::path& raw_source)
+{
+    std::filesystem::create_directories(root / "media");
+    std::filesystem::copy_file(
+        raw_source,
+        root / "media" / "residual-sectors.bin",
+        std::filesystem::copy_options::overwrite_existing);
+    const std::size_t sectors =
+        std::filesystem::file_size(raw_source) / 2352u;
+    std::ofstream manifest(root / "manifest.json");
+    manifest
+        << "{\"format\":\"AnyPS1 extracted disc\",\"version\":2,"
+        << "\"sectorCount\":" << sectors << ",\"tracks\":["
+        << "{\"number\":1,\"mode\":\"MODE2/2352\","
+        << "\"start_lba\":0}],\"extents\":["
+        << "{\"startLba\":0,\"sectorCount\":" << sectors
+        << ",\"kind\":\"raw\","
+        << "\"source\":\"media/residual-sectors.bin\","
+        << "\"sourceOffset\":0,\"payloadOffset\":0,"
+        << "\"payloadSize\":2352,\"overheadStride\":0}]}";
+}
+
+}
+
 int main()
 {
     try {
@@ -1328,7 +1356,7 @@ int main()
             anyps1::NativeHostLoopRuntime missing_package_runtime;
             if (missing_package_runtime.initialize(
                     "AnyPS1 missing package", 320, 240, "", host_error) ||
-                host_error.find("extracted disc package is missing") ==
+                host_error.find("embedded disc locator is missing") ==
                     std::string::npos) {
                 throw std::runtime_error(
                     "missing extracted disc package did not fail explicitly");
@@ -1336,13 +1364,17 @@ int main()
             const std::filesystem::path package_disc =
                 std::filesystem::current_path() /
                 "game.anyps1" / "disc1";
-            std::filesystem::create_directories(package_disc);
-            std::filesystem::copy_file(
+            write_locator_package(
+                package_disc,
                 std::filesystem::path(__FILE__).parent_path() /
-                    "fixtures" / "cue" / "discs" / "Disc1.bin",
-                package_disc / "disc.bin",
-                std::filesystem::copy_options::overwrite_existing);
+                    "fixtures" / "cue" / "discs" / "Disc1.bin");
             anyps1::NativeHostLoopRuntime runtime;
+            std::ifstream embedded_manifest_stream(
+                package_disc / "manifest.json");
+            std::ostringstream embedded_manifest;
+            embedded_manifest << embedded_manifest_stream.rdbuf();
+            runtime.install_disc_manifest(
+                1u, embedded_manifest.str());
             if (!runtime.initialize(
                     "AnyPS1 headless",
                     320,
@@ -1448,30 +1480,22 @@ int main()
                 throw std::runtime_error(
                     "native changed-frame checksum did not progress");
             }
-            const std::filesystem::path disc =
-                std::filesystem::current_path() /
-                "fixtures" / "disc" / "user-data-sector.bin";
             const std::filesystem::path package_track =
                 std::filesystem::current_path() /
-                "game.anyps1" / "disc1" / "disc.bin";
-            std::filesystem::copy_file(
-                disc, package_track,
-                std::filesystem::copy_options::overwrite_existing);
-            if (runtime.open_disc(
-                    package_track.string(), false, host_error) ||
-                host_error.find("2352") == std::string::npos) {
+                "game.anyps1" / "disc1" / "manifest.json";
+            if (!runtime.open_disc(
+                    package_track.string(), false, host_error)) {
                 throw std::runtime_error(
-                    "native host accepted cooked disc data");
+                    "native host package reopen failed");
             }
-            std::filesystem::copy_file(
+            write_locator_package(
+                package_track.parent_path(),
                 std::filesystem::path(__FILE__).parent_path() /
-                    "fixtures" / "cue" / "discs" / "Disc1.bin",
-                package_track,
-                std::filesystem::copy_options::overwrite_existing);
+                    "fixtures" / "cue" / "discs" / "Disc1.bin");
             runtime.close_disc();
             const std::filesystem::path raw_track =
                 std::filesystem::current_path() /
-                "game.anyps1" / "disc1" / "disc.bin";
+                "game.anyps1" / "disc1" / "manifest.json";
             if (!runtime.open_disc(raw_track.string(), true, host_error)) {
                 throw std::runtime_error(
                     "native host raw disc open failed: " + host_error);
@@ -2585,27 +2609,36 @@ int main()
         }
         std::filesystem::remove(card_path);
 
-        const std::filesystem::path disc =
-            std::filesystem::current_path() /
-            "fixtures" / "disc" / "user-data-sector.bin";
-        anyps1::DiscImageRuntime disc_runtime;
-        if (disc_runtime.open_disc(disc.string(), false, host_error) ||
-            host_error.find("2352") == std::string::npos) {
-            throw std::runtime_error(
-                "cooked 2048-byte disc data was accepted");
-        }
-        anyps1::DiscImageRuntime raw_disc_runtime;
-        if (raw_disc_runtime.open_disc(disc.string(), true, host_error) ||
-            host_error.find("2352") == std::string::npos) {
-            throw std::runtime_error(
-                "raw disc mode did not reject a truncated raw track");
-        }
         const std::filesystem::path raw_track =
             std::filesystem::path(__FILE__).parent_path() /
             "fixtures" / "cue" / "discs" / "Disc1.bin";
-        anyps1::DiscImageRuntime package_disc_runtime;
+        const std::filesystem::path package_root =
+            std::filesystem::current_path() / "locator-package";
+        std::error_code host_error_code;
+        std::filesystem::remove_all(package_root, host_error_code);
+        std::filesystem::create_directories(
+            package_root / "media", host_error_code);
+        std::filesystem::copy_file(
+            raw_track,
+            package_root / "media" / "residual-sectors.bin",
+            std::filesystem::copy_options::overwrite_existing);
+        const std::filesystem::path package_manifest =
+            package_root / "manifest.json";
+        {
+            std::ofstream manifest(package_manifest);
+            manifest
+                << "{\"format\":\"AnyPS1 extracted disc\",\"version\":2,"
+                << "\"sectorCount\":2,\"tracks\":["
+                << "{\"number\":1,\"mode\":\"MODE2/2352\","
+                << "\"start_lba\":0}],\"extents\":["
+                << "{\"startLba\":0,\"sectorCount\":2,\"kind\":\"raw\","
+                << "\"source\":\"media/residual-sectors.bin\","
+                << "\"sourceOffset\":0,\"payloadOffset\":0,"
+                << "\"payloadSize\":2352,\"overheadStride\":0}]}";
+        }
+        anyps1::DiscPackageRuntime package_disc_runtime;
         if (!package_disc_runtime.open_disc(
-                raw_track.string(), false, host_error)) {
+                package_manifest.string(), false, host_error)) {
             throw std::runtime_error(
                 host_error.empty()
                     ? "raw disc auto-detection open failed"
@@ -2630,31 +2663,109 @@ int main()
             throw std::runtime_error(
                 "raw disc payload extraction failed: " + host_error);
         }
+        const std::filesystem::path file_package =
+            std::filesystem::current_path() / "file-locator-package";
+        std::filesystem::remove_all(file_package, host_error_code);
+        std::filesystem::create_directories(
+            file_package / "media", host_error_code);
+        std::array<std::uint8_t, 2352u> reconstructed_expected{};
+        reconstructed_expected[0] = 0u;
+        for (std::size_t index = 1u; index < 11u; ++index) {
+            reconstructed_expected[index] = 0xFFu;
+        }
+        reconstructed_expected[11] = 0u;
+        reconstructed_expected[15] = 2u;
+        for (std::size_t index = 24u; index < 2072u; ++index) {
+            reconstructed_expected[index] =
+                static_cast<std::uint8_t>(index);
+        }
+        for (std::size_t index = 2072u; index < 2352u; ++index) {
+            reconstructed_expected[index] = 0xA5u;
+        }
+        {
+            std::ofstream payload(
+                file_package / "STREAM.STR", std::ios::binary);
+            payload.write(
+                reinterpret_cast<const char*>(
+                    reconstructed_expected.data() + 24u),
+                2048);
+            std::ofstream overhead(
+                file_package / "media" / "sector-overhead.bin",
+                std::ios::binary);
+            overhead.write(
+                reinterpret_cast<const char*>(
+                    reconstructed_expected.data()),
+                24);
+            overhead.write(
+                reinterpret_cast<const char*>(
+                    reconstructed_expected.data() + 2072u),
+                280);
+            std::ofstream manifest(file_package / "manifest.json");
+            manifest
+                << "{\"format\":\"AnyPS1 extracted disc\",\"version\":2,"
+                << "\"sectorCount\":1,\"tracks\":[{\"number\":1,"
+                << "\"mode\":\"MODE2/2352\",\"start_lba\":0}],"
+                << "\"extents\":[{\"startLba\":0,\"sectorCount\":1,"
+                << "\"kind\":\"file\",\"source\":\"STREAM.STR\","
+                << "\"sourceOffset\":0,\"payloadOffset\":24,"
+                << "\"payloadSize\":2048,"
+                << "\"overheadSource\":\"media/sector-overhead.bin\","
+                << "\"overheadOffset\":0,\"overheadStride\":304}]}";
+        }
+        anyps1::DiscPackageRuntime file_disc_runtime;
+        if (!file_disc_runtime.open_disc(
+                (file_package / "manifest.json").string(),
+                true,
+                host_error)) {
+            throw std::runtime_error(
+                "file-backed package did not open: " + host_error);
+        }
+        std::array<std::uint8_t, 2352u> reconstructed{};
+        if (!file_disc_runtime.read_sector(
+                0u, reconstructed.data(), reconstructed.size(), host_error) ||
+            reconstructed != reconstructed_expected) {
+            throw std::runtime_error(
+                "file-backed package did not reconstruct the raw sector");
+        }
+        file_disc_runtime.close_disc();
+        std::filesystem::remove_all(file_package, host_error_code);
         const std::filesystem::path cue_sheet =
             std::filesystem::path(__FILE__).parent_path() /
             "fixtures" / "cue" / "separate" / "Game.cue";
-        anyps1::DiscImageRuntime cue_disc_runtime;
+        anyps1::DiscPackageRuntime cue_disc_runtime;
         if (cue_disc_runtime.open_disc(
-                cue_sheet.string(), false, host_error) ||
-            host_error.find("extracted disc packages") ==
-                std::string::npos) {
+                cue_sheet.string(), false, host_error)) {
             throw std::runtime_error(
                 "native runtime accepted a CUE sheet");
         }
         const std::filesystem::path user_track =
             std::filesystem::current_path() /
             "fixtures" / "disc" / "user-data-sector.bin";
-        anyps1::DiscImageRuntime user_data_disc_runtime;
+        anyps1::DiscPackageRuntime user_data_disc_runtime;
         if (user_data_disc_runtime.open_disc(
-                user_track.string(), false, host_error) ||
-            host_error.find("2352") == std::string::npos) {
+                user_track.string(), false, host_error)) {
             throw std::runtime_error(
                 "2048-byte user-data whole-sector expansion was accepted");
         }
-        disc_runtime.close_disc();
         package_disc_runtime.close_disc();
+        const std::filesystem::path legacy_manifest =
+            package_root / "legacy-manifest.json";
+        {
+            std::ofstream manifest(legacy_manifest);
+            manifest
+                << "{\"format\":\"AnyPS1 extracted disc\","
+                << "\"version\":1,\"raw_disc\":{}}";
+        }
+        anyps1::DiscPackageRuntime legacy_disc_runtime;
+        if (legacy_disc_runtime.open_disc(
+                legacy_manifest.string(), false, host_error) ||
+            host_error.find("version") == std::string::npos) {
+            throw std::runtime_error(
+                "legacy raw-disc package was not rejected explicitly");
+        }
         cue_disc_runtime.close_disc();
         user_data_disc_runtime.close_disc();
+        std::filesystem::remove_all(package_root, host_error_code);
         {
             anyps1::CdStatusPort port;
             unsigned irq = 0;
@@ -2736,7 +2847,7 @@ int main()
                     "CD GetTD did not accept leadout track zero");
             }
             const char manifest[] =
-                "{\"raw_disc\":{\"sector_count\":60000},"
+                "{\"sectorCount\":60000,"
                 "\"tracks\":[{\"number\":1,\"start_lba\":0},"
                 "{\"number\":2,\"start_lba\":30000}]}";
             port.configure_tracks_from_manifest(

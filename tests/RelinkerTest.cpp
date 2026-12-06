@@ -264,20 +264,36 @@ int main(int argc, char** argv)
         }
 
 #ifndef _WIN32
+        const std::filesystem::path package_disc =
+            game_root / "game.anyps1" / "disc1";
+        std::filesystem::create_directories(package_disc / "media");
+        const std::filesystem::path raw_fixture =
+            std::filesystem::path(__FILE__).parent_path() /
+                "fixtures" / "cue" / "discs" / "Disc1.bin";
+        std::filesystem::copy_file(
+            raw_fixture,
+            package_disc / "media" / "residual-sectors.bin",
+            std::filesystem::copy_options::overwrite_existing);
+        std::ofstream package_manifest(package_disc / "manifest.json");
+        package_manifest
+            << "{\"format\":\"AnyPS1 extracted disc\",\"version\":2,"
+            << "\"sectorCount\":"
+            << (std::filesystem::file_size(raw_fixture) / 2352u)
+            << ",\"tracks\":[{\"number\":1,"
+            << "\"mode\":\"MODE2/2352\",\"start_lba\":0}],"
+            << "\"extents\":[{\"startLba\":0,\"sectorCount\":"
+            << (std::filesystem::file_size(raw_fixture) / 2352u)
+            << ",\"kind\":\"raw\","
+            << "\"source\":\"media/residual-sectors.bin\","
+            << "\"sourceOffset\":0,\"payloadOffset\":0,"
+            << "\"payloadSize\":2352,\"overheadStride\":0}]}";
+        package_manifest.close();
         anyps1::RelinkOptions options;
         options.input = game_root_path;
         options.target = anyps1::TargetPlatform::Linux;
         if (!anyps1::relink(options)) {
             throw std::runtime_error("native relink failed");
         }
-        const std::filesystem::path package_disc =
-            game_root / "game.anyps1" / "disc1";
-        std::filesystem::create_directories(package_disc);
-        std::filesystem::copy_file(
-            std::filesystem::path(__FILE__).parent_path() /
-                "fixtures" / "cue" / "discs" / "Disc1.bin",
-            package_disc / "disc.bin",
-            std::filesystem::copy_options::overwrite_existing);
         for (const auto& entry :
              std::filesystem::directory_iterator(game_root)) {
             if (entry.is_regular_file() &&

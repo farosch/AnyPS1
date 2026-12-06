@@ -40,6 +40,24 @@ void emit_windows_runtime_source(
     const std::vector<unsigned char>& data,
     const std::string& diagnostics)
 {
+    const auto escape_cpp_string = [](const std::string& value) {
+        std::string output;
+        for (const unsigned char character : value) {
+            if (character == '\\' || character == '"') {
+                output.push_back('\\');
+                output.push_back(static_cast<char>(character));
+            } else if (character == '\n') {
+                output += "\\n";
+            } else if (character == '\r') {
+                output += "\\r";
+            } else if (character == '\t') {
+                output += "\\t";
+            } else {
+                output.push_back(static_cast<char>(character));
+            }
+        }
+        return output;
+    };
     const std::uint32_t file_size = plan.file_size;
     const std::uint32_t load_address = plan.load_address;
     const std::uint32_t initial_pc = plan.initial_pc;
@@ -401,120 +419,214 @@ void emit_windows_runtime_source(
     }
 )";
     source << R"(static char cd_manifest_native[262144];
-    static void load_cd_manifest_toc(){
-        static bool attempted=false;
-        if(attempted)return;
-        attempted=true;
-        char path[1024];
-        unsigned length=GetModuleFileNameA(0,path,sizeof(path));
-        if(!length||length>=sizeof(path))return;
-        unsigned leaf=length;
-        while(leaf&&path[leaf-1]!='\\'&&path[leaf-1]!='/')--leaf;
-        const auto load_manifest=[&](const char* manifest_path){
-            void* file=CreateFileA(
-                manifest_path,0x80000000u,1,0,3,0x80,0);
-            if(file==(void*)-1)return;
-            uint32_t high=0;
-            uint32_t low=GetFileSize(file,&high);
-            if(low!=0xffffffffu||GetLastError()==0u){
-                uint64_t file_size=((uint64_t)high<<32u)|low;
-                uint32_t requested=(uint32_t)(file_size<sizeof(cd_manifest_native)-1u?file_size:sizeof(cd_manifest_native)-1u);
-                uint32_t read=0u;
-                if(ReadFile(file,cd_manifest_native,requested,&read,0)&&read==requested){
-                    cd_port.configure_tracks_from_manifest(
-                        cd_manifest_native,read);
-                }
+    static char cd_package_root_native[1024];
+    struct CdLocatorExtentNative {
+        uint32_t start_lba;
+        uint32_t sector_count;
+        uint64_t source_offset;
+        uint32_t payload_offset;
+        uint32_t payload_size;
+        uint64_t overhead_offset;
+        uint32_t overhead_stride;
+        char source[256];
+        char overhead[256];
+        uint8_t file_backed;
+    };
+    static CdLocatorExtentNative cd_locator_extents_native[4096];
+    static uint32_t cd_locator_count_native;
+    static bool native_find_json_string(
+        const char* text,unsigned size,const char* key,
+        unsigned start,unsigned end,char* output,unsigned capacity){
+        unsigned key_length=0;while(key[key_length])++key_length;
+        for(unsigned position=start;position+key_length<=size&&position<end;++position){
+            bool match=true;
+            for(unsigned index=0;index<key_length;++index)
+                if(text[position+index]!=key[index]){match=false;break;}
+            if(!match)continue;
+            unsigned cursor=position+key_length;
+            while(cursor<size&&cursor<end&&(text[cursor]==' '||text[cursor]=='\t'||text[cursor]=='\r'||text[cursor]=='\n'))++cursor;
+            if(cursor>=size||cursor>=end||text[cursor++]!=':')continue;
+            while(cursor<size&&cursor<end&&(text[cursor]==' '||text[cursor]=='\t'||text[cursor]=='\r'||text[cursor]=='\n'))++cursor;
+            if(cursor>=size||cursor>=end||text[cursor++]!='"')continue;
+            unsigned length=0;
+            while(cursor<size&&cursor<end&&text[cursor]!='"'&&length+1u<capacity)
+                output[length++]=text[cursor++];
+            if(cursor>=size||cursor>=end||text[cursor]!='"')continue;
+            output[length]=0;
+            return true;
+        }
+        return false;
+    }
+    static bool native_find_json_u64(
+        const char* text,unsigned size,const char* key,
+        unsigned start,unsigned end,uint64_t& output){
+        unsigned key_length=0;while(key[key_length])++key_length;
+        for(unsigned position=start;position+key_length<=size&&position<end;++position){
+            bool match=true;
+            for(unsigned index=0;index<key_length;++index)
+                if(text[position+index]!=key[index]){match=false;break;}
+            if(!match)continue;
+            unsigned cursor=position+key_length;
+            while(cursor<size&&cursor<end&&(text[cursor]==' '||text[cursor]=='\t'||text[cursor]=='\r'||text[cursor]=='\n'))++cursor;
+            if(cursor>=size||cursor>=end||text[cursor++]!=':')continue;
+            while(cursor<size&&cursor<end&&(text[cursor]==' '||text[cursor]=='\t'||text[cursor]=='\r'||text[cursor]=='\n'))++cursor;
+            uint64_t parsed=0;bool digits=false;
+            while(cursor<size&&cursor<end&&text[cursor]>='0'&&text[cursor]<='9'){
+                parsed=parsed*10u+(uint64_t)(text[cursor]-'0');++cursor;digits=true;
             }
-            CloseHandle(file);
-        };
-        const char* root_manifest="manifest.json";
-        unsigned index=0u;
-        while(root_manifest[index]&&leaf+index+1u<sizeof(path))
-            path[leaf+index]=root_manifest[index++];
-        path[leaf+index]=0;
-        load_manifest(path);
-        if(cd_port.disc_sector_count==0u&&
-           module_disc_path(path,sizeof(path),"","manifest.json"))
-            load_manifest(path);
+            if(digits){output=parsed;return true;}
+        }
+        return false;
+    }
+    static void native_package_directory(const char* manifest_path){
+        unsigned length=0;
+        while(manifest_path[length]&&length+1u<sizeof(cd_package_root_native)){
+            cd_package_root_native[length]=manifest_path[length];++length;
+        }
+        cd_package_root_native[length]=0;
+        while(length&&cd_package_root_native[length-1]!='\\'&&cd_package_root_native[length-1]!='/')
+            --length;
+        cd_package_root_native[length]=0;
+    }
+    static void native_parse_locator(unsigned size){
+        cd_locator_count_native=0;
+        uint64_t sector_count=0;
+        if(!native_find_json_u64(cd_manifest_native,size,"\"sectorCount\"",0,size,sector_count))
+            return;
+        const char* marker="\"extents\"";
+        unsigned cursor=0,marker_length=0;while(marker[marker_length])++marker_length;
+        while(cursor+marker_length<size){
+            bool found=true;
+            for(unsigned index=0;index<marker_length;++index)
+                if(cd_manifest_native[cursor+index]!=marker[index]){found=false;break;}
+            if(found){cursor+=marker_length;break;}
+            ++cursor;
+        }
+        uint64_t expected=0;
+        while(cursor<size&&cd_locator_count_native<4096u){
+            while(cursor<size&&cd_manifest_native[cursor]!='{')++cursor;
+            if(cursor>=size)break;
+            unsigned start=cursor++,depth=1u;
+            while(cursor<size&&depth){
+                if(cd_manifest_native[cursor]=='{')++depth;
+                if(cd_manifest_native[cursor]=='}')--depth;
+                ++cursor;
+            }
+            if(depth)break;
+            CdLocatorExtentNative& extent=cd_locator_extents_native[cd_locator_count_native];
+            uint64_t start_lba=0,sectors=0,payload_size=0;
+            char kind[16]{};
+            if(!native_find_json_u64(cd_manifest_native,size,"\"startLba\"",start,cursor,start_lba)||
+               !native_find_json_u64(cd_manifest_native,size,"\"sectorCount\"",start,cursor,sectors)||
+               !native_find_json_u64(cd_manifest_native,size,"\"payloadSize\"",start,cursor,payload_size)||
+               !native_find_json_string(cd_manifest_native,size,"\"kind\"",start,cursor,kind,sizeof(kind))||
+               start_lba!=expected||sectors==0u||start_lba+sectors>sector_count)
+                return;
+            uint64_t payload_offset=0,source_offset=0,overhead_offset=0,overhead_stride=0;
+            native_find_json_u64(cd_manifest_native,size,"\"payloadOffset\"",start,cursor,payload_offset);
+            native_find_json_u64(cd_manifest_native,size,"\"sourceOffset\"",start,cursor,source_offset);
+            native_find_json_u64(cd_manifest_native,size,"\"overheadOffset\"",start,cursor,overhead_offset);
+            native_find_json_u64(cd_manifest_native,size,"\"overheadStride\"",start,cursor,overhead_stride);
+            if(!native_find_json_string(cd_manifest_native,size,"\"source\"",start,cursor,extent.source,sizeof(extent.source)))
+                return;
+            extent.overhead[0]=0;
+            if(kind[0]=='f')
+                native_find_json_string(cd_manifest_native,size,"\"overheadSource\"",start,cursor,extent.overhead,sizeof(extent.overhead));
+            extent.start_lba=(uint32_t)start_lba;
+            extent.sector_count=(uint32_t)sectors;
+            extent.source_offset=source_offset;
+            extent.payload_offset=(uint32_t)payload_offset;
+            extent.payload_size=(uint32_t)payload_size;
+            extent.overhead_offset=overhead_offset;
+            extent.overhead_stride=(uint32_t)overhead_stride;
+            extent.file_backed=kind[0]=='f'?1u:0u;
+            if(extent.file_backed&&(extent.payload_size==0u||extent.overhead_stride==0u||extent.overhead[0]==0))
+                return;
+            expected+=sectors;
+            ++cd_locator_count_native;
+        }
+        if(expected!=sector_count)cd_locator_count_native=0;
     }
     static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
-        static void* image;
-        static uint64_t image_size;
-        static const unsigned sector_stride=2352u;
-        if(!image){
-            char path[1024];
-            if(module_disc_path(path,sizeof(path),"game.anyps1\\","disc.bin"))
-                image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
-            if(!image||image==(void*)-1){
-                image=0;
-                if(module_disc_path(path,sizeof(path),"","disc.bin"))
-                    image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+        if(cd_locator_count_native==0u||size!=2048u&&size!=2340u&&size!=2352u)
+            return false;
+        CdLocatorExtentNative* extent=0;
+        for(uint32_t index=0;index<cd_locator_count_native;++index){
+            if(lba>=cd_locator_extents_native[index].start_lba&&
+               lba<cd_locator_extents_native[index].start_lba+
+                    cd_locator_extents_native[index].sector_count){
+                extent=&cd_locator_extents_native[index];break;
             }
-            if(!image)image=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
-            if(image==(void*)-1){write_windows_trace("cd_track_open_failed_lba=",lba);return false;}
-            uint32_t high=0;
-            const uint32_t low=GetFileSize(image,(uint32_t*)&high);
-            if(low==0xffffffffu&&GetLastError()!=0u){
-                CloseHandle(image);image=0;
-                write_windows_trace("cd_track_size_failed_lba=",lba);return false;
-            }
-            image_size=((uint64_t)high<<32u)|low;
-            if(!image_size || image_size%sector_stride!=0u){
-                CloseHandle(image);image=0;
-                write_windows_trace("cd_track_sector_size_invalid_lba=",lba);
-                return false;
-            }
-            uint32_t default_track_start=0u;
-            if(cd_port.disc_sector_count==0u)cd_port.configure_tracks(
-                1u,1u,&default_track_start,1u,
-                (uint32_t)(image_size/sector_stride));
         }
-        unsigned data_offset=sector_stride==2352u?(size==2352u?0u:size==2340u?12u:24u):0u;
-        unsigned read_size=size;
-        unsigned destination_offset=0u;
-        uint64_t offset=(uint64_t)lba*sector_stride+data_offset;
-        if(offset>image_size||read_size>image_size-offset){
-            write_windows_trace("cd_track_read_outside_image_lba=",lba);return false;
-        }
+        if(!extent){write_windows_trace("cd_track_locator_missing_lba=",lba);return false;}
+        const uint64_t relative=lba-extent->start_lba;
+        uint8_t raw_sector[2352]{};
+        char path[1536];
+        unsigned path_length=0;
+        while(cd_package_root_native[path_length]&&path_length+1u<sizeof(path))
+            path[path_length]=cd_package_root_native[path_length++];
+        const char* component=extent->source;
+        while(*component&&path_length+1u<sizeof(path))path[path_length++]=*component++;
+        path[path_length]=0;
+        void* source=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+        if(source==(void*)-1){write_windows_trace("cd_track_open_failed_lba=",lba);return false;}
         uint32_t count=0;
-        {
-            uint8_t sync[12]{},header[12]{};
-            const uint64_t sector_offset=(uint64_t)lba*sector_stride;
-            long sync_high=(long)(sector_offset>>32u);
-            bool raw_sync=SetFilePointer(image,(long)(uint32_t)sector_offset,&sync_high,0)==(uint32_t)sector_offset&&
-                         sync_high==(long)(sector_offset>>32u)&&
-                         ReadFile(image,sync,sizeof(sync),&count,0)&&count==sizeof(sync);
-            for(uint32_t i=1u;raw_sync&&i<11u;++i)raw_sync=sync[i]==0xffu;
-            raw_sync=raw_sync&&sync[0]==0u&&sync[11]==0u;
-            const uint64_t header_offset=sector_offset+12u;
-            long header_high=(long)(header_offset>>32u);
-            if(raw_sync&&SetFilePointer(image,(long)(uint32_t)header_offset,&header_high,0)==(uint32_t)header_offset&&
-               header_high==(long)(header_offset>>32u)&&
-               ReadFile(image,header,sizeof(header),&count,0)&&count==sizeof(header)){
-                cd_last_file_native=header[4];cd_last_channel_native=header[5];cd_last_mode_native=header[3];cd_last_submode_native=header[6];cd_last_coding_native=header[7];
-            }else{cd_last_file_native=cd_last_channel_native=cd_last_mode_native=cd_last_submode_native=cd_last_coding_native=0u;}
-            cd_last_audio_track_native=!raw_sync;
-            cd_port.next_sector_audio=cd_last_audio_track_native;
+        const uint64_t source_offset=extent->source_offset+
+            relative*(extent->file_backed?extent->payload_size:2352u);
+        long high=(long)(source_offset>>32u);
+        const bool source_ok=
+            SetFilePointer(source,(long)(uint32_t)source_offset,&high,0)==
+                (uint32_t)source_offset&&
+            high==(long)(source_offset>>32u)&&
+            ReadFile(source,
+                extent->file_backed?
+                    raw_sector+extent->payload_offset:raw_sector,
+                extent->file_backed?extent->payload_size:2352u,
+                &count,0)&&
+            count==(extent->file_backed?extent->payload_size:2352u);
+        if(!source_ok){CloseHandle(source);write_windows_trace("cd_track_read_failed_lba=",lba);return false;}
+        CloseHandle(source);
+        if(extent->file_backed){
+            path_length=0;
+            while(cd_package_root_native[path_length]&&path_length+1u<sizeof(path))
+                path[path_length]=cd_package_root_native[path_length++];
+            component=extent->overhead;
+            while(*component&&path_length+1u<sizeof(path))path[path_length++]=*component++;
+            path[path_length]=0;
+            void* overhead=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+            if(overhead==(void*)-1){write_windows_trace("cd_track_overhead_open_failed_lba=",lba);return false;}
+            const uint64_t overhead_offset=extent->overhead_offset+
+                relative*extent->overhead_stride;
+            high=(long)(overhead_offset>>32u);
+            const bool overhead_ok=
+                SetFilePointer(overhead,(long)(uint32_t)overhead_offset,&high,0)==
+                    (uint32_t)overhead_offset&&
+                high==(long)(overhead_offset>>32u)&&
+                ReadFile(overhead,raw_sector,extent->payload_offset,&count,0)&&
+                count==extent->payload_offset&&
+                ReadFile(overhead,raw_sector+extent->payload_offset+
+                    extent->payload_size,extent->overhead_stride-
+                    extent->payload_offset,&count,0)&&
+                count==extent->overhead_stride-extent->payload_offset;
+            CloseHandle(overhead);
+            if(!overhead_ok){write_windows_trace("cd_track_overhead_read_failed_lba=",lba);return false;}
         }
-        if(size==2048u&&cd_last_mode_native==1u){
-            data_offset=16u;
-            offset=(uint64_t)lba*sector_stride+data_offset;
+        const bool raw_sync=raw_sector[0]==0u&&raw_sector[11]==0u;
+        cd_last_audio_track_native=!raw_sync;
+        cd_port.next_sector_audio=cd_last_audio_track_native;
+        if(raw_sync){
+            cd_last_file_native=raw_sector[16];
+            cd_last_channel_native=raw_sector[17];
+            cd_last_mode_native=raw_sector[15];
+            cd_last_submode_native=raw_sector[18];
+            cd_last_coding_native=raw_sector[19];
+        }else{
+            cd_last_file_native=cd_last_channel_native=cd_last_mode_native=
+                cd_last_submode_native=cd_last_coding_native=0u;
         }
-        if(cd_last_audio_track_native){
-            offset=(uint64_t)lba*sector_stride;
-            read_size=size;
-        }
-        if(offset>image_size||read_size>image_size-offset){
-            write_windows_trace("cd_track_read_outside_image_lba=",lba);return false;
-        }
-        long offset_high=(long)(offset>>32u);
-        const uint32_t offset_low=(uint32_t)offset;
-        if(SetFilePointer(image,(long)offset_low,&offset_high,0)!=offset_low ||
-           offset_high!=(long)(offset>>32u) ||
-           !ReadFile(image,data+destination_offset,read_size,&count,0) ||
-           count!=read_size){
-            write_windows_trace("cd_track_read_failed_lba=",lba);return false;
-        }
+        const uint32_t view_offset=size==2352u?0u:size==2340u?12u:
+            cd_last_mode_native==1u?16u:24u;
+        for(uint32_t index=0;index<size;++index)data[index]=raw_sector[view_offset+index];
         return true;
     }
     static uint8_t disc_validation_sector[2352];
@@ -568,6 +680,51 @@ static uint32_t mix_native_spu_audio(){
     return frames;
 }
 )";
+    for (const auto& [disc, manifest] : plan.disc_manifests) {
+        source << "static const char embedded_disc_manifest_"
+               << disc << "[]=\""
+               << escape_cpp_string(manifest) << "\";\n";
+    }
+    source << R"(static void load_embedded_cd_manifest_toc(){
+        uint32_t selected=1u;
+        char selected_text[16];
+        const uint32_t selected_length=
+            GetEnvironmentVariableA("ANYPS1_DISC_NUMBER",selected_text,
+                sizeof(selected_text));
+        if(selected_length&&selected_length<sizeof(selected_text)){
+            uint32_t parsed=0u;
+            for(uint32_t index=0;index<selected_length;++index){
+                if(selected_text[index]<'0'||selected_text[index]>'9'){
+                    parsed=0u;break;
+                }
+                parsed=parsed*10u+(uint32_t)(selected_text[index]-'0');
+            }
+            if(parsed)selected=parsed;
+        }
+        char manifest_path[1024];
+        if(!module_disc_path(
+                manifest_path,sizeof(manifest_path),
+                "game.anyps1\\","manifest.json")&&
+           !module_disc_path(
+                manifest_path,sizeof(manifest_path),"","manifest.json"))
+            return;
+        native_package_directory(manifest_path);
+    )";
+    for (const auto& [disc, manifest] : plan.disc_manifests) {
+        source << "if(selected==" << disc
+               << "u&&sizeof(embedded_disc_manifest_" << disc
+               << ")<=sizeof(cd_manifest_native)){"
+               << "for(uint32_t index=0;index<sizeof("
+               << "embedded_disc_manifest_" << disc
+               << ");++index)cd_manifest_native[index]="
+               << "embedded_disc_manifest_" << disc << "[index];"
+               << "cd_port.configure_tracks_from_manifest("
+               << "cd_manifest_native,(unsigned)(sizeof("
+               << "embedded_disc_manifest_" << disc << ")-1u));"
+               << "native_parse_locator((unsigned)(sizeof("
+               << "embedded_disc_manifest_" << disc << ")-1u));return;}\n";
+    }
+    source << "}\n";
     source << "#include \"host/MdecPort.h\"\nstatic anyps1::MdecPort mdec;\n";
     source << "#include \"host/GpuRenderer.h\"\n"
            << "static anyps1::Ps1GpuRenderer gpu_renderer;\n";
@@ -1977,7 +2134,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
                << std::hex << initializer.second << std::dec << "u;\n";
     }
     source << "if(anyps1_host_loop_init(\"AnyPS1\")!=0)native_exit(18u);\n";
-    source << "load_cd_manifest_toc();\n";
+    source << "load_embedded_cd_manifest_toc();\n";
     source << "if(!read_cd_sector(0u,disc_validation_sector,sizeof(disc_validation_sector)))native_exit(18u);\n";
     source << "write_windows_trace(\"runtime_cd_toc_sectors=\",cd_port.disc_sector_count);\n";
 #ifdef ANYPS1_DEBUG_BUILD

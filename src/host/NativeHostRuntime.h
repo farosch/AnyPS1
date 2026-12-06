@@ -45,6 +45,9 @@ public:
         std::uint32_t height,
         const std::string& input_config_path,
         std::string& error);
+    void install_disc_manifest(
+        std::uint32_t disc,
+        std::string manifest);
     bool poll(Ps1InputState& input, std::string& error);
     bool present_framebuffer(
         const std::uint32_t* pixels,
@@ -103,7 +106,7 @@ public:
         std::uint32_t* gp,
         std::uint32_t* sp);
     bool open_disc(
-        const std::string& bin_path,
+        const std::string& manifest_path,
         bool mode2,
         std::string& error);
     bool read_disc(

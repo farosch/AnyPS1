@@ -2,6 +2,7 @@
 #include "format/PsExe.h"
 #include "executable/PeWriter.h"
 #include "lowering/MipsLowerer.h"
+#include "host/HostStorage.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -275,6 +276,14 @@ std::string relink_cache_key(
             hash_number(hash, entry);
         }
     }
+    hash_number(hash, plan.disc_manifests.size());
+    for (const auto& [disc, manifest] : plan.disc_manifests) {
+        hash_number(hash, disc);
+        hash_bytes(
+            hash,
+            std::vector<unsigned char>(
+                manifest.begin(), manifest.end()));
+    }
     std::ostringstream key;
     key << std::hex << std::setw(16) << std::setfill('0') << hash;
     return key.str();
@@ -515,6 +524,27 @@ RelinkProject inspect_relink_project(const std::filesystem::path& input)
                 find_extracted_boot(
                     root, number == project.boot_disc),
             });
+        }
+    }
+    if (std::filesystem::is_regular_file(project.root / "manifest.json")) {
+        for (const RelinkDisc& disc : project.discs) {
+            const std::filesystem::path manifest =
+                disc.root / "manifest.json";
+            std::string disc_error;
+            DiscPackageRuntime package;
+            if (!std::filesystem::is_regular_file(manifest) ||
+                !package.open_disc(manifest.string(), true, disc_error)) {
+                throw RelinkDiagnosticError(
+                    "disc-package-invalid",
+                    RelinkDiagnosticStage::InputDiscovery,
+                    disc_error.empty()
+                        ? "extracted disc manifest is missing"
+                        : disc_error,
+                    {
+                        {"disc", std::to_string(disc.number)},
+                        {"manifest", manifest.string()},
+                    });
+            }
         }
     }
     if (project.discs.empty() ||

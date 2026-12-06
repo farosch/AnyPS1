@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
@@ -30,6 +31,15 @@ namespace {
 std::unique_ptr<anyps1::NativeHostLoopRuntime> native_host_loop;
 anyps1::BiosTableRuntime native_bios_tables;
 anyps1::RuntimeDiagnosticState runtime_diagnostics;
+struct EmbeddedDiscManifest {
+    std::uint32_t disc = 0u;
+    std::uint32_t size = 0u;
+    std::uint32_t offset = 0u;
+};
+EmbeddedDiscManifest embedded_disc_manifests[16]{};
+char embedded_disc_manifest_storage[1024u * 1024u]{};
+std::uint32_t embedded_disc_manifest_count = 0u;
+std::uint32_t embedded_disc_manifest_storage_size = 0u;
 std::uint32_t mmio_last_values[0x800u]{};
 bool mmio_value_seen[0x800u]{};
 
@@ -118,7 +128,18 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
 {
     if (native_host_loop == nullptr) {
         native_host_loop = std::make_unique<anyps1::NativeHostLoopRuntime>();
+        for (std::uint32_t index = 0u;
+             index < embedded_disc_manifest_count;
+             ++index) {
+            const auto& manifest = embedded_disc_manifests[index];
+            native_host_loop->install_disc_manifest(
+                manifest.disc,
+                std::string(
+                    embedded_disc_manifest_storage + manifest.offset,
+                    manifest.size));
+        }
     }
+
     std::string error;
     const bool initialized = native_host_loop->initialize(
         title == nullptr ? "AnyPS1" : title,
@@ -135,6 +156,37 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
             error.c_str());
     }
     return initialized ? 0 : host_runtime_error();
+}
+
+ANYPS1_NATIVE_ABI int anyps1_host_loop_install_disc_manifest(
+    std::uint32_t disc,
+    const char* manifest,
+    std::uint32_t size)
+{
+    if (manifest == nullptr || size == 0u) return 1;
+    for (std::uint32_t index = 0u;
+         index < embedded_disc_manifest_count;
+         ++index) {
+        if (embedded_disc_manifests[index].disc == disc) return 0;
+    }
+    if (embedded_disc_manifest_count >=
+            sizeof(embedded_disc_manifests) /
+                sizeof(embedded_disc_manifests[0]) ||
+        size > sizeof(embedded_disc_manifest_storage) -
+            embedded_disc_manifest_storage_size) {
+        return 1;
+    }
+    EmbeddedDiscManifest& entry =
+        embedded_disc_manifests[embedded_disc_manifest_count++];
+    entry.disc = disc;
+    entry.size = size;
+    entry.offset = embedded_disc_manifest_storage_size;
+    std::memcpy(
+        embedded_disc_manifest_storage + entry.offset,
+        manifest,
+        size);
+    embedded_disc_manifest_storage_size += size;
+    return 0;
 }
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_set_external_framebuffer(int enabled)

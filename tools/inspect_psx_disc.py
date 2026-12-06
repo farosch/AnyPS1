@@ -41,7 +41,9 @@ class IsoEntry:
     is_directory: bool
 
 
-def read_sector(image: Path, lba: int) -> bytes:
+def read_sector(image, lba: int) -> bytes:
+    if not isinstance(image, Path):
+        return image.read_sector(lba)
     sector_size, payload_offset = detect_sector_layout(image)
     with image.open("rb") as stream:
         stream.seek(lba * sector_size + payload_offset)
@@ -59,7 +61,7 @@ def read_both_endian32(data: bytes, offset: int) -> int:
     return little
 
 
-def read_directory_records(image: Path, lba: int, size: int) -> Iterator[tuple[str, IsoEntry | None]]:
+def read_directory_records(image, lba: int, size: int) -> Iterator[tuple[str, IsoEntry | None]]:
     first = lba
     end = lba + ((size + PAYLOAD_SIZE - 1) // PAYLOAD_SIZE)
     records = bytearray()
@@ -100,7 +102,7 @@ def read_directory_records(image: Path, lba: int, size: int) -> Iterator[tuple[s
         offset += record_length
 
 
-def walk_directory(image: Path, lba: int, size: int, prefix: str = "") -> Iterator[IsoEntry]:
+def walk_directory(image, lba: int, size: int, prefix: str = "") -> Iterator[IsoEntry]:
     for name, entry in read_directory_records(image, lba, size):
         if entry is None:
             continue
@@ -110,7 +112,7 @@ def walk_directory(image: Path, lba: int, size: int, prefix: str = "") -> Iterat
             yield from walk_directory(image, entry.lba, entry.size, path)
 
 
-def inspect_disc(image: Path) -> tuple[str, list[IsoEntry]]:
+def inspect_disc(image) -> tuple[str, list[IsoEntry]]:
     primary = read_sector(image, 16)
     if primary[0] != 1 or primary[1:6] != b"CD001":
         raise ValueError("disc has no ISO 9660 primary volume descriptor")
@@ -123,14 +125,14 @@ def inspect_disc(image: Path) -> tuple[str, list[IsoEntry]]:
     return volume_id, entries
 
 
-def primary_volume_size(image: Path) -> int:
+def primary_volume_size(image) -> int:
     primary = read_sector(image, 16)
     if primary[0] != 1 or primary[1:6] != b"CD001":
         raise ValueError("disc has no ISO 9660 primary volume descriptor")
     return read_both_endian32(primary, 80)
 
 
-def read_entry(image: Path, entry: IsoEntry) -> bytes:
+def read_entry(image, entry: IsoEntry) -> bytes:
     if entry.is_directory:
         raise ValueError(f"{entry.path} is a directory")
     output = bytearray()
@@ -158,7 +160,7 @@ def parse_psx_exe_header(data: bytes) -> dict[str, int | str]:
     }
 
 
-def find_boot_entry(image: Path) -> tuple[IsoEntry, bytes]:
+def find_boot_entry(image) -> tuple[IsoEntry, bytes]:
     _, entries = inspect_disc(image)
     system_entry = next(
         (entry for entry in entries if entry.path.upper().endswith("SYSTEM.CNF")),

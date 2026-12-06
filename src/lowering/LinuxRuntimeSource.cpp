@@ -221,6 +221,10 @@ void emit_linux_runtime_prelude(
     source << "diag_report:.asciz \"" << escape_assembly_string(formatted_report) << "\"\n";
     source << "diag_completed:.asciz \"" << escape_assembly_string(completed) << "\"\n";
     source << "diag_host_title:.asciz \"" << escape_assembly_string(host_title) << "\"\n";
+    for (const auto& [disc, manifest] : plan.disc_manifests) {
+        source << "disc_manifest_" << disc << ":.asciz \""
+               << escape_assembly_string(manifest) << "\"\n";
+    }
     source << ".text\n.globl _start\n_start:\n";
     source << "movq (%rsp), %rdi\n";
     source << "leaq 8(%rsp), %rsi\n";
@@ -230,6 +234,14 @@ void emit_linux_runtime_prelude(
     source << "call anyps1_log_configuration_failed\n";
     source << "mov $2, %edi\nmov $60, %eax\nsyscall\n";
     source << "log_configured:\n";
+    for (const auto& [disc, manifest] : plan.disc_manifests) {
+        source << "movl $" << disc << ", %edi\n";
+        source << "leaq disc_manifest_" << disc << "(%rip), %rsi\n";
+        source << "movl $" << manifest.size() << ", %edx\n";
+        source << "call anyps1_host_loop_install_disc_manifest\n";
+        source << "testl %eax, %eax\n";
+        source << "jne host_runtime_exit\n";
+    }
     source << "leaq diag_banner(%rip), %rsi\nmov $" << banner.size() << ", %rdx\ncall print_diag\n";
     source << "leaq diag_target(%rip), %rsi\nmov $" << target.size() << ", %rdx\ncall print_diag\n";
     source << "leaq diag_load(%rip), %rsi\nmov $" << load.size() << ", %rdx\ncall print_diag\n";

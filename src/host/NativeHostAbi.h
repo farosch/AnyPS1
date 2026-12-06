@@ -88,6 +88,10 @@ void anyps1_host_loop_trace_guest_call(
 void anyps1_host_loop_trace_guest_return(
     std::uint32_t guest_pc,
     std::uint32_t target);
+int anyps1_host_loop_install_disc_manifest(
+    std::uint32_t disc,
+    const char* manifest,
+    std::uint32_t size);
 void anyps1_host_loop_trace_irq_hook(
     std::uint32_t phase,
     std::uint32_t buffer,

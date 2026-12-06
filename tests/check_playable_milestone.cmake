@@ -13,6 +13,14 @@ file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}/graphics" "${work}/audio")
 file(COPY "${GRAPHICS_FIXTURE}" DESTINATION "${work}/graphics")
 file(COPY "${AUDIO_FIXTURE}" DESTINATION "${work}/audio")
+execute_process(COMMAND python3
+    "${CMAKE_CURRENT_LIST_DIR}/materialize_locator_package.py"
+    --source "${RAW_TRACK}" --output "${work}/graphics/game.anyps1/disc1"
+    RESULT_VARIABLE package_status)
+execute_process(COMMAND python3
+    "${CMAKE_CURRENT_LIST_DIR}/materialize_locator_package.py"
+    --source "${RAW_TRACK}" --output "${work}/audio/game.anyps1/disc1"
+    RESULT_VARIABLE package_status)
 
 execute_process(
     COMMAND "${RELINKER}" --target "${target}" "${work}/graphics/${graphics_name}"
@@ -20,10 +28,7 @@ execute_process(
 if(NOT status STREQUAL "0")
     message(FATAL_ERROR "milestone graphics relink failed (${status}): ${error}")
 endif()
-file(MAKE_DIRECTORY "${work}/graphics/game.anyps1/disc1")
-file(COPY "${RAW_TRACK}" DESTINATION "${work}/graphics/game.anyps1/disc1")
-file(RENAME "${work}/graphics/game.anyps1/disc1/raw-data-track.bin"
-    "${work}/graphics/game.anyps1/disc1/disc.bin")
+file(REMOVE "${work}/graphics/game.anyps1/disc1/manifest.json")
 execute_process(
     COMMAND "${work}/graphics/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}/graphics"
@@ -44,10 +49,7 @@ execute_process(
 if(NOT status STREQUAL "0")
     message(FATAL_ERROR "milestone audio relink failed (${status}): ${error}")
 endif()
-file(MAKE_DIRECTORY "${work}/audio/game.anyps1/disc1")
-file(COPY "${RAW_TRACK}" DESTINATION "${work}/audio/game.anyps1/disc1")
-file(RENAME "${work}/audio/game.anyps1/disc1/raw-data-track.bin"
-    "${work}/audio/game.anyps1/disc1/disc.bin")
+file(REMOVE "${work}/audio/game.anyps1/disc1/manifest.json")
 execute_process(
     COMMAND "${work}/audio/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}/audio"

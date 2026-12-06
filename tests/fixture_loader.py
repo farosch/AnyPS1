@@ -103,10 +103,24 @@ def build_game_package(description: dict, target: Path) -> None:
             f"BOOT=cdrom:\\{boot_name};1\n",
             encoding="utf-8",
         )
+        (disc_root / "media").mkdir()
+        (disc_root / "media" / "residual-sectors.bin").write_bytes(
+            bytes(2352))
         disc_manifest = {
             "format": "AnyPS1 extracted disc",
-            "version": 1,
+            "version": 2,
             "boot_entry": boot_name,
+            "sectorCount": 1,
+            "extents": [{
+                "startLba": 0,
+                "sectorCount": 1,
+                "kind": "raw",
+                "source": "media/residual-sectors.bin",
+                "sourceOffset": 0,
+                "payloadOffset": 0,
+                "payloadSize": 2352,
+                "overheadStride": 0,
+            }],
         }
         (disc_root / "manifest.json").write_text(
             json.dumps(disc_manifest, indent=2) + "\n",
@@ -120,7 +134,7 @@ def build_game_package(description: dict, target: Path) -> None:
     (target / "manifest.json").write_text(
         json.dumps({
             "format": "AnyPS1 extracted game",
-            "version": 1,
+            "version": 2,
             "boot_disc": boot_disc,
             "disc_count": len(discs),
             "discs": disc_manifests,

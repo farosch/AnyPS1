@@ -115,21 +115,27 @@ python3 tools/extract_psx_game.py \
     --output "/path/to/game-package"
 ```
 
-The package contains a versioned aggregate manifest, extracted files, a raw
-2352-byte sector image, a per-disc LBA/file manifest, and SHA-256 integrity data:
+The package contains a versioned aggregate manifest, extracted files, and a
+per-disc locator manifest. The locator maps every disc LBA range to an
+extracted file, compact sector-overhead data, a residual metadata/audio
+payload, or generated zero data. No monolithic raw disc image is retained:
 
 ```text
 game-package/
   manifest.json
   disc1/
     manifest.json
-    disc.bin
     SYSTEM.CNF
+    media/
+      sector-overhead.bin
+      residual-sectors.bin
     ...
   disc2/
     manifest.json
-    disc.bin
     SYSTEM.CNF
+    media/
+      sector-overhead.bin
+      residual-sectors.bin
     ...
 ```
 
@@ -174,11 +180,13 @@ relinker binary, primary executable, and discovered overlays.
 for an uncached build.
 
 Native outputs select disc 1 from the neighboring package by default. Set
-`ANYPS1_DISC_NUMBER` to select another packaged disc. Native runtimes do not
-accept external CUE/BIN images through environment variables or neighboring
-legacy paths; CD data must come from the extracted package's `discN/disc.bin`
-and be stored as 2352-byte raw sectors. Missing packages and malformed disc
-images fail explicitly.
+`ANYPS1_DISC_NUMBER` to select another packaged disc. Package v2 is the only
+supported disc representation. Native runtimes reject external CUE/BIN inputs
+and legacy `disc.bin` packages. At execution, each guest LBA is resolved
+through the embedded locator and lowered to a native file read from
+the referenced extracted payload plus compact sector metadata.
+The disc locator is embedded into native outputs at relink time; runtime
+manifest files are not consulted.
 Guest `sim:` and `cdrom:` file paths are resolved case-insensitively in the
 selected package disc, the executable's working directory, and neighboring
 directories, including common `c:\bin\...` prefixes. Referenced payloads whose
@@ -208,9 +216,10 @@ outputs. It models queued CD interrupts, BFRD-gated positional sector DMA,
 cooked and raw Mode 1/2 payloads, XA filtering, CD-DA/XA audio separation,
 TOC and position commands, and the indexed CD audio mixing registers. Invalid
 commands and parameter counts are reported to the guest as CD error
-interrupts rather than terminating the native process. Generated Windows
-and Linux outputs use the same manifest-backed raw-disc geometry from their
-extracted package.
+interrupts rather than terminating the native process. Generated Windows and Linux outputs use the same manifest-backed locator
+geometry. File-backed sectors are read directly from extracted files; audio
+and non-file sectors come from compact package payloads. Raw 2048-, 2340-, and
+2352-byte guest views are reconstructed from the locator extent metadata.
 
 ## Current status
 
@@ -283,6 +292,7 @@ anyps1 --log-level debug --log-subsystems runtime,gpu,vulkan \
 - `--log-flush` requests immediate terminal flushing; file records are already
   flushed so generated executables that terminate with a native syscall cannot
   lose them.
+
 
 SDL messages are received through SDL's log callback. Vulkan validation
 messages are bridged through a debug-utils messenger when trace/debug logging

@@ -10,16 +10,23 @@ set(work "${CMAKE_CURRENT_BINARY_DIR}/gpu-viewport-${stem}")
 file(MAKE_DIRECTORY "${work}")
 file(COPY "${FIXTURE}" DESTINATION "${work}")
 get_filename_component(name "${FIXTURE}" NAME)
+if(DEFINED RAW_TRACK)
+    execute_process(COMMAND python3
+        "${CMAKE_CURRENT_LIST_DIR}/materialize_locator_package.py"
+        --source "${RAW_TRACK}"
+        --output "${work}/game.anyps1/disc1"
+        RESULT_VARIABLE package_status)
+    if(NOT package_status STREQUAL "0")
+        message(FATAL_ERROR "Could not materialize locator package")
+    endif()
+endif()
 execute_process(COMMAND "${RELINKER}" --target "${target}" "${work}/${name}"
     RESULT_VARIABLE status ERROR_VARIABLE error)
 if(NOT status STREQUAL "0")
     message(FATAL_ERROR "Relinking failed (${status}): ${error}")
 endif()
 if(DEFINED RAW_TRACK)
-    file(MAKE_DIRECTORY "${work}/game.anyps1/disc1")
-    file(COPY "${RAW_TRACK}" DESTINATION "${work}/game.anyps1/disc1")
-    file(RENAME "${work}/game.anyps1/disc1/raw-data-track.bin"
-        "${work}/game.anyps1/disc1/disc.bin")
+    file(REMOVE "${work}/game.anyps1/disc1/manifest.json")
 endif()
 execute_process(COMMAND "${work}/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}"

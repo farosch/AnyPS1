@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -66,6 +67,7 @@ struct MipsExecutablePlan {
     std::vector<std::string> diagnostics;
     std::vector<std::vector<std::uint32_t>> leader_chunks;
     std::vector<MipsExecutableOverlay> overlays;
+    std::map<std::uint32_t, std::string> disc_manifests;
 };
 
 class MipsLowerer {

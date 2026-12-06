@@ -2,6 +2,7 @@
 
 import argparse
 import shutil
+import json
 import struct
 import subprocess
 import tempfile
@@ -42,8 +43,33 @@ def main() -> int:
         )
         if raw_track is not None:
             package_disc = root / "game.anyps1" / "disc1"
-            package_disc.mkdir(parents=True)
-            shutil.copyfile(raw_track, package_disc / "disc.bin")
+            (package_disc / "media").mkdir(parents=True)
+            payload = package_disc / "media" / "residual-sectors.bin"
+            shutil.copyfile(raw_track, payload)
+            sectors = raw_track.stat().st_size // 2352
+            (package_disc / "manifest.json").write_text(
+                json.dumps({
+                    "format": "AnyPS1 extracted disc",
+                    "version": 2,
+                    "sectorCount": sectors,
+                    "tracks": [{
+                        "number": 1,
+                        "mode": "MODE2/2352",
+                        "start_lba": 0,
+                    }],
+                    "extents": [{
+                        "startLba": 0,
+                        "sectorCount": sectors,
+                        "kind": "raw",
+                        "source": "media/residual-sectors.bin",
+                        "sourceOffset": 0,
+                        "payloadOffset": 0,
+                        "payloadSize": 2352,
+                        "overheadStride": 0,
+                    }],
+                }),
+                encoding="utf-8",
+            )
         copy_fixture_sidecars(args.fixture.resolve(), root)
         completed = subprocess.run(
             [str(args.relinker), "--target", "windows", str(root)],

@@ -164,6 +164,9 @@ struct CdStatusPort {
         (void)parse_manifest_number(
             text, size, "\"sector_count\"", 0u,
             position, sector_count);
+        (void)parse_manifest_number(
+            text, size, "\"sectorCount\"", 0u,
+            position, sector_count);
         const char tracks_key[] = "\"tracks\"";
         unsigned tracks_marker = 0u;
         for (position = 0u; position + 8u <= size; ++position) {

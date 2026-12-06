@@ -19,6 +19,7 @@
 #include <cstring>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -55,11 +56,12 @@ HostLoopPlan plan_native_host_loop()
 }
 
 struct NativeHostLoopRuntime::Impl {
+    std::map<std::uint32_t, std::string> embedded_disc_manifests;
     SdlHostRuntime host;
     SdlInputRuntime input;
     NativeFileRuntime files;
     MemoryCardRuntime memory_card;
-    DiscImageRuntime disc;
+    DiscPackageRuntime disc;
     XaDecoderState xa_decoder;
     XaResamplerState xa_resampler;
     VulkanSwapchainRuntime vulkan;
@@ -134,6 +136,13 @@ struct NativeHostLoopRuntime::Impl {
             error);
     }
 };
+
+void NativeHostLoopRuntime::install_disc_manifest(
+    std::uint32_t disc,
+    std::string manifest)
+{
+    impl_->embedded_disc_manifests[disc] = std::move(manifest);
+}
 
 static int submit_vulkan_primitive(
     void* context,
@@ -237,8 +246,9 @@ static bool open_configured_memory_cards(
 }
 
 static bool open_configured_disc(
-    DiscImageRuntime& disc,
+    DiscPackageRuntime& disc,
     CdStatusPort& cd_port,
+    const std::map<std::uint32_t, std::string>& embedded_manifests,
     std::string& error)
 {
     const auto configure = [&]() {
@@ -282,22 +292,27 @@ static bool open_configured_disc(
                     static_cast<std::size_t>(executable_length)))
                 .parent_path());
     }
-    std::vector<std::pair<std::filesystem::path, bool>> candidates;
-    for (const auto& root : roots) {
-        candidates.emplace_back(
-            root / "game.anyps1" / directory / "disc.bin", true);
-        candidates.emplace_back(root / directory / "disc.bin", true);
-    }
-    for (const auto& candidate : candidates) {
-        if (std::filesystem::exists(candidate.first)) {
-            if (!disc.open_disc(
-                    candidate.first.string(), candidate.second, error)) {
-                return false;
+    const auto embedded = embedded_manifests.find(disc_number);
+    if (embedded != embedded_manifests.end()) {
+        for (const auto& root : roots) {
+            std::vector<std::filesystem::path> package_roots{
+                root / "game.anyps1" / directory,
+                root / directory,
+                root,
+            };
+            for (const std::filesystem::path& package_root :
+                 package_roots) {
+                if (disc.open_embedded_disc(
+                        package_root,
+                        embedded->second,
+                        true,
+                        error)) {
+                    return configure();
+                }
             }
-            return configure();
         }
     }
-    error = "extracted disc package is missing for disc " +
+    error = "embedded disc locator is missing for disc " +
         std::to_string(disc_number);
     return false;
 }
@@ -348,7 +363,8 @@ bool NativeHostLoopRuntime::initialize(
             return false;
         }
         if (!open_configured_disc(
-                impl_->disc, impl_->devices.cd_port, storage_error)) {
+                impl_->disc, impl_->devices.cd_port,
+                impl_->embedded_disc_manifests, storage_error)) {
             error = storage_error;
             return false;
         }
@@ -372,7 +388,8 @@ bool NativeHostLoopRuntime::initialize(
             return false;
         }
         if (!open_configured_disc(
-                impl_->disc, impl_->devices.cd_port, storage_error)) {
+                impl_->disc, impl_->devices.cd_port,
+                impl_->embedded_disc_manifests, storage_error)) {
             error = storage_error;
             return false;
         }
@@ -400,7 +417,8 @@ bool NativeHostLoopRuntime::initialize(
         return false;
     }
     if (!open_configured_disc(
-            impl_->disc, impl_->devices.cd_port, storage_error)) {
+            impl_->disc, impl_->devices.cd_port,
+            impl_->embedded_disc_manifests, storage_error)) {
         impl_->host.shutdown();
         impl_->input.shutdown();
         error = storage_error;
@@ -928,11 +946,11 @@ int NativeHostLoopRuntime::close_guest_file(int handle)
 }
 
 bool NativeHostLoopRuntime::open_disc(
-    const std::string& bin_path,
+    const std::string& manifest_path,
     bool mode2,
     std::string& error)
 {
-    const std::filesystem::path path(bin_path);
+    const std::filesystem::path path(manifest_path);
     const std::string directory = path.parent_path().filename().string();
     bool disc_directory_numbered = directory.length() > 4u &&
         directory.rfind("disc", 0u) == 0u;
@@ -943,13 +961,13 @@ bool NativeHostLoopRuntime::open_disc(
             directory[index] >= '0' && directory[index] <= '9';
     }
     const bool package_disc =
-        path.filename() == "disc.bin" &&
+        path.filename() == "manifest.json" &&
         disc_directory_numbered;
     if (!package_disc) {
         error = "native host disc access requires an extracted disc package";
         return false;
     }
-    if (!impl_->disc.open_disc(bin_path, mode2, error)) return false;
+    if (!impl_->disc.open_disc(manifest_path, mode2, error)) return false;
     impl_->xa_decoder = {};
     impl_->xa_resampler = {};
     std::array<std::uint32_t, 100u> starts{};

@@ -399,7 +399,8 @@ std::vector<MipsExecutableOverlay> discover_relocated_guest_overlays(
         const std::string lowered_extension =
             lower_ascii(extension);
         if (!referenced &&
-            (filename == "disc.bin" || lowered_extension == ".str")) {
+            (entry.path().parent_path().filename() == "media" ||
+             lowered_extension == ".str")) {
             continue;
         }
         const std::uintmax_t file_length = entry.file_size(error);
@@ -592,6 +593,50 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
     bool discover_overlays)
 {
     MipsExecutablePlan plan;
+    const std::filesystem::path executable_path(options.input);
+    const std::filesystem::path executable_root =
+        std::filesystem::is_directory(executable_path)
+            ? executable_path
+            : executable_path.parent_path();
+    const auto load_disc_manifest =
+        [&](std::uint32_t number, const std::filesystem::path& path) {
+            std::ifstream input(path);
+            if (!input) return;
+            std::ostringstream output;
+            output << input.rdbuf();
+            const std::string text = output.str();
+            if (text.find("\"AnyPS1 extracted disc\"") !=
+                std::string::npos) {
+                plan.disc_manifests.emplace(number, text);
+            }
+        };
+    const std::filesystem::path direct_manifest =
+        executable_root / "manifest.json";
+    if (std::filesystem::is_regular_file(direct_manifest)) {
+        load_disc_manifest(1u, direct_manifest);
+    }
+    std::filesystem::path package_root =
+        executable_root.filename().string().rfind("disc", 0u) == 0u
+            ? executable_root.parent_path()
+            : executable_root;
+    if (std::filesystem::is_directory(package_root / "game.anyps1")) {
+        package_root /= "game.anyps1";
+    }
+    for (const auto& entry :
+         std::filesystem::directory_iterator(package_root)) {
+        if (!entry.is_directory()) continue;
+        const std::string name = entry.path().filename().string();
+        if (name.size() < 5u || name.rfind("disc", 0u) != 0u) continue;
+        char* end = nullptr;
+        const unsigned long number =
+            std::strtoul(name.c_str() + 4u, &end, 10);
+        if (end == name.c_str() + 4u || *end != '\0' || number == 0u) {
+            continue;
+        }
+        load_disc_manifest(
+            static_cast<std::uint32_t>(number),
+            entry.path() / "manifest.json");
+    }
     plan.file_size = read_psx32(data, 0x1C);
     plan.load_address = read_psx32(data, 0x18);
     plan.initial_pc = read_psx32(data, 0x10);

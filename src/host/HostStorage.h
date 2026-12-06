@@ -7,6 +7,7 @@
 #include <memory>
 
 #include <array>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -76,10 +77,10 @@ private:
     bool writable_[2]{true, true};
 };
 
-class DiscImageRuntime {
+class DiscPackageRuntime {
 public:
     struct Track {
-        std::string path;
+        std::string kind;
         std::uint32_t number = 0u;
         std::uint32_t start_lba = 0u;
         std::uint32_t file_sector = 0u;
@@ -87,9 +88,26 @@ public:
         std::size_t sector_size = 0u;
         bool audio = false;
     };
+    struct Extent {
+        std::uint32_t start_lba = 0u;
+        std::uint32_t sector_count = 0u;
+        std::uint64_t source_offset = 0u;
+        std::size_t payload_offset = 0u;
+        std::size_t payload_size = 0u;
+        std::uint64_t overhead_offset = 0u;
+        std::size_t overhead_stride = 0u;
+        std::filesystem::path source;
+        std::filesystem::path overhead;
+        std::string kind;
+    };
 
     bool open_disc(
-        const std::string& bin_path,
+        const std::string& manifest_path,
+        bool mode2,
+        std::string& error);
+    bool open_embedded_disc(
+        const std::filesystem::path& package_root,
+        const std::string& manifest,
         bool mode2,
         std::string& error);
     bool read_sector(
@@ -109,10 +127,11 @@ public:
     void close_disc();
 
 private:
-    std::string bin_path_;
+    bool open_ = false;
     bool mode2_ = false;
     std::uint64_t image_size_ = 0;
     std::vector<Track> tracks_;
+    std::vector<Extent> extents_;
     std::uint32_t first_track_ = 1u;
     std::uint32_t last_track_ = 1u;
     std::array<std::uint32_t, 100u> track_starts_{};

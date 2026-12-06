@@ -5,29 +5,14 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 #include <limits>
 #include <map>
 #include <string>
-#include <cctype>
 #include <fcntl.h>
 #include <unistd.h>
 namespace anyps1 {
-namespace {
-std::string uppercase(std::string value)
-{
-    std::transform(
-        value.begin(),
-        value.end(),
-        value.begin(),
-        [](unsigned char character) {
-            return static_cast<char>(std::toupper(character));
-        });
-    return value;
-}
-
-}
-
 struct NativeFileRuntime::Impl {
     std::map<int, int> descriptors;
     int next_handle = 3;
@@ -388,92 +373,243 @@ void MemoryCardRuntime::close_slot(int slot)
     }
 }
 
-bool DiscImageRuntime::open_disc(
-    const std::string& bin_path,
+bool DiscPackageRuntime::open_disc(
+    const std::string& manifest_path,
+    bool mode2,
+    std::string& error)
+{
+    const std::filesystem::path input_path(manifest_path);
+    std::ifstream manifest_stream(input_path);
+    if (!manifest_stream) {
+        error = "cannot open extracted disc manifest";
+        return false;
+    }
+    std::ostringstream manifest_output;
+    manifest_output << manifest_stream.rdbuf();
+    return open_embedded_disc(
+        input_path.parent_path(),
+        manifest_output.str(),
+        mode2,
+        error);
+}
+
+bool DiscPackageRuntime::open_embedded_disc(
+    const std::filesystem::path& package_root,
+    const std::string& manifest,
     bool mode2,
     std::string& error)
 {
     close_disc();
-    const std::filesystem::path input_path(bin_path);
-    if (uppercase(input_path.extension().string()) == ".CUE") {
-        error = "native runtimes accept extracted disc packages, not CUE sheets";
-        return false;
-    }
-    std::ifstream disc(bin_path, std::ios::binary | std::ios::ate);
-    if (!disc) {
-        error = "cannot open disc image";
-        return false;
-    }
-    const std::streamoff image_size = disc.tellg();
-    if (image_size <= 0) {
-        error = "disc image is empty";
+    if (manifest.find("\"version\": 2") == std::string::npos &&
+        manifest.find("\"version\":2") == std::string::npos) {
+        error = "unsupported extracted disc package version";
         return false;
     }
     (void)mode2;
-    const std::streamoff sector_size = 2352;
-    if (image_size % sector_size != 0) {
-        error = "extracted disc track length is not a multiple of 2352 bytes";
+    mode2_ = true;
+    const auto parse_u64 =
+        [&](const std::string& key, std::size_t object_start,
+            std::size_t object_end, std::uint64_t& value) {
+            const std::size_t key_position =
+                manifest.find(key, object_start);
+            if (key_position == std::string::npos ||
+                key_position >= object_end) {
+                return false;
+            }
+            const std::size_t colon =
+                manifest.find(':', key_position);
+            if (colon == std::string::npos || colon >= object_end) {
+                return false;
+            }
+            char* end = nullptr;
+            value = std::strtoull(
+                manifest.c_str() + colon + 1u, &end, 10);
+            return end != manifest.c_str() + colon + 1u;
+        };
+    const auto parse_string =
+        [&](const std::string& key, std::size_t object_start,
+            std::size_t object_end, std::string& value) {
+            const std::size_t key_position =
+                manifest.find(key, object_start);
+            if (key_position == std::string::npos ||
+                key_position >= object_end) {
+                return false;
+            }
+            const std::size_t first =
+                manifest.find('"', key_position + key.size());
+            if (first == std::string::npos || first >= object_end) {
+                return false;
+            }
+            const std::size_t last = manifest.find('"', first + 1u);
+            if (last == std::string::npos || last >= object_end) {
+                return false;
+            }
+            value = manifest.substr(first + 1u, last - first - 1u);
+            return true;
+        };
+    std::uint64_t sector_count = 0u;
+    if (!parse_u64(
+            "\"sectorCount\"", 0u, manifest.size(), sector_count) ||
+        sector_count == 0u ||
+        sector_count > std::numeric_limits<std::uint32_t>::max()) {
+        error = "disc locator has invalid sectorCount";
         return false;
     }
-    bin_path_ = bin_path;
-    mode2_ = true;
-    image_size_ = static_cast<std::uint64_t>(image_size);
+    image_size_ = sector_count * 2352u;
+    const std::filesystem::path root = package_root;
+    const std::size_t extents_start = manifest.find("\"extents\"");
+    if (extents_start == std::string::npos) {
+        error = "disc package has no extents";
+        return false;
+    }
+    std::size_t position = extents_start;
+    std::uint64_t expected_lba = 0u;
+    for (;;) {
+        const std::size_t object_start = manifest.find('{', position);
+        if (object_start == std::string::npos) break;
+        std::size_t depth = 1u;
+        std::size_t object_end = object_start + 1u;
+        for (; object_end < manifest.size() && depth != 0u;
+             ++object_end) {
+            if (manifest[object_end] == '{') ++depth;
+            if (manifest[object_end] == '}') --depth;
+        }
+        if (depth != 0u) {
+            error = "disc locator extent is malformed";
+            return false;
+        }
+        Extent extent;
+        std::uint64_t start_lba = 0u;
+        std::uint64_t extent_sectors = 0u;
+        std::uint64_t payload_offset = 0u;
+        std::uint64_t payload_size = 0u;
+        std::uint64_t source_offset = 0u;
+        std::uint64_t overhead_offset = 0u;
+        std::uint64_t overhead_stride = 0u;
+        std::string source;
+        std::string overhead;
+        if (!parse_u64("\"startLba\"", object_start, object_end, start_lba) ||
+            !parse_u64("\"sectorCount\"", object_start, object_end, extent_sectors) ||
+            !parse_u64("\"sourceOffset\"", object_start, object_end, source_offset) ||
+            !parse_u64("\"payloadSize\"", object_start, object_end, payload_size) ||
+            !parse_string("\"kind\"", object_start, object_end, extent.kind) ||
+            !parse_string("\"source\"", object_start, object_end, source) ||
+            start_lba != expected_lba ||
+            extent_sectors == 0u ||
+            start_lba + extent_sectors > sector_count ||
+            payload_size == 0u ||
+            payload_size > 2352u) {
+            error = "disc locator extents are invalid or incomplete";
+            return false;
+        }
+        (void)parse_u64(
+            "\"payloadOffset\"", object_start, object_end, payload_offset);
+        (void)parse_u64(
+            "\"overheadOffset\"", object_start, object_end, overhead_offset);
+        (void)parse_u64(
+            "\"overheadStride\"", object_start, object_end, overhead_stride);
+        (void)parse_string(
+            "\"overheadSource\"", object_start, object_end, overhead);
+        if (extent.kind == "file" &&
+            (overhead.empty() || overhead_stride == 0u ||
+             payload_size + payload_offset > 2352u)) {
+            error = "file-backed disc extent lacks overhead metadata";
+            return false;
+        }
+        if (extent.kind != "file" &&
+            payload_size != 2352u) {
+            error = "raw/audio disc extent must contain 2352-byte sectors";
+            return false;
+        }
+        const auto safe_path = [&](const std::string& relative) {
+            const std::filesystem::path candidate =
+                (root / std::filesystem::path(relative)).lexically_normal();
+            const std::filesystem::path relative_path =
+                candidate.lexically_relative(root);
+            return !candidate.empty() &&
+                !relative_path.empty() &&
+                relative_path.native()[0] != '.' &&
+                !std::filesystem::path(relative).is_absolute()
+                    ? candidate
+                    : std::filesystem::path{};
+        };
+        extent.source = safe_path(source);
+        extent.overhead = overhead.empty()
+            ? std::filesystem::path{}
+            : safe_path(overhead);
+        if (extent.source.empty() ||
+            !std::filesystem::is_regular_file(extent.source) ||
+            (!overhead.empty() &&
+             (extent.overhead.empty() ||
+              !std::filesystem::is_regular_file(extent.overhead)))) {
+            error = "disc locator source is missing or outside the package";
+            return false;
+        }
+        extent.start_lba = static_cast<std::uint32_t>(start_lba);
+        extent.sector_count =
+            static_cast<std::uint32_t>(extent_sectors);
+        extent.source_offset = source_offset;
+        extent.payload_offset =
+            static_cast<std::size_t>(payload_offset);
+        extent.payload_size = static_cast<std::size_t>(payload_size);
+        extent.overhead_offset = overhead_offset;
+        extent.overhead_stride =
+            static_cast<std::size_t>(overhead_stride);
+        extents_.push_back(std::move(extent));
+        expected_lba += extent_sectors;
+        position = object_end;
+        const std::size_t array_end = manifest.find(']', extents_start);
+        if (position >= array_end) break;
+    }
+    if (expected_lba != sector_count) {
+        error = "disc locator does not cover every sector";
+        return false;
+    }
     tracks_.push_back({
-        bin_path,
-        1u,
-        0u,
-        0u,
-        static_cast<std::uint32_t>(image_size_ / sector_size),
-        static_cast<std::size_t>(sector_size),
-        false,
+        "data", 1u, 0u, 0u,
+        static_cast<std::uint32_t>(sector_count), 2352u, false,
     });
     first_track_ = last_track_ = 1u;
     track_starts_.fill(0u);
-    const std::filesystem::path manifest_path =
-        std::filesystem::path(bin_path).parent_path() / "manifest.json";
-    std::ifstream manifest(manifest_path);
-    if (manifest) {
-        std::ostringstream manifest_text;
-        manifest_text << manifest.rdbuf();
-        const std::string text = manifest_text.str();
-        std::size_t position = 0u;
+    {
+        std::size_t track_position = 0u;
         while (true) {
             const std::size_t number_key =
-                text.find("\"number\"", position);
+                manifest.find("\"number\"", track_position);
             if (number_key == std::string::npos) break;
             const std::size_t number_colon =
-                text.find(':', number_key);
+                manifest.find(':', number_key);
             const std::size_t number_end =
                 number_colon == std::string::npos
                     ? std::string::npos
-                    : text.find_first_of(",}", number_colon + 1u);
+                    : manifest.find_first_of(",}", number_colon + 1u);
             if (number_end == std::string::npos) break;
             const std::string number_text =
-                text.substr(number_colon + 1u, number_end - number_colon - 1u);
+                manifest.substr(number_colon + 1u, number_end - number_colon - 1u);
             const std::uint32_t number =
                 static_cast<std::uint32_t>(
                     std::strtoul(number_text.c_str(), nullptr, 10));
             const std::size_t lba_key =
-                text.find("\"start_lba\"", number_end);
+                manifest.find("\"start_lba\"", number_end);
             const std::size_t next_number =
-                text.find("\"number\"", number_end);
+                manifest.find("\"number\"", number_end);
             if (lba_key == std::string::npos ||
                 (next_number != std::string::npos &&
                  next_number < lba_key)) {
-                position = number_end;
+                track_position = number_end;
                 continue;
             }
             const std::size_t lba_colon =
-                text.find(':', lba_key);
+                manifest.find(':', lba_key);
             const std::size_t lba_end =
                 lba_colon == std::string::npos
                     ? std::string::npos
-                    : text.find_first_of(",}", lba_colon + 1u);
+                    : manifest.find_first_of(",}", lba_colon + 1u);
             if (lba_end == std::string::npos) break;
             const std::uint32_t lba =
                 static_cast<std::uint32_t>(
                     std::strtoul(
-                        text.substr(
+                        manifest.substr(
                             lba_colon + 1u,
                             lba_end - lba_colon - 1u).c_str(),
                         nullptr,
@@ -485,145 +621,157 @@ bool DiscImageRuntime::open_disc(
                 last_track_ = std::max(last_track_, number);
                 track_starts_[number - 1u] = lba;
             }
-            position = lba_end;
+            track_position = lba_end;
         }
     }
+    open_ = true;
     error.clear();
     return true;
 }
 
-bool DiscImageRuntime::read_sector(
+bool DiscPackageRuntime::read_sector(
     std::uint32_t lba,
     std::uint8_t* data,
     std::size_t size,
     std::string& error)
 {
-    if (tracks_.empty() || data == nullptr || size == 0) {
+    if (extents_.empty() || data == nullptr ||
+        (size != 2048u && size != 2340u && size != 2352u)) {
         error = "disc image read parameters are invalid";
         return false;
     }
-    const Track* track = nullptr;
-    for (const Track& candidate : tracks_) {
+    const Extent* extent = nullptr;
+    for (const Extent& candidate : extents_) {
         if (lba < candidate.start_lba) break;
         if (lba < candidate.start_lba + candidate.sector_count) {
-            track = &candidate;
+            extent = &candidate;
             break;
         }
     }
-    if (track == nullptr) {
+    if (extent == nullptr) {
         error = "disc sector read is outside disc image";
         return false;
     }
-    const std::size_t sector_size =
-        track->sector_size;
-    const std::size_t read_size = size;
-    std::streamoff payload_offset =
-        size == sector_size ? 0u : size == 2340u ? 12u : 24u;
-    if (payload_offset + read_size > sector_size) {
-        error = "disc sector buffer is too large";
-        return false;
+    const std::uint64_t relative_sector =
+        lba - extent->start_lba;
+    std::array<std::uint8_t, 2352u> raw_sector{};
+    if (extent->kind == "file") {
+        std::ifstream overhead(extent->overhead, std::ios::binary);
+        std::ifstream payload(extent->source, std::ios::binary);
+        if (!overhead || !payload) {
+            error = "cannot open disc package extent source";
+            return false;
+        }
+        overhead.seekg(
+            static_cast<std::streamoff>(
+                extent->overhead_offset +
+                relative_sector * extent->overhead_stride));
+        overhead.read(
+            reinterpret_cast<char*>(raw_sector.data()),
+            static_cast<std::streamsize>(extent->payload_offset));
+        const std::streamsize prefix_read = overhead.gcount();
+        overhead.read(
+            reinterpret_cast<char*>(
+                raw_sector.data() +
+                extent->payload_offset + extent->payload_size),
+            static_cast<std::streamsize>(
+                extent->overhead_stride - extent->payload_offset));
+        payload.seekg(
+            static_cast<std::streamoff>(
+                extent->source_offset +
+                relative_sector * extent->payload_size));
+        payload.read(
+            reinterpret_cast<char*>(
+                raw_sector.data() + extent->payload_offset),
+            static_cast<std::streamsize>(extent->payload_size));
+        if (prefix_read !=
+                static_cast<std::streamsize>(extent->payload_offset) ||
+            overhead.gcount() !=
+                static_cast<std::streamsize>(
+                    extent->overhead_stride - extent->payload_offset) ||
+            payload.gcount() !=
+                static_cast<std::streamsize>(extent->payload_size)) {
+            error = "disc package extent source is truncated";
+            return false;
+        }
+    } else {
+        std::ifstream source(extent->source, std::ios::binary);
+        if (!source) {
+            error = "cannot open raw disc package extent";
+            return false;
+        }
+        source.seekg(
+            static_cast<std::streamoff>(
+                extent->source_offset + relative_sector * 2352u));
+        source.read(
+            reinterpret_cast<char*>(raw_sector.data()),
+            raw_sector.size());
+        if (source.gcount() !=
+            static_cast<std::streamsize>(raw_sector.size())) {
+            error = "disc package raw extent is truncated";
+            return false;
+        }
     }
-    const std::uint64_t absolute_sector =
-        static_cast<std::uint64_t>(
-            track->file_sector + lba - track->start_lba);
-    if (absolute_sector > (std::numeric_limits<std::uint64_t>::max() /
-                           sector_size)) {
-        error = "disc sector LBA overflow";
-        return false;
-    }
-    std::streamoff sector_offset =
-        static_cast<std::streamoff>(absolute_sector) * sector_size +
-        payload_offset;
-    const std::size_t destination_offset = 0u;
-    if (sector_offset < 0) {
-        error = "disc sector read is outside disc image";
-        return false;
-    }
-    std::ifstream disc(track->path, std::ios::binary | std::ios::ate);
-    if (!disc) {
-        error = "cannot reopen disc image";
-        return false;
-    }
-    const std::streamoff track_size = disc.tellg();
-    if (size == 2048u) {
-        std::uint8_t mode_byte = 0u;
-        disc.seekg(
-            static_cast<std::streamoff>(absolute_sector) * sector_size +
-            15u);
-        disc.read(
-            reinterpret_cast<char*>(&mode_byte),
-            static_cast<std::streamsize>(1u));
-        payload_offset = mode_byte == 1u ? 16u : 24u;
-        sector_offset =
-            static_cast<std::streamoff>(absolute_sector) * sector_size +
-            payload_offset;
-    }
-    if (sector_offset + static_cast<std::streamoff>(read_size) > track_size) {
-        error = "disc sector read is outside disc image";
-        return false;
-    }
-    disc.seekg(sector_offset);
-    disc.read(
-        reinterpret_cast<char*>(data + destination_offset),
-        static_cast<std::streamsize>(read_size));
-    if (disc.gcount() != static_cast<std::streamsize>(read_size)) {
-        error = "disc sector read failed";
-        return false;
-    }
+    const std::size_t view_offset =
+        size == 2352u ? 0u :
+        size == 2340u ? 12u :
+        raw_sector[15] == 1u ? 16u : 24u;
+    std::memcpy(data, raw_sector.data() + view_offset, size);
     error.clear();
     return true;
 }
 
-void DiscImageRuntime::close_disc()
+void DiscPackageRuntime::close_disc()
 {
-    bin_path_.clear();
+    open_ = false;
     image_size_ = 0;
     tracks_.clear();
+    extents_.clear();
     track_starts_.fill(0u);
     first_track_ = last_track_ = 1u;
     mode2_ = false;
 }
 
-bool DiscImageRuntime::is_open() const
+bool DiscPackageRuntime::is_open() const
 {
-    return !bin_path_.empty();
+    return open_;
 }
 
-bool DiscImageRuntime::is_mode2() const
+bool DiscPackageRuntime::is_mode2() const
 {
     return mode2_;
 }
 
-std::uint32_t DiscImageRuntime::first_track() const
+std::uint32_t DiscPackageRuntime::first_track() const
 {
     return first_track_;
 }
 
-std::uint32_t DiscImageRuntime::last_track() const
+std::uint32_t DiscPackageRuntime::last_track() const
 {
     return last_track_;
 }
 
-std::uint32_t DiscImageRuntime::track_sector(std::uint32_t track) const
+std::uint32_t DiscPackageRuntime::track_sector(std::uint32_t track) const
 {
     return track != 0u && track <= track_starts_.size()
         ? track_starts_[track - 1u]
         : 0u;
 }
 
-std::uint32_t DiscImageRuntime::sector_count() const
+std::uint32_t DiscPackageRuntime::sector_count() const
 {
     return tracks_.empty()
         ? 0u
         : tracks_.back().start_lba + tracks_.back().sector_count;
 }
 
-std::size_t DiscImageRuntime::sector_size() const
+std::size_t DiscPackageRuntime::sector_size() const
 {
     return tracks_.empty() ? 0u : tracks_.front().sector_size;
 }
 
-std::size_t DiscImageRuntime::sector_size(std::uint32_t lba) const
+std::size_t DiscPackageRuntime::sector_size(std::uint32_t lba) const
 {
     for (const Track& track : tracks_) {
         if (lba >= track.start_lba &&
@@ -634,12 +782,12 @@ std::size_t DiscImageRuntime::sector_size(std::uint32_t lba) const
     return 0u;
 }
 
-bool DiscImageRuntime::is_audio_track(std::uint32_t lba) const
+bool DiscPackageRuntime::is_audio_track(std::uint32_t lba) const
 {
-    for (const Track& track : tracks_) {
-        if (lba >= track.start_lba &&
-            lba < track.start_lba + track.sector_count) {
-            return track.audio;
+    for (const Extent& extent : extents_) {
+        if (lba >= extent.start_lba &&
+            lba < extent.start_lba + extent.sector_count) {
+            return extent.kind == "audio";
         }
     }
     return false;

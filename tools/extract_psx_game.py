@@ -23,6 +23,49 @@ class CueTrack:
     file_start_lba: int = 0
 
 
+class CueImage:
+    def __init__(self, cue_path: Path, tracks: list[CueTrack]):
+        self.cue_path = cue_path
+        self.tracks = tracks
+
+    def track_at(self, lba: int) -> CueTrack:
+        for track in reversed(self.tracks):
+            source = self.cue_path.parent / track.bin_file
+            sector_count = source.stat().st_size // 2352
+            if track.start_lba <= lba < track.file_start_lba + sector_count:
+                return track
+        raise ValueError(f"incomplete disc sector {lba}")
+
+    def read_raw_sector(self, lba: int) -> bytes:
+        seen_files = set()
+        for track in self.tracks:
+            if track.bin_file in seen_files:
+                continue
+            seen_files.add(track.bin_file)
+            source = self.cue_path.parent / track.bin_file
+            source_sector = lba - track.file_start_lba
+            if source_sector < 0:
+                continue
+            if source_sector * 2352 >= source.stat().st_size:
+                continue
+            with source.open("rb") as stream:
+                stream.seek(source_sector * 2352)
+                sector = stream.read(2352)
+            if len(sector) == 2352:
+                return sector
+        raise ValueError(f"incomplete disc sector {lba}")
+
+    def read_sector(self, lba: int) -> bytes:
+        sector = self.read_raw_sector(lba)
+        if sector[15] == 1:
+            offset = 16
+        elif sector[15] == 2:
+            offset = 24
+        else:
+            raise ValueError(f"disc sector {lba} is not Mode 1/2 data")
+        return sector[offset:offset + PAYLOAD_SIZE]
+
+
 def parse_cue(cue_path: Path) -> list[CueTrack]:
     tracks = []
     current_file = None
@@ -88,43 +131,15 @@ def find_data_track(cue_path: Path) -> tuple[CueTrack, Path]:
     raise ValueError("CUE sheet contains no MODE1/2352 or MODE2/2352 data track")
 
 
-def materialize_raw_disc(cue_path: Path, output: Path) -> dict:
-    tracks = parse_cue(cue_path)
-    sector_size = 2352
-    sector_count = 0
+def sector_count_for_tracks(cue_path: Path, tracks: list[CueTrack]) -> int:
+    count = 0
     for track in tracks:
         source = cue_path.parent / track.bin_file
         size = source.stat().st_size
-        if size == 0 or size % sector_size != 0:
+        if size == 0 or size % 2352 != 0:
             raise ValueError(f"track is not 2352-byte sector aligned: {source}")
-        sector_count = max(
-            sector_count,
-            track.file_start_lba + size // sector_size,
-        )
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if (len(tracks) == 1 and tracks[0].file_start_lba == 0 and
-            tracks[0].bin_file):
-        source = cue_path.parent / tracks[0].bin_file
-        shutil.copyfile(source, output)
-    else:
-        with output.open("wb") as image:
-            image.truncate(sector_count * sector_size)
-            for track in tracks:
-                source = cue_path.parent / track.bin_file
-                image.seek(track.file_start_lba * sector_size)
-                with source.open("rb") as stream:
-                    while chunk := stream.read(1024 * 1024):
-                        image.write(chunk)
-    digest = hashlib.sha256()
-    with output.open("rb") as image:
-        while chunk := image.read(1024 * 1024):
-            digest.update(chunk)
-    return {
-        "file": output.name,
-        "sector_size": sector_size,
-        "sector_count": sector_count,
-        "sha256": digest.hexdigest(),
-    }
+        count = max(count, track.file_start_lba + size // 2352)
+    return count
 
 
 def safe_output_path(root: Path, entry_path: str) -> Path:
@@ -182,6 +197,163 @@ def read_external_entry(
     return bytes(output)
 
 
+def write_compact_sector_chunks(
+    output: Path,
+    image: CueImage,
+    entries: list[inspect_psx_disc.IsoEntry],
+    sector_count: int,
+) -> tuple[list[dict], dict]:
+    file_owners: dict[int, tuple[inspect_psx_disc.IsoEntry, int]] = {}
+    for entry in entries:
+        if entry.is_directory:
+            continue
+        sector_total = (entry.size + PAYLOAD_SIZE - 1) // PAYLOAD_SIZE
+        for relative_sector in range(sector_total):
+            if (relative_sector + 1) * PAYLOAD_SIZE > entry.size:
+                continue
+            file_owners[entry.lba + relative_sector] = (
+                entry,
+                relative_sector * PAYLOAD_SIZE,
+            )
+
+    extents = []
+    media = output / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    overhead_path = media / "sector-overhead.bin"
+    residual_path = media / "residual-sectors.bin"
+    overhead_offset = 0
+    residual_offset = 0
+
+    with overhead_path.open("wb") as overhead, residual_path.open("wb") as residual:
+        lba = 0
+        while lba < sector_count:
+            raw = image.read_raw_sector(lba)
+            try:
+                track = image.track_at(lba)
+            except ValueError:
+                start = lba
+                residual_start = residual.tell()
+                residual.write(raw)
+                lba += 1
+                while lba < sector_count:
+                    try:
+                        image.track_at(lba)
+                        break
+                    except ValueError:
+                        residual.write(image.read_raw_sector(lba))
+                        lba += 1
+                extents.append({
+                    "startLba": start,
+                    "sectorCount": lba - start,
+                    "kind": "raw",
+                    "source": "media/residual-sectors.bin",
+                    "sourceOffset": residual_start,
+                    "payloadOffset": 0,
+                    "payloadSize": 2352,
+                    "overheadStride": 0,
+                })
+                continue
+            owner = file_owners.get(lba)
+            if owner is not None and track.mode.startswith(("MODE1", "MODE2")):
+                entry, file_offset = owner
+                payload_offset = 16 if raw[15] == 1 else 24
+                payload_size = PAYLOAD_SIZE
+                start = lba
+                overhead_start = overhead.tell()
+                while lba < sector_count:
+                    next_owner = file_owners.get(lba)
+                    if next_owner is None or next_owner[0].path != entry.path:
+                        break
+                    next_raw = image.read_raw_sector(lba)
+                    next_payload_offset = 16 if next_raw[15] == 1 else 24
+                    if next_payload_offset != payload_offset:
+                        break
+                    overhead.write(
+                        next_raw[:payload_offset] +
+                        next_raw[payload_offset + payload_size:]
+                    )
+                    lba += 1
+                extents.append({
+                    "startLba": start,
+                    "sectorCount": lba - start,
+                    "kind": "file",
+                    "source": entry.path,
+                    "sourceOffset": file_offset,
+                    "payloadOffset": payload_offset,
+                    "payloadSize": payload_size,
+                    "overheadSource": "media/sector-overhead.bin",
+                    "overheadOffset": overhead_start,
+                    "overheadStride": 2352 - payload_size,
+                })
+                continue
+            if owner is not None and track.mode == "AUDIO":
+                entry, file_offset = owner
+                start = lba
+                while lba < sector_count:
+                    next_owner = file_owners.get(lba)
+                    if next_owner is None or next_owner[0].path != entry.path:
+                        break
+                    if image.track_at(lba).mode != "AUDIO":
+                        break
+                    lba += 1
+                extents.append({
+                    "startLba": start,
+                    "sectorCount": lba - start,
+                    "kind": "audio",
+                    "source": entry.path,
+                    "sourceOffset": file_offset,
+                    "payloadOffset": 0,
+                    "payloadSize": 2352,
+                    "overheadStride": 0,
+                })
+                continue
+
+            start = lba
+            residual_start = residual.tell()
+            first_mode = track.mode
+            while lba < sector_count:
+                current_track = image.track_at(lba)
+                if file_owners.get(lba) is not None or current_track.mode != first_mode:
+                    break
+                residual.write(image.read_raw_sector(lba))
+                lba += 1
+            extents.append({
+                "startLba": start,
+                "sectorCount": lba - start,
+                "kind": "audio" if first_mode == "AUDIO" else "raw",
+                "source": "media/residual-sectors.bin",
+                "sourceOffset": residual_start,
+                "payloadOffset": 0,
+                "payloadSize": 2352,
+                "overheadStride": 0,
+            })
+
+    if overhead_path.stat().st_size == 0:
+        overhead_path.unlink()
+    if residual_path.stat().st_size == 0:
+        residual_path.unlink()
+
+    expected = 0
+    for extent in extents:
+        if extent["startLba"] != expected:
+            raise ValueError("disc sector locator has a gap or overlap")
+        expected += extent["sectorCount"]
+    if expected != sector_count:
+        raise ValueError("disc sector locator does not cover the disc")
+
+    digest = hashlib.sha256()
+    for source in sorted(media.iterdir()):
+        digest.update(source.name.encode("utf-8"))
+        with source.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+    return extents, {
+        "sectorSize": 2352,
+        "sectorCount": sector_count,
+        "mediaSha256": digest.hexdigest(),
+    }
+
+
 def extract_game(cue_path: Path, output: Path) -> dict:
     cue_path = cue_path.resolve()
     output = output.resolve()
@@ -198,17 +370,15 @@ def extract_game(cue_path: Path, output: Path) -> dict:
             {
                 "number": cue_track.number,
                 "mode": cue_track.mode,
-                "bin": cue_track.bin_file,
                 "index_offset": cue_track.index_offset,
                 "start_lba": cue_track.start_lba,
                 "file_start_lba": cue_track.file_start_lba,
             }
         )
 
-    raw_disc_path = output / "disc.bin"
-    raw_disc = materialize_raw_disc(cue_path, raw_disc_path)
-    volume_id, entries = inspect_psx_disc.inspect_disc(raw_disc_path)
-    disc_sector_count = raw_disc["sector_count"]
+    disc_sector_count = sector_count_for_tracks(cue_path, cue_tracks)
+    image = CueImage(cue_path, cue_tracks)
+    volume_id, entries = inspect_psx_disc.inspect_disc(image)
     extracted_files = 0
     file_manifest = []
     for entry in entries:
@@ -217,7 +387,7 @@ def extract_game(cue_path: Path, output: Path) -> dict:
         destination = safe_output_path(output, entry.path)
         destination.parent.mkdir(parents=True, exist_ok=True)
         if entry.lba < disc_sector_count:
-            data = inspect_psx_disc.read_entry(raw_disc_path, entry)
+            data = inspect_psx_disc.read_entry(image, entry)
         else:
             data = read_external_entry(
                 cue_path,
@@ -233,21 +403,24 @@ def extract_game(cue_path: Path, output: Path) -> dict:
             "size": entry.size,
         })
 
-    boot_entry, boot_exe = inspect_psx_disc.find_boot_entry(raw_disc_path)
+    boot_entry, boot_exe = inspect_psx_disc.find_boot_entry(image)
+    extents, locator = write_compact_sector_chunks(
+        output, image, entries, disc_sector_count)
 
     header = inspect_psx_disc.parse_psx_exe_header(boot_exe)
     manifest = {
         "format": "AnyPS1 extracted disc",
-        "version": 1,
+        "version": 2,
         "volume_id": volume_id,
         "data_track": {
             "number": track.number,
             "mode": track.mode,
-            "bin": Path(track.bin_file).name,
         },
         "track_count": len(cue_tracks),
         "tracks": track_manifest,
-        "raw_disc": raw_disc,
+        "sectorCount": disc_sector_count,
+        "locator": locator,
+        "extents": extents,
         "boot_entry": boot_entry.path,
         "boot_header": header,
         "extracted_files": extracted_files,
@@ -262,14 +435,13 @@ def extract_game(cue_path: Path, output: Path) -> dict:
 def build_game_manifest(manifests: list[dict]) -> dict:
     return {
         "format": "AnyPS1 extracted game",
-        "version": 1,
+        "version": 2,
         "boot_disc": 1,
         "disc_count": len(manifests),
         "discs": [
             {
                 "number": index,
                 "manifest": f"disc{index}/manifest.json",
-                "raw_disc": f"disc{index}/disc.bin",
                 "volume_id": manifest["volume_id"],
                 "boot_entry": manifest["boot_entry"],
             }

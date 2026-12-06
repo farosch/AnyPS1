@@ -139,7 +139,6 @@ def main() -> int:
                 flush=True)
             environment = os.environ.copy()
             environment.update({
-                "ANYPS1_CD_RAW_TRACK": str(work / "disc.bin"),
                 "ANYPS1_TEST_HEADLESS": "1",
                 "ANYPS1_FAST_HEADLESS": "1",
                 "SDL_VIDEO_DRIVER": "dummy",

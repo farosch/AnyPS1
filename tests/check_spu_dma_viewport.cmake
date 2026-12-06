@@ -10,6 +10,13 @@ get_filename_component(name "${FIXTURE}" NAME)
 set(work "${CMAKE_CURRENT_BINARY_DIR}/spu-dma-${name}")
 file(MAKE_DIRECTORY "${work}")
 file(COPY "${FIXTURE}" DESTINATION "${work}")
+execute_process(COMMAND python3
+    "${CMAKE_CURRENT_LIST_DIR}/materialize_locator_package.py"
+    --source "${RAW_TRACK}" --output "${work}/game.anyps1/disc1"
+    RESULT_VARIABLE package_status)
+if(NOT package_status STREQUAL "0")
+    message(FATAL_ERROR "Could not materialize locator package")
+endif()
 execute_process(
     COMMAND "${RELINKER}" --target "${target}" "${work}/${name}"
     RESULT_VARIABLE relink_status
@@ -17,10 +24,7 @@ execute_process(
 if(NOT relink_status STREQUAL "0")
     message(FATAL_ERROR "SPU DMA fixture relinking failed (${relink_status}): ${relink_error}")
 endif()
-file(MAKE_DIRECTORY "${work}/game.anyps1/disc1")
-file(COPY "${RAW_TRACK}" DESTINATION "${work}/game.anyps1/disc1")
-file(RENAME "${work}/game.anyps1/disc1/raw-data-track.bin"
-    "${work}/game.anyps1/disc1/disc.bin")
+file(REMOVE "${work}/game.anyps1/disc1/manifest.json")
 
 execute_process(
     COMMAND "${work}/${binary}" --log-level trace
