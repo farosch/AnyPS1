@@ -253,18 +253,6 @@ static bool open_configured_disc(
             disc.sector_count());
         return true;
     };
-    const std::string raw_track =
-        environment_value("ANYPS1_CD_RAW_TRACK");
-    if (!raw_track.empty()) {
-        if (!disc.open_disc(raw_track, true, error)) return false;
-        return configure();
-    }
-    const std::string disc_image =
-        environment_value("ANYPS1_DISC_IMAGE");
-    if (!disc_image.empty()) {
-        if (!disc.open_disc(disc_image, false, error)) return false;
-        return configure();
-    }
     unsigned disc_number = 1u;
     const std::string selected =
         environment_value("ANYPS1_DISC_NUMBER");
@@ -297,12 +285,8 @@ static bool open_configured_disc(
     std::vector<std::pair<std::filesystem::path, bool>> candidates;
     for (const auto& root : roots) {
         candidates.emplace_back(
-            root / "game.anyps1" / directory / "disc.cue", false);
-        candidates.emplace_back(root / directory / "disc.cue", false);
-        candidates.emplace_back(
             root / "game.anyps1" / directory / "disc.bin", true);
         candidates.emplace_back(root / directory / "disc.bin", true);
-        candidates.emplace_back(root / "disc.bin", false);
     }
     for (const auto& candidate : candidates) {
         if (std::filesystem::exists(candidate.first)) {
@@ -313,8 +297,9 @@ static bool open_configured_disc(
             return configure();
         }
     }
-    error.clear();
-    return true;
+    error = "extracted disc package is missing for disc " +
+        std::to_string(disc_number);
+    return false;
 }
 
 NativeHostLoopRuntime::NativeHostLoopRuntime()
@@ -348,6 +333,7 @@ bool NativeHostLoopRuntime::initialize(
     }
     impl_->trace_viewport = anyps1_log_enabled("gpu", ANYPS1_LOG_TRACE);
     impl_->devices.cd_port.enable = CdStatusPort::executable_entry_enable;
+#ifdef ANYPS1_DEBUG_BUILD
     if (!environment_value("ANYPS1_TEST_HEADLESS").empty()) {
         impl_->headless = true;
         impl_->gpu_vram.assign(
@@ -370,6 +356,7 @@ bool NativeHostLoopRuntime::initialize(
         error.clear();
         return true;
     }
+#endif
     if (environment_value("DISPLAY").empty() &&
         environment_value("WAYLAND_DISPLAY").empty()) {
         impl_->headless = true;
@@ -448,6 +435,7 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
         ++impl_->headless_frames;
         ++impl_->frame_count;
         ++impl_->presented_frames;
+#ifdef ANYPS1_DEBUG_BUILD
         const bool press_cross =
             impl_->headless &&
             environment_value("ANYPS1_TEST_PRESS_CROSS").empty() == false;
@@ -460,6 +448,9 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
             headless_limit =
                 static_cast<unsigned>(std::stoul(configured_limit));
         }
+#else
+        const unsigned headless_limit = 1u;
+#endif
         if (impl_->headless_frames >= headless_limit) {
             impl_->headless_closed = true;
         }
@@ -703,9 +694,6 @@ static bool resolve_guest_file_path(
 static std::string resolve_case_insensitive_file(const std::string& path)
 {
     std::filesystem::path candidate(path);
-    if (std::filesystem::is_regular_file(candidate)) {
-        return candidate.string();
-    }
     const std::string filename = candidate.filename().string();
     unsigned disc_number = 1u;
     const std::string selected =
@@ -718,7 +706,6 @@ static std::string resolve_case_insensitive_file(const std::string& path)
     const std::string disc_directory =
         "disc" + std::to_string(disc_number);
     std::vector<std::filesystem::path> roots = {
-        std::filesystem::current_path(),
         std::filesystem::current_path() / "game.anyps1" /
             disc_directory,
         std::filesystem::current_path() / "game.anyps1" /
@@ -726,8 +713,6 @@ static std::string resolve_case_insensitive_file(const std::string& path)
         std::filesystem::current_path() / disc_directory,
         std::filesystem::current_path() / disc_directory /
             candidate.parent_path(),
-        std::filesystem::current_path() / candidate.parent_path(),
-        std::filesystem::current_path() / "bin",
     };
     std::array<char, 4096u> executable_path{};
     const ssize_t executable_length =
@@ -751,7 +736,6 @@ static std::string resolve_case_insensitive_file(const std::string& path)
         roots.push_back(
             executable_directory / disc_directory /
             candidate.parent_path());
-        roots.push_back(executable_directory);
     }
     for (const std::filesystem::path& root : roots) {
         std::error_code filesystem_error;
@@ -948,6 +932,23 @@ bool NativeHostLoopRuntime::open_disc(
     bool mode2,
     std::string& error)
 {
+    const std::filesystem::path path(bin_path);
+    const std::string directory = path.parent_path().filename().string();
+    bool disc_directory_numbered = directory.length() > 4u &&
+        directory.rfind("disc", 0u) == 0u;
+    for (std::size_t index = 4u;
+         disc_directory_numbered && index < directory.length();
+         ++index) {
+        disc_directory_numbered =
+            directory[index] >= '0' && directory[index] <= '9';
+    }
+    const bool package_disc =
+        path.filename() == "disc.bin" &&
+        disc_directory_numbered;
+    if (!package_disc) {
+        error = "native host disc access requires an extracted disc package";
+        return false;
+    }
     if (!impl_->disc.open_disc(bin_path, mode2, error)) return false;
     impl_->xa_decoder = {};
     impl_->xa_resampler = {};
@@ -1173,12 +1174,14 @@ int NativeHostLoopRuntime::mmio_write(
 int NativeHostLoopRuntime::tick(std::uint32_t cycles)
 {
     if (!impl_->initialized) return 18;
+#ifdef ANYPS1_DEBUG_BUILD
     if (impl_->headless &&
         !environment_value("ANYPS1_TEST_PRESS_CROSS").empty()) {
         ++impl_->headless_frames;
         impl_->input_state.buttons = update_scripted_cross(
             impl_->input_state.buttons, impl_->headless_frames, true);
     }
+#endif
     impl_->devices.set_controller_state(
         static_cast<std::uint32_t>(impl_->input_state.buttons));
     const int device_status = impl_->devices.tick(cycles);

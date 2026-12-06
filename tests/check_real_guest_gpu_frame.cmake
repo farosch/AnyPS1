@@ -19,6 +19,10 @@ if(NOT relink_status STREQUAL "0")
     message(FATAL_ERROR
         "Real guest GPU fixture relink failed (${relink_status}): ${relink_error}")
 endif()
+file(MAKE_DIRECTORY "${work}/game.anyps1/disc1")
+file(COPY "${RAW_TRACK}" DESTINATION "${work}/game.anyps1/disc1")
+file(RENAME "${work}/game.anyps1/disc1/raw-data-track.bin"
+    "${work}/game.anyps1/disc1/disc.bin")
 execute_process(
     COMMAND "${work}/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}"

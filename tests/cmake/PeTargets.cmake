@@ -12,11 +12,6 @@ add_test(NAME pe_format_partial
     COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-unsupported.ps-exe)
-add_test(NAME pe_cue_descriptor_parity
-    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
-        --relinker $<TARGET_FILE:anyps1>
-        --fixture ${FIXTURE_OUTPUT_DIR}/graphics/read-sector-frame.ps-exe
-        --cue-file ${FIXTURE_OUTPUT_DIR}/cue/gaps/Game.cue)
 add_test(NAME pe_semantic_load_delay
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
@@ -117,6 +112,7 @@ add_test(NAME relinked_bios_event_result
     COMMAND "${CMAKE_COMMAND}"
     "-DRELINKER=$<TARGET_FILE:anyps1>"
     "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/mips/native-bios-event-result.ps-exe"
+    "-DRAW_TRACK=${FIXTURE_OUTPUT_DIR}/disc/raw-data-track.bin"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_native_exit.cmake")
 set_tests_properties(relinked_bios_event_result PROPERTIES ENVIRONMENT
     "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
@@ -125,6 +121,7 @@ if(WIN32)
         COMMAND "${CMAKE_COMMAND}"
         "-DRELINKER=$<TARGET_FILE:anyps1>"
         "-DFIXTURE=${FIXTURE_OUTPUT_DIR}/mips/native-kseg1-indirect-exit.ps-exe"
+        "-DRAW_TRACK=${FIXTURE_OUTPUT_DIR}/disc/raw-data-track.bin"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_native_exit.cmake")
     set_tests_properties(relinked_kseg1_indirect_exit PROPERTIES ENVIRONMENT
         "ANYPS1_TEST_HEADLESS=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")

@@ -30,7 +30,6 @@ target_compile_definitions(anyps1_executable PRIVATE
     ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}"
     ANYPS1_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     $<$<CONFIG:Debug>:ANYPS1_DEBUG_CRT>)
-
 add_library(anyps1_lowering
     lowering/NativeLoweringIr.cpp
     lowering/MipsLowerer.cpp
@@ -69,6 +68,8 @@ add_library(anyps1_host
     host/NativeHostAbi.cpp
     host/SdlHostRuntime.cpp
 )
+target_compile_definitions(anyps1_host PRIVATE
+    $<$<CONFIG:Debug>:ANYPS1_DEBUG_BUILD>)
 
 add_library(anyps1_host_media
     host/NativeMediaRuntime.cpp

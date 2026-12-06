@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import argparse
-import os
 import shutil
 import struct
 import subprocess
@@ -23,7 +22,6 @@ def main() -> int:
         description="Validate a generated PE32+ artifact and optionally inspect it")
     parser.add_argument("--relinker", type=Path, required=True)
     parser.add_argument("--fixture", type=Path, required=True)
-    parser.add_argument("--cue-file", type=Path)
     args = parser.parse_args()
     runtime_root = args.relinker.resolve().parent.parent
     with tempfile.TemporaryDirectory(prefix="anyps1-pe-", dir=runtime_root) as temp:
@@ -34,6 +32,18 @@ def main() -> int:
             "BOOT=cdrom:\\SCUS_941.63;1\n",
             encoding="utf-8",
         )
+        raw_track = next(
+            (
+                parent / "disc" / "raw-data-track.bin"
+                for parent in args.fixture.resolve().parents
+                if (parent / "disc" / "raw-data-track.bin").is_file()
+            ),
+            None,
+        )
+        if raw_track is not None:
+            package_disc = root / "game.anyps1" / "disc1"
+            package_disc.mkdir(parents=True)
+            shutil.copyfile(raw_track, package_disc / "disc.bin")
         copy_fixture_sidecars(args.fixture.resolve(), root)
         completed = subprocess.run(
             [str(args.relinker), "--target", "windows", str(root)],
@@ -51,9 +61,6 @@ def main() -> int:
 
         pe_path = root / "game.exe"
         pe = pe_path.read_bytes()
-        if args.cue_file is not None and \
-                b"cd_cue_read_outside_track_lba=" not in pe:
-            raise ValueError("PE executable lacks shared CUE read lowering")
         if pe[:2] != b"MZ":
             raise ValueError("missing DOS signature")
         pe_offset = struct.unpack_from("<I", pe, 0x3C)[0]
@@ -159,17 +166,11 @@ def main() -> int:
         if hasattr(__import__("os"), "name") and __import__("os").name == "nt":
             try:
                 try:
-                    environment = os.environ.copy()
-                    if args.cue_file is not None:
-                        environment["ANYPS1_DISC_IMAGE"] = str(
-                            args.cue_file.resolve()
-                        )
                     completed = subprocess.run(
                         [str(pe_path)],
                         capture_output=True,
                         check=False,
                         timeout=10,
-                        env=environment,
                     )
                 except subprocess.TimeoutExpired as timeout_error:
                     stdout = timeout_error.stdout or b""

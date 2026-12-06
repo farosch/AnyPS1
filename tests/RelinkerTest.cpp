@@ -270,6 +270,25 @@ int main(int argc, char** argv)
         if (!anyps1::relink(options)) {
             throw std::runtime_error("native relink failed");
         }
+        const std::filesystem::path package_disc =
+            game_root / "game.anyps1" / "disc1";
+        std::filesystem::create_directories(package_disc);
+        std::filesystem::copy_file(
+            std::filesystem::path(__FILE__).parent_path() /
+                "fixtures" / "cue" / "discs" / "Disc1.bin",
+            package_disc / "disc.bin",
+            std::filesystem::copy_options::overwrite_existing);
+        for (const auto& entry :
+             std::filesystem::directory_iterator(game_root)) {
+            if (entry.is_regular_file() &&
+                entry.path().filename() != output.filename() &&
+                entry.path().filename() != windows_output.filename()) {
+                std::filesystem::copy_file(
+                    entry.path(),
+                    package_disc / entry.path().filename(),
+                    std::filesystem::copy_options::overwrite_existing);
+            }
+        }
         std::ifstream artifact(output_path, std::ios::binary);
         std::array<unsigned char, 4> elf_magic{};
         artifact.read(reinterpret_cast<char*>(elf_magic.data()), elf_magic.size());

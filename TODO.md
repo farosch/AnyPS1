@@ -2,11 +2,8 @@
 
 ## Formats and persistence
 
-- [ ] Add CHD support through the shared sector-reader interface. BIN/CUE and
-  extracted packages remain the primary relinker inputs.
-- [ ] Add import/export for PocketStation, GME, VMP, and vendor-specific
-  memory-card containers while keeping raw 128 KiB `.mcd` persistence as the
-  internal format.
+- [ ] Add CHD extraction/import support as an input to the extraction tool;
+  native runtimes must continue to consume only extracted package data.
 
 ## Reference-game progression
 

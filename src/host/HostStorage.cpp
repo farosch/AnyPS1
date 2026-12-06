@@ -1,5 +1,4 @@
 #include "host/HostStorage.h"
-#include "host/CueDisc.h"
 
 #include <algorithm>
 #include <array>
@@ -27,13 +26,6 @@ std::string uppercase(std::string value)
     return value;
 }
 
-std::uint64_t checked_file_size(const std::filesystem::path& path)
-{
-    std::error_code error;
-    const auto size = std::filesystem::file_size(path, error);
-    if (error) return 0u;
-    return size;
-}
 }
 
 struct NativeFileRuntime::Impl {
@@ -404,85 +396,8 @@ bool DiscImageRuntime::open_disc(
     close_disc();
     const std::filesystem::path input_path(bin_path);
     if (uppercase(input_path.extension().string()) == ".CUE") {
-        std::ifstream cue(input_path, std::ios::binary);
-        if (!cue) {
-            error = "cannot open disc cue sheet";
-            return false;
-        }
-        std::ostringstream cue_text;
-        cue_text << cue.rdbuf();
-        const std::string text = cue_text.str();
-        CueDisc descriptor;
-        std::array<char, 256u> parse_error{};
-        if (!parse_cue(
-                text.data(),
-                text.size(),
-                descriptor,
-                parse_error.data(),
-                parse_error.size())) {
-            error = parse_error.data();
-            close_disc();
-            return false;
-        }
-        std::vector<std::filesystem::path> paths;
-        paths.reserve(descriptor.file_count);
-        for (std::uint32_t index = 0u;
-             index < descriptor.file_count;
-             ++index) {
-            paths.push_back(
-                input_path.parent_path() / descriptor.files[index].path);
-            if (!std::filesystem::is_regular_file(paths.back())) {
-                error = "CUE track file is missing: " +
-                    paths.back().string();
-                close_disc();
-                return false;
-            }
-        }
-        if (!finalize_cue(
-                descriptor,
-                [&paths](std::uint32_t index, std::uint64_t& size) {
-                    size = checked_file_size(paths[index]);
-                    return true;
-                },
-                parse_error.data(),
-                parse_error.size())) {
-            error = parse_error.data();
-            close_disc();
-            return false;
-        }
-        for (std::uint32_t index = 0u;
-             index < descriptor.track_count;
-             ++index) {
-            const CueTrack& track = descriptor.tracks[index];
-            tracks_.push_back({
-                paths[track.file_index].string(),
-                track.number,
-                track.start_lba,
-                track.file_sector,
-                track.sector_count,
-                track.sector_size,
-                track.audio,
-            });
-        }
-        bin_path_ = input_path.string();
-        mode2_ = std::any_of(
-            tracks_.begin(),
-            tracks_.end(),
-            [](const Track& track) {
-                return track.sector_size == 2352u;
-            });
-        image_size_ = static_cast<std::uint64_t>(
-            descriptor.sector_count) *
-            (mode2_ ? 2352u : 2048u);
-        first_track_ = tracks_.front().number;
-        last_track_ = tracks_.back().number;
-        for (const Track& track : tracks_) {
-            if (track.number <= track_starts_.size()) {
-                track_starts_[track.number - 1u] = track.start_lba;
-            }
-        }
-        error.clear();
-        return true;
+        error = "native runtimes accept extracted disc packages, not CUE sheets";
+        return false;
     }
     std::ifstream disc(bin_path, std::ios::binary | std::ios::ate);
     if (!disc) {
@@ -494,33 +409,14 @@ bool DiscImageRuntime::open_disc(
         error = "disc image is empty";
         return false;
     }
-    disc.seekg(0);
-    if (!mode2) {
-        std::array<std::uint8_t, 12u> sync{};
-        disc.read(reinterpret_cast<char*>(sync.data()),
-                  static_cast<std::streamsize>(sync.size()));
-        if (disc.gcount() == static_cast<std::streamsize>(sync.size()) &&
-            sync[0] == 0u &&
-            std::all_of(
-                sync.begin() + 1,
-                sync.end() - 1,
-                [](std::uint8_t byte) { return byte == 0xffu; }) &&
-            sync.back() == 0u) {
-            mode2 = true;
-        } else {
-            mode2 = image_size % 2352u == 0u &&
-                image_size % 2048u != 0u;
-        }
-    }
-    const std::streamoff sector_size = mode2 ? 2352 : 2048;
+    (void)mode2;
+    const std::streamoff sector_size = 2352;
     if (image_size % sector_size != 0) {
-        error = mode2
-            ? "raw disc track length is not a multiple of 2352 bytes"
-            : "disc track length is not a multiple of 2048 or 2352 bytes";
+        error = "extracted disc track length is not a multiple of 2352 bytes";
         return false;
     }
     bin_path_ = bin_path;
-    mode2_ = mode2;
+    mode2_ = true;
     image_size_ = static_cast<std::uint64_t>(image_size);
     tracks_.push_back({
         bin_path,
@@ -620,18 +516,10 @@ bool DiscImageRuntime::read_sector(
     }
     const std::size_t sector_size =
         track->sector_size;
-    const bool mode2 = sector_size == 2352u;
-    const bool expand_user_sector =
-        !mode2 && size == 2340u;
-    const std::size_t read_size =
-        expand_user_sector ? 2048u : size;
+    const std::size_t read_size = size;
     std::streamoff payload_offset =
-        mode2
-            ? (size == sector_size ? 0u :
-               size == 2340u ? 12u : 24u)
-            : 0u;
-    if ((!mode2 && size > 2048u && !expand_user_sector) ||
-        (mode2 && payload_offset + read_size > sector_size)) {
+        size == sector_size ? 0u : size == 2340u ? 12u : 24u;
+    if (payload_offset + read_size > sector_size) {
         error = "disc sector buffer is too large";
         return false;
     }
@@ -646,8 +534,7 @@ bool DiscImageRuntime::read_sector(
     std::streamoff sector_offset =
         static_cast<std::streamoff>(absolute_sector) * sector_size +
         payload_offset;
-    const std::size_t destination_offset =
-        expand_user_sector ? 12u : 0u;
+    const std::size_t destination_offset = 0u;
     if (sector_offset < 0) {
         error = "disc sector read is outside disc image";
         return false;
@@ -658,7 +545,7 @@ bool DiscImageRuntime::read_sector(
         return false;
     }
     const std::streamoff track_size = disc.tellg();
-    if (mode2 && size == 2048u) {
+    if (size == 2048u) {
         std::uint8_t mode_byte = 0u;
         disc.seekg(
             static_cast<std::streamoff>(absolute_sector) * sector_size +
@@ -676,18 +563,6 @@ bool DiscImageRuntime::read_sector(
         return false;
     }
     disc.seekg(sector_offset);
-    if (expand_user_sector) {
-        std::fill_n(data, size, static_cast<std::uint8_t>(0));
-        const std::uint32_t absolute_frame = lba + 150u;
-        const auto bcd = [](std::uint32_t value) {
-            return static_cast<std::uint8_t>(
-                (value / 10u) * 16u + value % 10u);
-        };
-        data[0] = bcd((absolute_frame / 75u) / 60u);
-        data[1] = bcd((absolute_frame / 75u) % 60u);
-        data[2] = bcd(absolute_frame % 75u);
-        data[3] = 2u;
-    }
     disc.read(
         reinterpret_cast<char*>(data + destination_offset),
         static_cast<std::streamsize>(read_size));

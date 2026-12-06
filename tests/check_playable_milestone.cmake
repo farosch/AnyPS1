@@ -20,6 +20,10 @@ execute_process(
 if(NOT status STREQUAL "0")
     message(FATAL_ERROR "milestone graphics relink failed (${status}): ${error}")
 endif()
+file(MAKE_DIRECTORY "${work}/graphics/game.anyps1/disc1")
+file(COPY "${RAW_TRACK}" DESTINATION "${work}/graphics/game.anyps1/disc1")
+file(RENAME "${work}/graphics/game.anyps1/disc1/raw-data-track.bin"
+    "${work}/graphics/game.anyps1/disc1/disc.bin")
 execute_process(
     COMMAND "${work}/graphics/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}/graphics"
@@ -40,6 +44,10 @@ execute_process(
 if(NOT status STREQUAL "0")
     message(FATAL_ERROR "milestone audio relink failed (${status}): ${error}")
 endif()
+file(MAKE_DIRECTORY "${work}/audio/game.anyps1/disc1")
+file(COPY "${RAW_TRACK}" DESTINATION "${work}/audio/game.anyps1/disc1")
+file(RENAME "${work}/audio/game.anyps1/disc1/raw-data-track.bin"
+    "${work}/audio/game.anyps1/disc1/disc.bin")
 execute_process(
     COMMAND "${work}/audio/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}/audio"

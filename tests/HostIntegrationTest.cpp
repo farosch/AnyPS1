@@ -1323,6 +1323,25 @@ int main()
             throw std::runtime_error("uninitialized host tick did not report runtime error");
         }
         {
+            std::filesystem::remove_all(
+                std::filesystem::current_path() / "game.anyps1");
+            anyps1::NativeHostLoopRuntime missing_package_runtime;
+            if (missing_package_runtime.initialize(
+                    "AnyPS1 missing package", 320, 240, "", host_error) ||
+                host_error.find("extracted disc package is missing") ==
+                    std::string::npos) {
+                throw std::runtime_error(
+                    "missing extracted disc package did not fail explicitly");
+            }
+            const std::filesystem::path package_disc =
+                std::filesystem::current_path() /
+                "game.anyps1" / "disc1";
+            std::filesystem::create_directories(package_disc);
+            std::filesystem::copy_file(
+                std::filesystem::path(__FILE__).parent_path() /
+                    "fixtures" / "cue" / "discs" / "Disc1.bin",
+                package_disc / "disc.bin",
+                std::filesystem::copy_options::overwrite_existing);
             anyps1::NativeHostLoopRuntime runtime;
             if (!runtime.initialize(
                     "AnyPS1 headless",
@@ -1432,16 +1451,27 @@ int main()
             const std::filesystem::path disc =
                 std::filesystem::current_path() /
                 "fixtures" / "disc" / "user-data-sector.bin";
-            if (!runtime.open_disc(disc.string(), false, host_error)) {
+            const std::filesystem::path package_track =
+                std::filesystem::current_path() /
+                "game.anyps1" / "disc1" / "disc.bin";
+            std::filesystem::copy_file(
+                disc, package_track,
+                std::filesystem::copy_options::overwrite_existing);
+            if (runtime.open_disc(
+                    package_track.string(), false, host_error) ||
+                host_error.find("2352") == std::string::npos) {
                 throw std::runtime_error(
-                    host_error.empty()
-                        ? "native host disc open failed"
-                        : host_error);
+                    "native host accepted cooked disc data");
             }
+            std::filesystem::copy_file(
+                std::filesystem::path(__FILE__).parent_path() /
+                    "fixtures" / "cue" / "discs" / "Disc1.bin",
+                package_track,
+                std::filesystem::copy_options::overwrite_existing);
             runtime.close_disc();
             const std::filesystem::path raw_track =
-                std::filesystem::path(__FILE__).parent_path() /
-                "fixtures" / "cue" / "discs" / "Disc1.bin";
+                std::filesystem::current_path() /
+                "game.anyps1" / "disc1" / "disc.bin";
             if (!runtime.open_disc(raw_track.string(), true, host_error)) {
                 throw std::runtime_error(
                     "native host raw disc open failed: " + host_error);
@@ -2559,16 +2589,10 @@ int main()
             std::filesystem::current_path() /
             "fixtures" / "disc" / "user-data-sector.bin";
         anyps1::DiscImageRuntime disc_runtime;
-        if (!disc_runtime.open_disc(disc.string(), false, host_error)) {
-            throw std::runtime_error(host_error);
-        }
-        std::uint8_t sector[4]{};
-        if (!disc_runtime.read_sector(0, sector, sizeof(sector), host_error) ||
-            sector[0] != 0u) {
+        if (disc_runtime.open_disc(disc.string(), false, host_error) ||
+            host_error.find("2352") == std::string::npos) {
             throw std::runtime_error(
-                host_error.empty()
-                    ? "disc runtime sector read failed"
-                    : host_error);
+                "cooked 2048-byte disc data was accepted");
         }
         anyps1::DiscImageRuntime raw_disc_runtime;
         if (raw_disc_runtime.open_disc(disc.string(), true, host_error) ||
@@ -2579,8 +2603,8 @@ int main()
         const std::filesystem::path raw_track =
             std::filesystem::path(__FILE__).parent_path() /
             "fixtures" / "cue" / "discs" / "Disc1.bin";
-        anyps1::DiscImageRuntime auto_raw_disc_runtime;
-        if (!auto_raw_disc_runtime.open_disc(
+        anyps1::DiscImageRuntime package_disc_runtime;
+        if (!package_disc_runtime.open_disc(
                 raw_track.string(), false, host_error)) {
             throw std::runtime_error(
                 host_error.empty()
@@ -2588,17 +2612,17 @@ int main()
                     : host_error);
         }
         std::array<std::uint8_t, 2352u> complete_raw_sector{};
-        if (!auto_raw_disc_runtime.read_sector(
+        if (!package_disc_runtime.read_sector(
                 0,
                 complete_raw_sector.data(),
                 complete_raw_sector.size(),
                 host_error)) {
             throw std::runtime_error(
-                "raw disc auto-detection did not allow a full sector: " +
+                "packaged raw disc did not allow a full sector: " +
                 host_error);
         }
         std::array<std::uint8_t, 2048u> raw_payload{};
-        if (!auto_raw_disc_runtime.read_sector(
+        if (!package_disc_runtime.read_sector(
                 0,
                 raw_payload.data(),
                 raw_payload.size(),
@@ -2610,98 +2634,26 @@ int main()
             std::filesystem::path(__FILE__).parent_path() /
             "fixtures" / "cue" / "separate" / "Game.cue";
         anyps1::DiscImageRuntime cue_disc_runtime;
-        if (!cue_disc_runtime.open_disc(
-                cue_sheet.string(), false, host_error)) {
-            throw std::runtime_error(
-                "CUE disc open failed: " + host_error);
-        }
-        std::array<std::uint8_t, 2352u> cue_sector{};
-        if (cue_disc_runtime.first_track() != 1u ||
-            cue_disc_runtime.last_track() != 3u ||
-            cue_disc_runtime.track_sector(1u) != 0u ||
-            cue_disc_runtime.track_sector(2u) != 10u ||
-            cue_disc_runtime.track_sector(3u) != 15u ||
-            cue_disc_runtime.sector_count() != 18u ||
-            cue_disc_runtime.sector_size(0u) != 2352u ||
-            cue_disc_runtime.sector_size(10u) != 2352u ||
-            cue_disc_runtime.is_audio_track(0u) ||
-            !cue_disc_runtime.is_audio_track(10u) ||
-            !cue_disc_runtime.read_sector(
-                17u, cue_sector.data(), cue_sector.size(), host_error)) {
-            throw std::runtime_error(
-                "CUE disc track mapping failed: " + host_error);
-        }
-        const std::filesystem::path empty_multitrack =
-            std::filesystem::path(__FILE__).parent_path() /
-            "fixtures" / "cue" / "multitrack" / "Game.cue";
-        anyps1::DiscImageRuntime invalid_cue_runtime;
-        if (invalid_cue_runtime.open_disc(
-                empty_multitrack.string(), false, host_error) ||
-            host_error.find("no readable sectors") ==
+        if (cue_disc_runtime.open_disc(
+                cue_sheet.string(), false, host_error) ||
+            host_error.find("extracted disc packages") ==
                 std::string::npos) {
             throw std::runtime_error(
-                "empty CUE tracks did not fail explicitly");
-        }
-        const std::filesystem::path gap_cue_sheet =
-            std::filesystem::current_path() /
-            "fixtures" / "cue" / "gaps" / "Game.cue";
-        anyps1::DiscImageRuntime gap_cue_runtime;
-        if (!gap_cue_runtime.open_disc(
-                gap_cue_sheet.string(), false, host_error) ||
-            gap_cue_runtime.first_track() != 1u ||
-            gap_cue_runtime.last_track() != 3u ||
-            gap_cue_runtime.track_sector(1u) != 0u ||
-            gap_cue_runtime.track_sector(2u) != 12u ||
-            gap_cue_runtime.track_sector(3u) != 21u ||
-            gap_cue_runtime.sector_count() != 22u ||
-            gap_cue_runtime.sector_size(0u) != 2352u ||
-            gap_cue_runtime.sector_size(12u) != 2352u ||
-            gap_cue_runtime.sector_size(21u) != 2048u ||
-            !gap_cue_runtime.is_audio_track(12u) ||
-            gap_cue_runtime.is_audio_track(21u)) {
-            throw std::runtime_error(
-                "CUE gap and mixed-sector layout mapping failed: " +
-                host_error);
+                "native runtime accepted a CUE sheet");
         }
         const std::filesystem::path user_track =
             std::filesystem::current_path() /
             "fixtures" / "disc" / "user-data-sector.bin";
         anyps1::DiscImageRuntime user_data_disc_runtime;
-        if (!user_data_disc_runtime.open_disc(
-                user_track.string(), false, host_error)) {
+        if (user_data_disc_runtime.open_disc(
+                user_track.string(), false, host_error) ||
+            host_error.find("2352") == std::string::npos) {
             throw std::runtime_error(
-                host_error.empty()
-                    ? "user-data disc open failed"
-                    : host_error);
-        }
-        std::array<std::uint8_t, 2048u> complete_user_sector{};
-        if (!user_data_disc_runtime.read_sector(
-                0,
-                complete_user_sector.data(),
-                complete_user_sector.size(),
-                host_error)) {
-            throw std::runtime_error(
-                "2048-byte user-data sector read failed: " + host_error);
-        }
-        std::array<std::uint8_t, 2340u> complete_user_sector_with_header{};
-        if (!user_data_disc_runtime.read_sector(
-                0,
-                complete_user_sector_with_header.data(),
-                complete_user_sector_with_header.size(),
-                host_error) ||
-            complete_user_sector_with_header[0] != 0x00u ||
-            complete_user_sector_with_header[1] != 0x02u ||
-            complete_user_sector_with_header[2] != 0x00u ||
-            complete_user_sector_with_header[3] != 0x02u) {
-            throw std::runtime_error(
-                "2048-byte user-data whole-sector expansion failed: " +
-                host_error);
+                "2048-byte user-data whole-sector expansion was accepted");
         }
         disc_runtime.close_disc();
-        auto_raw_disc_runtime.close_disc();
+        package_disc_runtime.close_disc();
         cue_disc_runtime.close_disc();
-        invalid_cue_runtime.close_disc();
-        gap_cue_runtime.close_disc();
         user_data_disc_runtime.close_disc();
         {
             anyps1::CdStatusPort port;
