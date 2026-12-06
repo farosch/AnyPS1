@@ -2,6 +2,9 @@ set(FIXTURE_SOURCE_DIR ${CMAKE_SOURCE_DIR}/tests/fixtures/json)
 set(FIXTURE_OUTPUT_DIR ${CMAKE_BINARY_DIR}/tests/fixtures)
 set(FIXTURE_MANIFEST ${FIXTURE_OUTPUT_DIR}/fixture-manifest.json)
 
+file(COPY ${CMAKE_SOURCE_DIR}/tests/fixtures/cue
+    DESTINATION ${FIXTURE_OUTPUT_DIR})
+
 file(GLOB FIXTURE_JSON_FILES CONFIGURE_DEPENDS
     ${FIXTURE_SOURCE_DIR}/*.json
     ${FIXTURE_SOURCE_DIR}/*/*.json

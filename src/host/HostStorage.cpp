@@ -1,4 +1,5 @@
 #include "host/HostStorage.h"
+#include "host/CueDisc.h"
 
 #include <algorithm>
 #include <array>
@@ -14,14 +15,6 @@
 #include <unistd.h>
 namespace anyps1 {
 namespace {
-std::string trim_copy(std::string value)
-{
-    const auto first = value.find_first_not_of(" \t\r\n");
-    if (first == std::string::npos) return {};
-    const auto last = value.find_last_not_of(" \t\r\n");
-    return value.substr(first, last - first + 1u);
-}
-
 std::string uppercase(std::string value)
 {
     std::transform(
@@ -32,54 +25,6 @@ std::string uppercase(std::string value)
             return static_cast<char>(std::toupper(character));
         });
     return value;
-}
-
-bool parse_msf(const std::string& text, std::uint32_t& frame)
-{
-    std::uint32_t minutes = 0u;
-    std::uint32_t seconds = 0u;
-    std::uint32_t frames = 0u;
-    char trailing = '\0';
-    if (std::sscanf(
-            text.c_str(),
-            "%u:%u:%u%c",
-            &minutes,
-            &seconds,
-            &frames,
-            &trailing) != 3 ||
-        seconds >= 60u ||
-        frames >= 75u) {
-        return false;
-    }
-    frame = (minutes * 60u + seconds) * 75u + frames;
-    return true;
-}
-
-std::string cue_file_name(const std::string& line)
-{
-    const auto first_quote = line.find('"');
-    if (first_quote != std::string::npos) {
-        const auto last_quote = line.find('"', first_quote + 1u);
-        if (last_quote == std::string::npos) return {};
-        return line.substr(first_quote + 1u, last_quote - first_quote - 1u);
-    }
-    std::istringstream parser(trim_copy(line.substr(4u)));
-    std::string name;
-    parser >> name;
-    return name;
-}
-
-std::string cue_file_type(const std::string& line)
-{
-    const auto last_quote = line.find_last_of('"');
-    if (last_quote != std::string::npos) {
-        return uppercase(trim_copy(line.substr(last_quote + 1u)));
-    }
-    std::istringstream parser(trim_copy(line.substr(4u)));
-    std::string name;
-    std::string type;
-    parser >> name >> type;
-    return uppercase(type);
 }
 
 std::uint64_t checked_file_size(const std::filesystem::path& path)
@@ -459,173 +404,65 @@ bool DiscImageRuntime::open_disc(
     close_disc();
     const std::filesystem::path input_path(bin_path);
     if (uppercase(input_path.extension().string()) == ".CUE") {
-        std::ifstream cue(input_path);
+        std::ifstream cue(input_path, std::ios::binary);
         if (!cue) {
             error = "cannot open disc cue sheet";
             return false;
         }
-        std::filesystem::path current_file;
-        std::uint32_t file_base_lba = 0u;
-        std::uint32_t next_lba = 0u;
-        std::uint32_t last_file_index = 0u;
-        bool saw_file = false;
-        const auto finish_file = [&]() -> bool {
-            if (current_file.empty()) return true;
-            const std::uint64_t size = checked_file_size(current_file);
-            for (std::size_t index = last_file_index;
-                 index < tracks_.size();
-                 ++index) {
-                const std::uint64_t offset =
-                    static_cast<std::uint64_t>(
-                        tracks_[index].file_sector) *
-                    tracks_[index].sector_size;
-                if (offset > size ||
-                    (size - offset) % tracks_[index].sector_size != 0u) {
-                    error = "CUE track length is not sector-aligned";
-                    return false;
-                }
-                const std::uint32_t file_sectors =
-                    static_cast<std::uint32_t>(
-                        (size - offset) / tracks_[index].sector_size);
-                if (index + 1u < tracks_.size() &&
-                    tracks_[index + 1u].path == current_file.string()) {
-                    if (tracks_[index + 1u].file_sector <
-                        tracks_[index].file_sector) {
-                        error = "CUE track indexes are out of order";
-                        return false;
-                    }
-                    tracks_[index].sector_count =
-                        tracks_[index + 1u].file_sector -
-                        tracks_[index].file_sector;
-                } else {
-                    tracks_[index].sector_count = file_sectors;
-                }
-                const auto end =
-                    tracks_[index].start_lba +
-                    tracks_[index].sector_count;
-                next_lba = std::max(next_lba, end);
-                if (tracks_[index].sector_size == 0u ||
-                    tracks_[index].sector_count == 0u) {
-                    error = "CUE track has no readable sectors";
-                    return false;
-                }
-            }
-            return true;
-        };
-        std::string line;
-        while (std::getline(cue, line)) {
-            const std::string trimmed = trim_copy(line);
-            const std::string keyword = uppercase(trimmed);
-            if (keyword.rfind("FILE ", 0u) == 0u) {
-                if (!finish_file()) {
-                    close_disc();
-                    return false;
-                }
-                const std::string name = cue_file_name(trimmed);
-                if (name.empty() ||
-                    cue_file_type(trimmed) != "BINARY") {
-                    error = "CUE supports binary FILE entries only";
-                    close_disc();
-                    return false;
-                }
-                current_file = input_path.parent_path() / name;
-                if (!std::filesystem::is_regular_file(current_file)) {
-                    error = "CUE track file is missing: " +
-                        current_file.string();
-                    close_disc();
-                    return false;
-                }
-                file_base_lba = next_lba;
-                last_file_index = static_cast<std::uint32_t>(tracks_.size());
-                saw_file = true;
-                continue;
-            }
-            if (keyword.rfind("TRACK ", 0u) == 0u) {
-                if (current_file.empty()) {
-                    error = "CUE TRACK appears before FILE";
-                    close_disc();
-                    return false;
-                }
-                std::istringstream parser(trimmed);
-                std::string track_keyword;
-                std::uint32_t number = 0u;
-                std::string type;
-                parser >> track_keyword >> number >> type;
-                if (number == 0u ||
-                    number > track_starts_.size() ||
-                    (number > 1u && !saw_file) ||
-                    std::find_if(
-                        tracks_.begin(),
-                        tracks_.end(),
-                        [number](const Track& track) {
-                            return track.number == number;
-                        }) != tracks_.end()) {
-                    error = "CUE track number is invalid or duplicated";
-                    close_disc();
-                    return false;
-                }
-                const std::string upper_type = uppercase(type);
-                std::size_t sector_size = 0u;
-                if (upper_type == "AUDIO" ||
-                    upper_type == "MODE1/2352" ||
-                    upper_type == "MODE2/2352") {
-                    sector_size = 2352u;
-                } else if (upper_type == "MODE1/2048") {
-                    sector_size = 2048u;
-                } else {
-                    error = "unsupported CUE track type: " + type;
-                    close_disc();
-                    return false;
-                }
-                tracks_.push_back({
-                    current_file.string(),
-                    number,
-                    file_base_lba,
-                    0u,
-                    0u,
-                    sector_size,
-                    upper_type == "AUDIO",
-                });
-                continue;
-            }
-            if (keyword.rfind("INDEX ", 0u) == 0u) {
-                if (tracks_.empty()) {
-                    error = "CUE INDEX appears before TRACK";
-                    close_disc();
-                    return false;
-                }
-                std::istringstream parser(trimmed);
-                std::string index_keyword;
-                std::uint32_t index = 0u;
-                std::string msf;
-                parser >> index_keyword >> index >> msf;
-                std::uint32_t frame = 0u;
-                if (!parse_msf(msf, frame)) {
-                    error = "CUE INDEX timestamp is invalid";
-                    close_disc();
-                    return false;
-                }
-                if (index == 1u) {
-                    tracks_.back().file_sector = frame;
-                    tracks_.back().start_lba = file_base_lba + frame;
-                }
-                continue;
-            }
-            if (keyword.rfind("PREGAP ", 0u) == 0u ||
-                keyword.rfind("POSTGAP ", 0u) == 0u) {
-                error = "CUE pregap and postgap tracks are unsupported";
+        std::ostringstream cue_text;
+        cue_text << cue.rdbuf();
+        const std::string text = cue_text.str();
+        CueDisc descriptor;
+        std::array<char, 256u> parse_error{};
+        if (!parse_cue(
+                text.data(),
+                text.size(),
+                descriptor,
+                parse_error.data(),
+                parse_error.size())) {
+            error = parse_error.data();
+            close_disc();
+            return false;
+        }
+        std::vector<std::filesystem::path> paths;
+        paths.reserve(descriptor.file_count);
+        for (std::uint32_t index = 0u;
+             index < descriptor.file_count;
+             ++index) {
+            paths.push_back(
+                input_path.parent_path() / descriptor.files[index].path);
+            if (!std::filesystem::is_regular_file(paths.back())) {
+                error = "CUE track file is missing: " +
+                    paths.back().string();
                 close_disc();
                 return false;
             }
         }
-        if (!finish_file()) {
+        if (!finalize_cue(
+                descriptor,
+                [&paths](std::uint32_t index, std::uint64_t& size) {
+                    size = checked_file_size(paths[index]);
+                    return true;
+                },
+                parse_error.data(),
+                parse_error.size())) {
+            error = parse_error.data();
             close_disc();
             return false;
         }
-        if (tracks_.empty()) {
-            error = "CUE sheet has no tracks";
-            close_disc();
-            return false;
+        for (std::uint32_t index = 0u;
+             index < descriptor.track_count;
+             ++index) {
+            const CueTrack& track = descriptor.tracks[index];
+            tracks_.push_back({
+                paths[track.file_index].string(),
+                track.number,
+                track.start_lba,
+                track.file_sector,
+                track.sector_count,
+                track.sector_size,
+                track.audio,
+            });
         }
         bin_path_ = input_path.string();
         mode2_ = std::any_of(
@@ -634,7 +471,8 @@ bool DiscImageRuntime::open_disc(
             [](const Track& track) {
                 return track.sector_size == 2352u;
             });
-        image_size_ = static_cast<std::uint64_t>(next_lba) *
+        image_size_ = static_cast<std::uint64_t>(
+            descriptor.sector_count) *
             (mode2_ ? 2352u : 2048u);
         first_track_ = tracks_.front().number;
         last_track_ = tracks_.back().number;

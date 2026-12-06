@@ -2642,6 +2642,27 @@ int main()
             throw std::runtime_error(
                 "empty CUE tracks did not fail explicitly");
         }
+        const std::filesystem::path gap_cue_sheet =
+            std::filesystem::current_path() /
+            "fixtures" / "cue" / "gaps" / "Game.cue";
+        anyps1::DiscImageRuntime gap_cue_runtime;
+        if (!gap_cue_runtime.open_disc(
+                gap_cue_sheet.string(), false, host_error) ||
+            gap_cue_runtime.first_track() != 1u ||
+            gap_cue_runtime.last_track() != 3u ||
+            gap_cue_runtime.track_sector(1u) != 0u ||
+            gap_cue_runtime.track_sector(2u) != 12u ||
+            gap_cue_runtime.track_sector(3u) != 21u ||
+            gap_cue_runtime.sector_count() != 22u ||
+            gap_cue_runtime.sector_size(0u) != 2352u ||
+            gap_cue_runtime.sector_size(12u) != 2352u ||
+            gap_cue_runtime.sector_size(21u) != 2048u ||
+            !gap_cue_runtime.is_audio_track(12u) ||
+            gap_cue_runtime.is_audio_track(21u)) {
+            throw std::runtime_error(
+                "CUE gap and mixed-sector layout mapping failed: " +
+                host_error);
+        }
         const std::filesystem::path user_track =
             std::filesystem::current_path() /
             "fixtures" / "disc" / "user-data-sector.bin";
@@ -2680,6 +2701,7 @@ int main()
         auto_raw_disc_runtime.close_disc();
         cue_disc_runtime.close_disc();
         invalid_cue_runtime.close_disc();
+        gap_cue_runtime.close_disc();
         user_data_disc_runtime.close_disc();
         {
             anyps1::CdStatusPort port;

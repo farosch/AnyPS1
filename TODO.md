@@ -4,8 +4,6 @@
 
 - [ ] Add CHD support through the shared sector-reader interface. BIN/CUE and
   extracted packages remain the primary relinker inputs.
-- [ ] Add direct CUE parsing to generated Windows output. It must match the
-  Linux track, pregap, and raw-sector geometry without requiring extraction.
 - [ ] Add import/export for PocketStation, GME, VMP, and vendor-specific
   memory-card containers while keeping raw 128 KiB `.mcd` persistence as the
   internal format.

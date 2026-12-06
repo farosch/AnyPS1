@@ -12,6 +12,11 @@ add_test(NAME pe_format_partial
     COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>
         --fixture ${FIXTURE_OUTPUT_DIR}/mips/native-unsupported.ps-exe)
+add_test(NAME pe_cue_descriptor_parity
+    COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
+        --relinker $<TARGET_FILE:anyps1>
+        --fixture ${FIXTURE_OUTPUT_DIR}/graphics/read-sector-frame.ps-exe
+        --cue-file ${FIXTURE_OUTPUT_DIR}/cue/gaps/Game.cue)
 add_test(NAME pe_semantic_load_delay
     COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tools/check_pe.py
         --relinker $<TARGET_FILE:anyps1>

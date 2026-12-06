@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import os
 import shutil
 import struct
 import subprocess
@@ -22,6 +23,7 @@ def main() -> int:
         description="Validate a generated PE32+ artifact and optionally inspect it")
     parser.add_argument("--relinker", type=Path, required=True)
     parser.add_argument("--fixture", type=Path, required=True)
+    parser.add_argument("--cue-file", type=Path)
     args = parser.parse_args()
     runtime_root = args.relinker.resolve().parent.parent
     with tempfile.TemporaryDirectory(prefix="anyps1-pe-", dir=runtime_root) as temp:
@@ -49,6 +51,9 @@ def main() -> int:
 
         pe_path = root / "game.exe"
         pe = pe_path.read_bytes()
+        if args.cue_file is not None and \
+                b"cd_cue_read_outside_track_lba=" not in pe:
+            raise ValueError("PE executable lacks shared CUE read lowering")
         if pe[:2] != b"MZ":
             raise ValueError("missing DOS signature")
         pe_offset = struct.unpack_from("<I", pe, 0x3C)[0]
@@ -154,11 +159,17 @@ def main() -> int:
         if hasattr(__import__("os"), "name") and __import__("os").name == "nt":
             try:
                 try:
+                    environment = os.environ.copy()
+                    if args.cue_file is not None:
+                        environment["ANYPS1_DISC_IMAGE"] = str(
+                            args.cue_file.resolve()
+                        )
                     completed = subprocess.run(
                         [str(pe_path)],
                         capture_output=True,
                         check=False,
                         timeout=10,
+                        env=environment,
                     )
                 except subprocess.TimeoutExpired as timeout_error:
                     stdout = timeout_error.stdout or b""

@@ -182,9 +182,11 @@ selected package disc, the executable's working directory, and neighboring
 directories, including common `c:\bin\...` prefixes. Referenced payloads whose
 entry word matches an indirect RAM call slot are lowered as additional native
 code regions. Each overlay retains its own CFG and coverage statistics while
-its leaders are merged into the native output. The native Linux disc reader
-also accepts CUE sheets through `ANYPS1_DISC_IMAGE`, including separate
-binary and audio track files.
+its leaders are merged into the native output. Linux and generated Windows
+disc readers also accept CUE sheets through `ANYPS1_DISC_IMAGE`, including
+separate binary and audio track files, pregaps, postgaps, and 2048/2352-byte
+sector layouts. Generated Windows output additionally discovers
+`discN\disc.cue` next to the executable package.
 
 Memory cards are lowered through the shared JOY/SIO0 protocol used by Linux and
 generated Windows programs. Exact 128 KiB raw `.mcd` images are created with
@@ -209,8 +211,8 @@ cooked and raw Mode 1/2 payloads, XA filtering, CD-DA/XA audio separation,
 TOC and position commands, and the indexed CD audio mixing registers. Invalid
 commands and parameter counts are reported to the guest as CD error
 interrupts rather than terminating the native process. Generated Windows
-output uses the same manifest-backed raw-disc geometry as Linux; direct CUE
-parsing remains a Linux legacy-runtime feature.
+output uses the same shared CUE descriptor geometry and manifest-backed
+raw-disc geometry as Linux.
 
 ## Current status
 
