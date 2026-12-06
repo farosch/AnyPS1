@@ -383,7 +383,11 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
             deliver_cd_interrupt(cd_port.flags);
         }
     }
-    TimerRuntime::tick(cycles, interrupt_status);
+    TimerRuntime::tick(
+        cycles,
+        interrupt_status,
+        gpu_renderer.last_hblank_edges,
+        gpu_renderer.last_dot_clock_edges);
     for (std::uint32_t edge = 0u; edge < vblank_edges; ++edge) {
         ++presented_vblank_count;
         bios_events.deliver_event(0xF0000003u, 0x20u);

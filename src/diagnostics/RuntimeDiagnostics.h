@@ -121,6 +121,9 @@ public:
         std::uint32_t pc,
         std::uint32_t target,
         std::uint32_t return_address);
+    void record_return(
+        std::uint32_t pc,
+        std::uint32_t target);
     std::vector<std::uint32_t> recent_pcs() const;
     std::vector<DiagnosticField> context_fields() const;
     void summary(std::uint32_t exit_code, std::string_view reason = {});

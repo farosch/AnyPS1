@@ -2188,6 +2188,7 @@ int main()
                         "bounded DMA2 linked-list completion failed");
                 }
             }
+            devices.write(0x1F801814u, 0u);
             devices.write(0x1F801100u, 0u);
             devices.write(0x1F801104u, 0x00000023u);
             devices.write(0x1F801108u, 0x00000456u);
@@ -2202,6 +2203,19 @@ int main()
                     std::to_string(devices.timer_target_value(0u)) +
                     ", current=" +
                     std::to_string(devices.timer_current_value(0u)));
+            }
+            devices.write(0x1F801814u, 0u);
+            devices.write(0x1F801100u, 0u);
+            devices.write(0x1F801104u, 0x100u);
+            devices.tick(9u);
+            if (devices.timer_current_value(0u) != 0u) {
+                throw std::runtime_error(
+                    "timer dot clock advanced before divider completion");
+            }
+            devices.tick(1u);
+            if (devices.timer_current_value(0u) != 1u) {
+                throw std::runtime_error(
+                    "timer dot clock source did not use GPU divider");
             }
             anyps1::TimerRuntime timer_irq;
             std::uint32_t timer_interrupts = 0u;
@@ -2219,6 +2233,29 @@ int main()
                 throw std::runtime_error(
                     "timer target did not set its match flag and IRQ");
             }
+            timer_irq.write(0x1F801100u, 0u);
+            timer_irq.write(0x1F801104u, 0x58u);
+            timer_irq.write(0x1F801108u, 1u);
+            timer_interrupts = 0u;
+            timer_irq.tick(1u, timer_interrupts);
+            if (timer_irq.timer_current[0] != 1u ||
+                (timer_interrupts & 0x10u) == 0u) {
+                throw std::runtime_error(
+                    "timer inclusive target reset period failed");
+            }
+            timer_interrupts = 0u;
+            timer_irq.tick(1u, timer_interrupts);
+            if (timer_irq.timer_current[0] != 0u ||
+                (timer_interrupts & 0x10u) != 0u) {
+                throw std::runtime_error(
+                    "timer target wrap fired early");
+            }
+            timer_irq.tick(1u, timer_interrupts);
+            if (timer_irq.timer_current[0] != 1u ||
+                (timer_interrupts & 0x10u) == 0u) {
+                throw std::runtime_error(
+                    "timer target repeat cycle failed");
+            }
             timer_irq.write(0x1F801114u, 0x20u);
             timer_irq.write(0x1F801110u, 0u);
             timer_interrupts = 0u;
@@ -2230,8 +2267,7 @@ int main()
             }
             devices.write(0x1F801110u, 0u);
             devices.write(0x1F801114u, 0x107u);
-            devices.tick(1073u);
-            devices.tick(1073u);
+            devices.tick(3413u);
             if (devices.timer_current_value(1u) != 1u) {
                 throw std::runtime_error(
                     "timer HBlank clock source did not advance");

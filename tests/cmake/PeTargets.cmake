@@ -190,7 +190,13 @@ add_test(NAME relinker_mismatched_ra
 add_test(NAME relinker_physical_jalr
         COMMAND anyps1_relinker_test
             ${FIXTURE_OUTPUT_DIR}/mips/native-physical-jalr.ps-exe)
+add_test(NAME relinker_load_jalr
+    COMMAND anyps1_relinker_test
+        ${FIXTURE_OUTPUT_DIR}/mips/native-load-jalr.ps-exe)
 set_tests_properties(relinker_physical_jalr PROPERTIES
+        ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
+        TIMEOUT 15)
+set_tests_properties(relinker_load_jalr PROPERTIES
         ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
         TIMEOUT 15)
 add_test(NAME pe_dynamic_jalr

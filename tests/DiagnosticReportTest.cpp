@@ -109,6 +109,16 @@ int main()
                 0x80010000u,
                 0x80010200u,
                 0x80010008u);
+            state.record_return(
+                0x80010240u,
+                0x80010008u);
+            state.record_call(
+                0x80010010u,
+                0x80010400u,
+                0x80010018u);
+            state.record_return(
+                0x80010420u,
+                0x8001001Cu);
             for (unsigned repeat = 0u; repeat < 3u; ++repeat) {
                 state.observe_pc(0x80010000u);
                 state.observe_pc(0x80010004u);
@@ -135,7 +145,18 @@ int main()
             diagnostics.find("\"recent_event_0\"") != std::string::npos;
         const bool found_call_history =
             diagnostics.find(
-                "\"recent_indirect_calls\":[{\"pc\":\"0x80010000\"") !=
+                "\"recent_calls\":[{\"pc\":\"0x80010000\"") !=
+                std::string::npos;
+        const bool found_call_stack =
+            diagnostics.find(
+                "\"call_stack\":[{\"pc\":\"0x80010010\"") !=
+                std::string::npos;
+        const bool found_call_stats =
+            diagnostics.find("\"call_stack_depth\":1") !=
+                std::string::npos &&
+            diagnostics.find("\"completed_call_count\":1") !=
+                std::string::npos &&
+            diagnostics.find("\"return_mismatch_count\":1") !=
                 std::string::npos;
         const bool found_registers =
             diagnostics.find("\"registers\":{\"0\":\"0x00000000\"") !=
@@ -150,7 +171,8 @@ int main()
                 std::string::npos;
         if (!found_milestone || !found_loop || !found_summary ||
             !found_blocker || !found_replay ||
-            !found_call_history || !found_registers ||
+            !found_call_history || !found_call_stack ||
+            !found_call_stats || !found_registers ||
             !found_retained_error || !found_dropped_count ||
             !blocked_event_was_dropped) {
             throw std::runtime_error(
@@ -161,6 +183,8 @@ int main()
                 std::to_string(found_blocker) + "," +
                 std::to_string(found_replay) + "," +
                 std::to_string(found_call_history) + "," +
+                std::to_string(found_call_stack) + "," +
+                std::to_string(found_call_stats) + "," +
                 std::to_string(found_registers) + "," +
                 std::to_string(found_retained_error) + "," +
                 std::to_string(found_dropped_count) + "," +

@@ -120,6 +120,28 @@ void MipsLinuxLowerer::lower(
         source << "movl %eax, 116(%r12)\n";
         source << "addq $16, %rsp\n";
     };
+    auto emit_guest_call =
+        [&](std::uint32_t pc, std::uint32_t target,
+            std::uint32_t return_address) {
+            source << "subq $16, %rsp\n";
+            source << "movl %r14d, 0(%rsp)\n";
+            source << "movl $" << pc << ", %edi\n";
+            source << "movl $" << target << ", %esi\n";
+            source << "movl $" << return_address << ", %edx\n";
+            source << "call anyps1_host_loop_trace_guest_call\n";
+            source << "movl 0(%rsp), %r14d\n";
+            source << "addq $16, %rsp\n";
+        };
+    auto emit_guest_return =
+        [&](std::uint32_t pc) {
+            source << "subq $16, %rsp\n";
+            source << "movl %r14d, 0(%rsp)\n";
+            source << "movl $" << pc << ", %edi\n";
+            source << "movl %r14d, %esi\n";
+            source << "call anyps1_host_loop_trace_guest_return\n";
+            source << "movl 0(%rsp), %r14d\n";
+            source << "addq $16, %rsp\n";
+        };
     auto emit_label_jump = [&](std::uint32_t target) {
         if (emittable_leaders.find(target) != emittable_leaders.end()) {
             source << "jmp p" << std::hex << target << std::dec << "\n";
@@ -229,6 +251,15 @@ void MipsLinuxLowerer::lower(
             }
         }
         if (jr || jalr) {
+            source << "cmpb $0, pending_load_valid(%rip)\n";
+            const std::string pending_load_done =
+                "jalr_load_commit_done_" + std::to_string(address);
+            source << "je " << pending_load_done << "\n";
+            source << "movzbl pending_load_register(%rip), %eax\n";
+            source << "movl pending_load_value(%rip), %edx\n";
+            source << "movl %edx, (%r12,%rax,4)\n";
+            source << "movb $0, pending_load_valid(%rip)\n";
+            source << pending_load_done << ":\n";
             source << "movl " << rs * 4 << "(%r12), %r14d\n";
             source << "movl 124(%r12), %r13d\n";
         }
@@ -249,6 +280,10 @@ void MipsLinuxLowerer::lower(
             const std::uint32_t branch_target =
                 static_cast<std::uint32_t>(static_cast<std::int64_t>(address) + 4 + displacement);
             source << "testb %r15b, %r15b\njz 1f\n";
+            if (opcode == 1 && (rt & 16u)) {
+                emit_guest_call(
+                    address, branch_target, address + 8u);
+            }
             emit_label_jump(branch_target);
             source << "1:\n";
             emit_label_jump(address + 8);
@@ -433,6 +468,8 @@ void MipsLinuxLowerer::lower(
                     emit_label_jump(address + 8);
                 } else if (emittable_leaders.find(jump_target) !=
                            emittable_leaders.end()) {
+                    emit_guest_call(
+                        address, jump_target, address + 8u);
                     source << "movl irq_active(%rip), %eax\n";
                     source << "shll $8, %eax\n";
                     source << "addl native_call_depth(%rip), %eax\n";
@@ -441,6 +478,8 @@ void MipsLinuxLowerer::lower(
                     source << "incl native_call_depth(%rip)\n";
                     emit_native_call(jump_target);
                 } else if (leaders.find(jump_target) != leaders.end()) {
+                    emit_guest_call(
+                        address, jump_target, address + 8u);
                     source << "movl irq_active(%rip), %eax\n";
                     source << "shll $8, %eax\n";
                     source << "addl native_call_depth(%rip), %eax\n";
@@ -454,6 +493,8 @@ void MipsLinuxLowerer::lower(
                             plan, data, jump_target, target_instruction) &&
                         build_mips_instruction_ir(
                             jump_target, target_instruction).supported) {
+                        emit_guest_call(
+                            address, jump_target, address + 8u);
                         source << "movl irq_active(%rip), %eax\n";
                         source << "shll $8, %eax\n";
                         source << "addl native_call_depth(%rip), %eax\n";
@@ -489,9 +530,9 @@ void MipsLinuxLowerer::lower(
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %r14d, %eax\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
+                emit_guest_return(address);
                 source << "movl native_call_depth(%rip), %eax\n";
                 source << "movl %eax, trace_stack_depth(%rip)\n";
-                source << "movl %r14d, %eax\n";
                 source << "cmpl $0, native_call_depth(%rip)\n";
                 source << "je jr_ra_dispatch_" << std::hex << address
                        << std::dec << "\n";
@@ -500,14 +541,14 @@ void MipsLinuxLowerer::lower(
                 source << "addl native_call_depth(%rip), %eax\n";
                 source << "decl %eax\n";
                 source << "movl native_call_expected_ra(,%rax,4), %eax\n";
-                source << "cmpl %eax, %r14d\n";
+                source << "cmpl %eax, trace_target_value(%rip)\n";
                 source << "jne jr_ra_dispatch_" << std::hex << address
                        << std::dec << "\n";
                 source << "decl native_call_depth(%rip)\n";
                 source << "ret\n";
                 source << "jr_ra_dispatch_" << std::hex << address
                        << std::dec << ":\n";
-                source << "movl %r14d, %eax\n";
+                source << "movl trace_target_value(%rip), %eax\n";
                 source << "jmp indirect_jump\n";
             } else {
                 source << "movl $" << address << ", trace_source_pc(%rip)\n";
@@ -519,7 +560,6 @@ void MipsLinuxLowerer::lower(
                 source << "addl native_call_depth(%rip), %eax\n";
                 source << "movl %eax, trace_stack_depth(%rip)\n";
                 source << "movl %r14d, %eax\n";
-                source << "pushq %rax\n";
                 std::uint32_t delay_instruction = 0u;
                 if (read_mips_planned_word(
                         plan, data, address + 4u, delay_instruction)) {
@@ -531,7 +571,7 @@ void MipsLinuxLowerer::lower(
                         emit_delay_slot(address + 4u, delay_instruction);
                     }
                 }
-                source << "popq %rax\n";
+                source << "movl %r14d, %eax\n";
                 source << "movl 36(%r12), %edx\n";
                 source << "movl %edx, bios_dispatch_function(%rip)\n";
                 const std::string stub_suffix =
@@ -977,6 +1017,9 @@ void MipsLinuxLowerer::lower(
                 source << "movl %r13d, %eax\n";
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
+                source << "movl %eax, %r14d\n";
+                emit_guest_return(address);
+                source << "movl trace_target_value(%rip), %eax\n";
                 source << "cmpl $0, native_call_depth(%rip)\n";
                 source << "je bios_dynamic_preserve_indirect\n";
                 source << "movl irq_active(%rip), %ecx\n";
@@ -998,6 +1041,9 @@ void MipsLinuxLowerer::lower(
                 source << "movl %r13d, %eax\n";
                 source << "movl $31, trace_target_register(%rip)\n";
                 source << "movl %eax, trace_target_value(%rip)\n";
+                source << "movl %eax, %r14d\n";
+                emit_guest_return(address);
+                source << "movl trace_target_value(%rip), %eax\n";
                 source << "cmpl $0, native_call_depth(%rip)\n";
                 source << "je bios_dynamic_indirect\n";
                 source << "movl irq_active(%rip), %ecx\n";
@@ -1026,7 +1072,6 @@ void MipsLinuxLowerer::lower(
                 source << "movl $" << address + 8u << ", %r13d\n";
             }
             source << "movl %r14d, %eax\n";
-            source << "pushq %rax\n";
             std::uint32_t delay_instruction = 0u;
             if (read_mips_planned_word(
                     plan, data, address + 4u, delay_instruction)) {
@@ -1038,7 +1083,7 @@ void MipsLinuxLowerer::lower(
                     emit_delay_slot(address + 4u, delay_instruction);
                 }
             }
-            source << "popq %rax\n";
+            source << "movl %r14d, %eax\n";
             source << "movl $" << address + 8 << ", " << rd * 4 << "(%r12)\n";
             source << "movl 36(%r12), %edx\n";
             source << "movl %edx, bios_dispatch_function(%rip)\n";
@@ -1490,6 +1535,8 @@ void MipsLinuxLowerer::lower(
                     rs);
             if (emittable_leaders.find(resolved_target) !=
                 emittable_leaders.end()) {
+                emit_guest_call(
+                    address, resolved_target, address + 8u);
                 source << "movl irq_active(%rip), %eax\n";
                 source << "shll $8, %eax\n";
                 source << "addl native_call_depth(%rip), %eax\n";

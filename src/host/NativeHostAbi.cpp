@@ -710,12 +710,12 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_indirect_call(
     const std::uint32_t* ram,
     std::uint32_t stack_depth)
 {
+    runtime_diagnostics.record_call(
+        guest_pc, target_value, registers == nullptr ? 0u : registers[31]);
     if (!anyps1_log_enabled("cfg", ANYPS1_LOG_TRACE) &&
         !runtime_diagnostics.enabled(anyps1::DiagnosticCategory::Cfg)) {
         return;
     }
-    runtime_diagnostics.record_call(
-        guest_pc, target_value, registers == nullptr ? 0u : registers[31]);
     runtime_diagnostics.emit(
         anyps1::DiagnosticCategory::Cfg,
         "indirect_call",
@@ -740,6 +740,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_indirect_call(
                     static_cast<unsigned>(index),
                     static_cast<unsigned>(registers[index]));
             }
+
         }
     }
     if (ram == nullptr) return;
@@ -752,6 +753,22 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_indirect_call(
             matches);
         if (++matches == 32u) break;
     }
+}
+
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_call(
+    std::uint32_t guest_pc,
+    std::uint32_t target,
+    std::uint32_t return_address)
+{
+    runtime_diagnostics.record_call(
+        guest_pc, target, return_address);
+}
+
+ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_return(
+    std::uint32_t guest_pc,
+    std::uint32_t target)
+{
+    runtime_diagnostics.record_return(guest_pc, target);
 }
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_hook(

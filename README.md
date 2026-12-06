@@ -283,11 +283,12 @@ linker stdout/stderr is attached to its subprocess as structured output rather
 than printed independently.
 
 Runtime records cover guest PC and register context, short-loop detection,
-indirect control flow, BIOS calls, IRQs, MMIO transitions, DMA, CD, GPU, SPU,
-PAD/input, guest files, faults, and unsupported states. Blocker summaries
-include the full register snapshot, recent PCs/indirect calls, MMIO history,
-milestones, and truncation metadata. Recent indirect calls are not described
-as a complete stack until reliable guest call/return-frame tracking exists.
+control flow, BIOS calls, IRQs, MMIO transitions, DMA, CD, GPU, SPU, PAD/input,
+guest files, faults, and unsupported states. Blocker summaries include the
+full register snapshot, recent calls, a verified guest call stack, MMIO
+history, milestones, and truncation/mismatch metadata. A frame remains in the
+verified stack until a return targets its exact recorded RA; mismatched and
+unmatched returns are counted instead of silently altering the stack.
 
 Relinker failures have a stable `code`, pipeline `stage`, message, optional
 context, nested exception causes, tool version, and configuration. They are

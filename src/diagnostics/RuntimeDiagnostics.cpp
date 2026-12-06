@@ -254,6 +254,15 @@ struct RuntimeDiagnosticState::Impl {
         std::uint32_t ra;
     };
     std::deque<Call> calls;
+    std::vector<Call> call_stack;
+    std::uint64_t unmatched_return_count = 0;
+    std::uint64_t return_mismatch_count = 0;
+    std::uint64_t completed_call_count = 0;
+    std::uint64_t call_stack_truncation_count = 0;
+    std::uint64_t dropped_stack_frame_count = 0;
+    std::uint32_t last_mismatch_pc = 0;
+    std::uint32_t last_mismatch_target = 0;
+    std::uint32_t last_mismatch_expected = 0;
     std::uint32_t last_pc = 0;
     std::uint32_t repeated_pc_count = 0;
     bool repeated_pc_reported = false;
@@ -490,7 +499,44 @@ void RuntimeDiagnosticState::record_call(
     if (impl_ == nullptr) return;
     ++impl_->call_observation_count;
     impl_->calls.push_back({pc, target, return_address});
+    if (impl_->call_stack.size() < 256u) {
+        impl_->call_stack.push_back({pc, target, return_address});
+    } else {
+        impl_->call_stack.erase(impl_->call_stack.begin());
+        impl_->call_stack.push_back({pc, target, return_address});
+        ++impl_->dropped_stack_frame_count;
+        ++impl_->call_stack_truncation_count;
+    }
     if (impl_->calls.size() > 32u) impl_->calls.pop_front();
+}
+
+void RuntimeDiagnosticState::record_return(
+    std::uint32_t pc,
+    std::uint32_t target)
+{
+    if (impl_ == nullptr) impl_ = new Impl();
+    if (impl_ == nullptr) return;
+    if (impl_->call_stack.empty()) {
+        if (impl_->dropped_stack_frame_count != 0u) {
+            --impl_->dropped_stack_frame_count;
+        } else {
+            ++impl_->unmatched_return_count;
+        }
+        impl_->last_mismatch_pc = pc;
+        impl_->last_mismatch_target = target;
+        impl_->last_mismatch_expected = 0u;
+        return;
+    }
+    const auto& frame = impl_->call_stack.back();
+    if (frame.ra != target) {
+        ++impl_->return_mismatch_count;
+        impl_->last_mismatch_pc = pc;
+        impl_->last_mismatch_target = target;
+        impl_->last_mismatch_expected = frame.ra;
+        return;
+    }
+    impl_->call_stack.pop_back();
+    ++impl_->completed_call_count;
 }
 
 std::vector<std::uint32_t> RuntimeDiagnosticState::recent_pcs() const
@@ -548,8 +594,65 @@ std::vector<DiagnosticField> RuntimeDiagnosticState::context_fields() const
     }
     recent_calls_json << ']';
     fields.push_back(DiagnosticField::raw_json(
-        "recent_indirect_calls",
+        "recent_calls",
         recent_calls_json.str()));
+    std::ostringstream call_stack_json;
+    call_stack_json << '[';
+    bool first_frame = true;
+    for (const auto& frame : impl_->call_stack) {
+        if (!first_frame) call_stack_json << ',';
+        first_frame = false;
+        call_stack_json << "{\"pc\":\"" << hex(frame.pc)
+                        << "\",\"target\":\"" << hex(frame.target)
+                        << "\",\"returnAddress\":\"" << hex(frame.ra)
+                        << "\",\"verified\":true}";
+    }
+    call_stack_json << ']';
+    fields.push_back(DiagnosticField::raw_json(
+        "call_stack",
+        call_stack_json.str()));
+    fields.emplace_back(
+        "call_stack_depth",
+        static_cast<std::uint64_t>(
+            impl_->call_stack.size() +
+            impl_->dropped_stack_frame_count),
+        false);
+    fields.emplace_back(
+        "call_stack_visible_depth",
+        static_cast<std::uint64_t>(impl_->call_stack.size()),
+        false);
+    fields.emplace_back(
+        "completed_call_count",
+        impl_->completed_call_count,
+        false);
+    fields.emplace_back(
+        "unmatched_return_count",
+        impl_->unmatched_return_count,
+        false);
+    fields.emplace_back(
+        "return_mismatch_count",
+        impl_->return_mismatch_count,
+        false);
+    fields.emplace_back(
+        "call_stack_truncation_count",
+        impl_->call_stack_truncation_count,
+        false);
+    fields.emplace_back(
+        "dropped_stack_frame_count",
+        impl_->dropped_stack_frame_count,
+        false);
+    fields.emplace_back(
+        "last_mismatch_pc",
+        impl_->last_mismatch_pc,
+        true);
+    fields.emplace_back(
+        "last_mismatch_target",
+        impl_->last_mismatch_target,
+        true);
+    fields.emplace_back(
+        "last_mismatch_expected",
+        impl_->last_mismatch_expected,
+        true);
     fields.push_back(DiagnosticField::raw_json(
         "registers",
         [&]() {

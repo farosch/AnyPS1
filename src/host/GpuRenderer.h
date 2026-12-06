@@ -33,8 +33,11 @@ struct Ps1GpuRenderer {
     bool vertical_display_range_valid = false;
     unsigned scanline = 0;
     unsigned display_cycles = 0;
+    unsigned dot_clock_remainder = 0;
     unsigned command_cycles = 0;
     unsigned frame_field = 0;
+    unsigned last_hblank_edges = 0;
+    unsigned last_dot_clock_edges = 0;
     unsigned display_x = 0;
     unsigned display_y = 0;
     unsigned display_width = 320;
@@ -1073,6 +1076,11 @@ struct Ps1GpuRenderer {
         if (cycles >= command_cycles) command_cycles = 0;
         else command_cycles -= cycles;
 
+        const unsigned dot_clock_cycles =
+            dot_clock_remainder + cycles;
+        const unsigned dot_divider = dot_clock_divider();
+        last_dot_clock_edges = dot_clock_cycles / dot_divider;
+        dot_clock_remainder = dot_clock_cycles % dot_divider;
         display_cycles += cycles;
         const unsigned lines = display_pal
             ? HostTiming::pal_scanlines
@@ -1084,6 +1092,7 @@ struct Ps1GpuRenderer {
             ? HostTiming::pal_active_scanlines
             : HostTiming::ntsc_active_scanlines;
         const unsigned line_advance = display_cycles / line_cycles;
+        last_hblank_edges = line_advance;
         unsigned vblank_edges = 0u;
         if (line_advance != 0u) {
             display_cycles %= line_cycles;
@@ -1167,6 +1176,9 @@ struct Ps1GpuRenderer {
         vertical_display_range_valid = true;
         scanline = 0;
         display_cycles = 0;
+        dot_clock_remainder = 0;
+        last_hblank_edges = 0;
+        last_dot_clock_edges = 0;
         command_cycles = 0;
         frame_field = 1u;
         draw_offset_x = draw_offset_y = 0;

@@ -257,6 +257,7 @@ void write_pe_ir(
                 {
                     "--target=x86_64-pc-windows-msvc",
                     "-std=c++17",
+                    "-fno-builtin",
                     "-I",
                     runtime_include.string(),
                     "-c",
