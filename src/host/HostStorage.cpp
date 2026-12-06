@@ -448,8 +448,14 @@ bool DiscPackageRuntime::open_embedded_disc(
             return true;
         };
     std::uint64_t sector_count = 0u;
-    if (!parse_u64(
-            "\"sectorCount\"", 0u, manifest.size(), sector_count) ||
+    const std::size_t top_level_sector_count =
+        manifest.rfind("\"sectorCount\"");
+    if (top_level_sector_count == std::string::npos ||
+        !parse_u64(
+            "\"sectorCount\"",
+            top_level_sector_count,
+            manifest.size(),
+            sector_count) ||
         sector_count == 0u ||
         sector_count > std::numeric_limits<std::uint32_t>::max()) {
         error = "disc locator has invalid sectorCount";
@@ -463,10 +469,17 @@ bool DiscPackageRuntime::open_embedded_disc(
         return false;
     }
     std::size_t position = extents_start;
+    const std::size_t extents_end =
+        manifest.find(']', extents_start);
+    if (extents_end == std::string::npos) {
+        error = "disc package extents array is unterminated";
+        return false;
+    }
     std::uint64_t expected_lba = 0u;
     for (;;) {
         const std::size_t object_start = manifest.find('{', position);
-        if (object_start == std::string::npos) break;
+        if (object_start == std::string::npos ||
+            object_start >= extents_end) break;
         std::size_t depth = 1u;
         std::size_t object_end = object_start + 1u;
         for (; object_end < manifest.size() && depth != 0u;
@@ -488,18 +501,31 @@ bool DiscPackageRuntime::open_embedded_disc(
         std::uint64_t overhead_stride = 0u;
         std::string source;
         std::string overhead;
+        const std::size_t extent_index = extents_.size();
         if (!parse_u64("\"startLba\"", object_start, object_end, start_lba) ||
             !parse_u64("\"sectorCount\"", object_start, object_end, extent_sectors) ||
             !parse_u64("\"sourceOffset\"", object_start, object_end, source_offset) ||
             !parse_u64("\"payloadSize\"", object_start, object_end, payload_size) ||
             !parse_string("\"kind\"", object_start, object_end, extent.kind) ||
-            !parse_string("\"source\"", object_start, object_end, source) ||
-            start_lba != expected_lba ||
+            !parse_string("\"source\"", object_start, object_end, source)) {
+            error = "disc locator extent " +
+                std::to_string(extent_index) +
+                " is missing a required field";
+            return false;
+        }
+        if (start_lba != expected_lba ||
             extent_sectors == 0u ||
             start_lba + extent_sectors > sector_count ||
             payload_size == 0u ||
             payload_size > 2352u) {
-            error = "disc locator extents are invalid or incomplete";
+            error = "disc locator extent " +
+                std::to_string(extent_index) +
+                " has invalid range or payload geometry: start=" +
+                std::to_string(start_lba) + " expected=" +
+                std::to_string(expected_lba) + " sectors=" +
+                std::to_string(extent_sectors) + " payload=" +
+                std::to_string(payload_size) + " total=" +
+                std::to_string(sector_count);
             return false;
         }
         (void)parse_u64(
@@ -542,7 +568,9 @@ bool DiscPackageRuntime::open_embedded_disc(
             (!overhead.empty() &&
              (extent.overhead.empty() ||
               !std::filesystem::is_regular_file(extent.overhead)))) {
-            error = "disc locator source is missing or outside the package";
+            error = "disc locator extent " +
+                std::to_string(extent_index) +
+                " source is missing or outside the package: " + source;
             return false;
         }
         extent.start_lba = static_cast<std::uint32_t>(start_lba);
@@ -558,8 +586,7 @@ bool DiscPackageRuntime::open_embedded_disc(
         extents_.push_back(std::move(extent));
         expected_lba += extent_sectors;
         position = object_end;
-        const std::size_t array_end = manifest.find(']', extents_start);
-        if (position >= array_end) break;
+        if (position >= extents_end) break;
     }
     if (expected_lba != sector_count) {
         error = "disc locator does not cover every sector";

@@ -78,6 +78,7 @@ void emit_windows_runtime_source(
     source << "extern \"C\" __declspec(dllimport) void* __stdcall CreateFileA(const char*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall SetFilePointer(void*, long, long*, unsigned long);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char*,char*,unsigned long);\n";
+    source << "extern \"C\" __declspec(dllimport) const char* __stdcall GetCommandLineA();\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(void*,char*,unsigned long);\n";
     source << "extern \"C\" __declspec(dllimport) uint32_t __stdcall GetFileSize(void*,uint32_t*);\n";
     source << "extern \"C\" __declspec(dllimport) unsigned long __stdcall GetLastError();\n";
@@ -191,6 +192,8 @@ void emit_windows_runtime_source(
     source << "uint32_t trace_summary_native;\n";
     source << "char trace_categories_native[256];\n";
     source << "char trace_file_path_native[1024];\n";
+    source << "char command_line_native[8192];\n";
+    source << "char* argv_native[64];\n";
     source << "void* trace_file_native;\n";
     source << "uint32_t trace_recent_pcs_native[64];\n";
     source << "uint32_t trace_recent_pc_count_native;\n";
@@ -562,14 +565,21 @@ void emit_windows_runtime_source(
         const uint64_t relative=lba-extent->start_lba;
         uint8_t raw_sector[2352]{};
         char path[1536];
-        unsigned path_length=0;
-        while(cd_package_root_native[path_length]&&path_length+1u<sizeof(path))
-            path[path_length]=cd_package_root_native[path_length++];
-        const char* component=extent->source;
-        while(*component&&path_length+1u<sizeof(path))path[path_length++]=*component++;
-        path[path_length]=0;
-        void* source=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
-        if(source==(void*)-1){write_windows_trace("cd_track_open_failed_lba=",lba);return false;}
+        void* source=(void*)-1;
+        const char* prefixes[]={ "game.anyps1\\","" };
+        for(uint32_t layout=0;layout<2u;++layout){
+            if(module_disc_path(path,sizeof(path),prefixes[layout],extent->source)){
+                source=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+                if(source!=(void*)-1)break;
+            }
+        }
+        if(source==(void*)-1){
+            anyps1_log_record(
+                "cd",ANYPS1_LOG_ERROR,
+                "locator_source_open_failed",path,0);
+            write_windows_trace("cd_track_open_failed_lba=",lba);
+            return false;
+        }
         uint32_t count=0;
         const uint64_t source_offset=extent->source_offset+
             relative*(extent->file_backed?extent->payload_size:2352u);
@@ -587,13 +597,13 @@ void emit_windows_runtime_source(
         if(!source_ok){CloseHandle(source);write_windows_trace("cd_track_read_failed_lba=",lba);return false;}
         CloseHandle(source);
         if(extent->file_backed){
-            path_length=0;
-            while(cd_package_root_native[path_length]&&path_length+1u<sizeof(path))
-                path[path_length]=cd_package_root_native[path_length++];
-            component=extent->overhead;
-            while(*component&&path_length+1u<sizeof(path))path[path_length++]=*component++;
-            path[path_length]=0;
-            void* overhead=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+            void* overhead=(void*)-1;
+            for(uint32_t layout=0;layout<2u;++layout){
+                if(module_disc_path(path,sizeof(path),prefixes[layout],extent->overhead)){
+                    overhead=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+                    if(overhead!=(void*)-1)break;
+                }
+            }
             if(overhead==(void*)-1){write_windows_trace("cd_track_overhead_open_failed_lba=",lba);return false;}
             const uint64_t overhead_offset=extent->overhead_offset+
                 relative*extent->overhead_stride;
@@ -680,6 +690,18 @@ static uint32_t mix_native_spu_audio(){
     return frames;
 }
 )";
+    source << R"(static bool native_locator_source_available(){
+        if(cd_locator_count_native==0u)return false;
+        char path[1536];
+        const char* prefixes[]={ "game.anyps1\\","" };
+        for(uint32_t index=0;index<2u;++index){
+            if(!module_disc_path(path,sizeof(path),prefixes[index],
+                    cd_locator_extents_native[0].source))continue;
+            void* file=CreateFileA(path,0x80000000u,1,0,3,0x80,0);
+            if(file!=(void*)-1){CloseHandle(file);return true;}
+        }
+        return false;
+    })";
     for (const auto& [disc, manifest] : plan.disc_manifests) {
         source << "static const char embedded_disc_manifest_"
                << disc << "[]=\""
@@ -722,7 +744,14 @@ static uint32_t mix_native_spu_audio(){
                << "cd_manifest_native,(unsigned)(sizeof("
                << "embedded_disc_manifest_" << disc << ")-1u));"
                << "native_parse_locator((unsigned)(sizeof("
-               << "embedded_disc_manifest_" << disc << ")-1u));return;}\n";
+               << "embedded_disc_manifest_" << disc << ")-1u));"
+               << "if(native_locator_source_available())return;"
+               << "cd_locator_count_native=0;"
+               << "if(module_disc_path(manifest_path,sizeof(manifest_path),"
+               << "\"\",\"manifest.json\")){native_package_directory(manifest_path);"
+               << "native_parse_locator((unsigned)(sizeof("
+               << "embedded_disc_manifest_" << disc << ")-1u));"
+               << "if(native_locator_source_available())return;}return;}\n";
     }
     source << "}\n";
     source << "#include \"host/MdecPort.h\"\nstatic anyps1::MdecPort mdec;\n";
@@ -2119,9 +2148,10 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }
 )";
     source << "#endif\n";
-    source << "int main(int argc,char** argv) {\n";
+    source << "int main(void) {\n";
     source << "#ifdef _WIN32\n";
-    source << "if(!anyps1_log_configure(argc,argv)){anyps1_log_configuration_failed();return 2;}\n";
+    source << "uint32_t argc_native=0u;const char* command_source=GetCommandLineA();uint32_t command_index=0u,output_index=0u;while(command_source&&command_source[command_index]&&output_index+1u<sizeof(command_line_native)){while(command_source[command_index]==' '||command_source[command_index]=='\\t')++command_index;if(!command_source[command_index])break;bool quoted=command_source[command_index]=='\"';if(quoted)++command_index;if(argc_native<sizeof(argv_native)/sizeof(argv_native[0]))argv_native[argc_native++]=command_line_native+output_index;while(command_source[command_index]&&(quoted?command_source[command_index]!='\"':command_source[command_index]!=' '&&command_source[command_index]!='\\t')&&output_index+1u<sizeof(command_line_native))command_line_native[output_index++]=command_source[command_index++];command_line_native[output_index++]=0;if(quoted&&command_source[command_index]=='\"')++command_index;}\n";
+    source << "if(!anyps1_log_configure((int)argc_native,argv_native)){anyps1_log_configuration_failed();return 2;}\n";
     source << "anyps1_log_embedded_report(diagnostics,sizeof(diagnostics)-1u);\n";
     source << "#endif\n";
     source << "regs[29]=0x" << std::hex << initial_sp << std::dec << "u;\n";

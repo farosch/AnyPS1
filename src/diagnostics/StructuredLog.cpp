@@ -614,8 +614,6 @@ extern "C" __declspec(dllimport) char* __stdcall lstrcpyA(
 extern "C" __declspec(dllimport) int __stdcall lstrcpynA(
     char*, const char*, int);
 extern "C" __declspec(dllimport) int __stdcall lstrlenA(const char*);
-extern "C" __declspec(dllimport) long __stdcall InterlockedExchange(
-    volatile long*, long);
 
 constexpr unsigned MAX_PATH = 260u;
 void* const INVALID_HANDLE_VALUE =
@@ -1013,7 +1011,8 @@ extern "C" void anyps1_log_record(
     const char* fields)
 {
     if (!anyps1_log_enabled(subsystem, level)) return;
-    while (InterlockedExchange(&windows_log_spinlock, 1) != 0) {
+    while (__atomic_exchange_n(
+               &windows_log_spinlock, 1, __ATOMIC_ACQUIRE) != 0) {
     }
     char output[2048];
     unsigned position = 0;
@@ -1091,7 +1090,8 @@ extern "C" void anyps1_log_record(
             nullptr);
         if (windows_log.flush) FlushFileBuffers(windows_log.file);
     }
-    InterlockedExchange(&windows_log_spinlock, 0);
+    __atomic_store_n(
+        &windows_log_spinlock, 0, __ATOMIC_RELEASE);
 }
 
 extern "C" void anyps1_log_subprocess(

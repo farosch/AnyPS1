@@ -27,11 +27,24 @@ class CueImage:
     def __init__(self, cue_path: Path, tracks: list[CueTrack]):
         self.cue_path = cue_path
         self.tracks = tracks
+        self.sources = {}
+        self.source_sector_counts = {}
+        for track in tracks:
+            if track.bin_file in self.sources:
+                continue
+            source = cue_path.parent / track.bin_file
+            self.sources[track.bin_file] = source.open("rb")
+            self.source_sector_counts[track.bin_file] = (
+                source.stat().st_size // 2352
+            )
+
+    def __del__(self):
+        for stream in self.sources.values():
+            stream.close()
 
     def track_at(self, lba: int) -> CueTrack:
         for track in reversed(self.tracks):
-            source = self.cue_path.parent / track.bin_file
-            sector_count = source.stat().st_size // 2352
+            sector_count = self.source_sector_counts[track.bin_file]
             if track.start_lba <= lba < track.file_start_lba + sector_count:
                 return track
         raise ValueError(f"incomplete disc sector {lba}")
@@ -42,15 +55,14 @@ class CueImage:
             if track.bin_file in seen_files:
                 continue
             seen_files.add(track.bin_file)
-            source = self.cue_path.parent / track.bin_file
+            stream = self.sources[track.bin_file]
             source_sector = lba - track.file_start_lba
             if source_sector < 0:
                 continue
-            if source_sector * 2352 >= source.stat().st_size:
+            if source_sector >= self.source_sector_counts[track.bin_file]:
                 continue
-            with source.open("rb") as stream:
-                stream.seek(source_sector * 2352)
-                sector = stream.read(2352)
+            stream.seek(source_sector * 2352)
+            sector = stream.read(2352)
             if len(sector) == 2352:
                 return sector
         raise ValueError(f"incomplete disc sector {lba}")

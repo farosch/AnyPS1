@@ -181,8 +181,8 @@ void write_pe_ir(
         def_output << "WriteFile\n";
         def_output << "CreateDirectoryA\n";
         def_output << "GetLocalTime\nGetTimeZoneInformation\n";
+        def_output << "GetCommandLineA\n";
         def_output << "FlushFileBuffers\nGetFileSizeEx\n";
-        def_output << "InterlockedExchange\n";
         def_output << "lstrcmpiA\nlstrcpyA\nlstrcpynA\nlstrlenA\n";
         def_output << "ExitProcess\n";
         def_output.close();
