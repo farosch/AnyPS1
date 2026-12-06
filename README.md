@@ -29,10 +29,14 @@ has local modifications.
 
 For a normal first checkout, run only the build command for the target below.
 It initializes every Git submodule recursively, builds the pinned container
-when it is missing, verifies the exact toolchain, and then configures, builds,
-and tests inside that container. Bootstrap is idempotent: repeated builds keep
-the existing image. Pass `--rebuild` to `tools/bootstrap.sh` or `-Rebuild` to
-`tools/bootstrap.ps1` only when the image itself must be rebuilt.
+when it is missing, verifies the exact toolchain, and then builds and tests
+inside that container. Normal build commands use a fast bootstrap path that
+checks whether submodules and the image are present without rerunning deep
+toolchain verification. They also skip redundant CMake configuration when
+the build directory is already configured. Pass
+`--rebuild` to `tools/bootstrap.sh` or `-Rebuild` to `tools/bootstrap.ps1`
+only when the image itself must be rebuilt. Pass `--reconfigure` or
+`-Reconfigure` to a build script to force CMake configuration.
 CTest uses eight workers by default. Set `ANYPS1_TEST_JOBS` for `build.sh` or
 pass `-TestJobs` to `build.ps1` to tune it for the available machine.
 
@@ -67,6 +71,10 @@ setup-only pass, use:
 Windows: tools/bootstrap.ps1
 Linux:   tools/bootstrap.sh
 ```
+
+The setup-only commands always perform full submodule and toolchain
+verification. Build commands intentionally skip that expensive deep
+verification for repeat incremental builds.
 
 The canonical preset runs through the container entrypoint:
 

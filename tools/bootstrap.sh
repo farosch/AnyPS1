@@ -11,16 +11,20 @@ fi
 
 force_rebuild=0
 verify_only=0
+fast=0
 for argument in "$@"; do
     case "$argument" in
         --rebuild) force_rebuild=1 ;;
         --verify-only) verify_only=1 ;;
-        *) echo "usage: $0 [--verify-only] [--rebuild]" >&2; exit 2 ;;
+        --fast) fast=1 ;;
+        *) echo "usage: $0 [--verify-only] [--rebuild] [--fast]" >&2; exit 2 ;;
     esac
 done
 
-echo "Initializing AnyPS1 submodules..."
-git -C "$root" submodule sync --recursive
+echo "Checking AnyPS1 submodules..."
+if [[ "$fast" -eq 0 ]]; then
+    git -C "$root" submodule sync --recursive
+fi
 if git -C "$root" submodule status --recursive |
    grep -qE '^[+\\-U]'; then
     git -C "$root" submodule update --init --recursive --jobs 8
@@ -43,10 +47,12 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
     exit 2
 fi
 
-docker run --rm \
-    --user "$(id -u):$(id -g)" \
-    -e HOME=/tmp \
-    -v "$root:$root" \
-    -w "$root" \
-    "$image" \
-    python3 tools/verify_toolchain.py
+if [[ "$fast" -eq 0 ]]; then
+    docker run --rm \
+        --user "$(id -u):$(id -g)" \
+        -e HOME=/tmp \
+        -v "$root:$root" \
+        -w "$root" \
+        "$image" \
+        python3 tools/verify_toolchain.py
+fi

@@ -4,6 +4,7 @@ param(
     [string]$Target = "windows",
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Debug",
+    [switch]$Reconfigure,
     [switch]$SkipTests,
     [ValidateRange(1, 64)]
     [int]$TestJobs = 8
@@ -21,7 +22,7 @@ $preset = if ($Configuration -eq "Release") {
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw "Docker is required; AnyPS1 does not use host compilers."
 }
-& (Join-Path $PSScriptRoot "bootstrap.ps1")
+& (Join-Path $PSScriptRoot "bootstrap.ps1") -Fast
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $test = ""
 if (-not $SkipTests) {
@@ -31,8 +32,22 @@ if (-not $SkipTests) {
         " && ctest --preset $preset --parallel $TestJobs"
     }
 }
-$command = "cmake --preset $preset && " +
-    "cmake --build --preset $preset --parallel$test"
+$buildRelative = if ($Configuration -eq "Release") {
+    "build\linux-x64\release"
+} else {
+    "build\linux-x64\debug"
+}
+$buildDirectory = Join-Path $root $buildRelative
+$cache = Join-Path $buildDirectory "CMakeCache.txt"
+$presetFile = Join-Path $root "CMakePresets.json"
+$needsConfigure = $Reconfigure -or -not (Test-Path $cache)
+if (-not $needsConfigure -and (Test-Path $presetFile) -and
+    (Get-Item $presetFile).LastWriteTimeUtc -gt
+        (Get-Item $cache).LastWriteTimeUtc) {
+    $needsConfigure = $true
+}
+$configure = if ($needsConfigure) { "cmake --preset $preset && " } else { "" }
+$command = $configure + "cmake --build --preset $preset --parallel$test"
 docker run --rm -v "${root}:/work" -w /work `
     $image bash -lc $command
 exit $LASTEXITCODE
