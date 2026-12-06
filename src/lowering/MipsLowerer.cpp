@@ -850,10 +850,26 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
             }
         }
     }
-    for (;;) {
-        bool added = false;
-        const std::set<std::uint32_t> current = plan.emittable_leaders;
-        for (std::uint32_t address : current) {
+    for (std::uint32_t target : discover_post_return_targets(
+             data, plan.load_address, plan.file_size)) {
+        plan.leaders.insert(target);
+        plan.emittable_leaders.insert(target);
+    }
+
+    std::queue<std::uint32_t> emittable_work;
+    std::set<std::uint32_t> emittable_processed;
+    for (std::uint32_t address : plan.emittable_leaders) {
+        emittable_work.push(address);
+    }
+    const auto enqueue_emittable = [&](std::uint32_t address) {
+        if (!plan.emittable_leaders.insert(address).second) return;
+        plan.leaders.insert(address);
+        emittable_work.push(address);
+    };
+    while (!emittable_work.empty()) {
+            const std::uint32_t address = emittable_work.front();
+            emittable_work.pop();
+            if (!emittable_processed.insert(address).second) continue;
             std::uint32_t current_instruction = 0u;
             if (address >= plan.load_address &&
                 address + 4u <= plan.load_address + plan.file_size) {
@@ -879,10 +895,8 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                                 target, target_instruction, true) ==
                                 PayloadRegionKind::Instruction &&
                             build_mips_instruction_ir(
-                                target, target_instruction).supported &&
-                            plan.emittable_leaders.insert(target).second) {
-                            plan.leaders.insert(target);
-                            added = true;
+                                target, target_instruction).supported) {
+                            enqueue_emittable(target);
                         }
                     }
                 }
@@ -907,12 +921,8 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                     if (continuation_region ==
                             PayloadRegionKind::Instruction &&
                         build_mips_instruction_ir(
-                            continuation,
-                            continuation_instruction).supported &&
-                        plan.emittable_leaders
-                            .insert(continuation).second) {
-                        plan.leaders.insert(continuation);
-                        added = true;
+                            continuation, continuation_instruction).supported) {
+                        enqueue_emittable(continuation);
                     }
                 }
             }
@@ -950,11 +960,8 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                             PayloadRegionKind::Instruction &&
                         build_mips_instruction_ir(
                             continuation,
-                            continuation_instruction).supported &&
-                        plan.emittable_leaders
-                            .insert(continuation).second) {
-                        plan.leaders.insert(continuation);
-                        added = true;
+                            continuation_instruction).supported) {
+                        enqueue_emittable(continuation);
                     }
                 }
             }
@@ -962,10 +969,7 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 region == PayloadRegionKind::EmbeddedData) {
                 continue;
             }
-            if (plan.emittable_leaders.insert(next).second) {
-                plan.leaders.insert(next);
-                added = true;
-            }
+            enqueue_emittable(next);
             if (ir.kind == MipsInstructionKind::Branch ||
                 ir.kind == MipsInstructionKind::Jump ||
                 ir.kind == MipsInstructionKind::Jr ||
@@ -973,13 +977,6 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 ir.kind == MipsInstructionKind::System) {
                 continue;
             }
-        }
-        if (!added) break;
-    }
-    for (std::uint32_t target : discover_post_return_targets(
-             data, plan.load_address, plan.file_size)) {
-        plan.leaders.insert(target);
-        plan.emittable_leaders.insert(target);
     }
     for (const auto& slot :
          discover_payload_pointer_slots(
@@ -1175,11 +1172,36 @@ bool read_mips_planned_word(
     std::uint32_t address,
     std::uint32_t& word)
 {
-    if (address >= plan.load_address &&
-        address + 4u <= plan.load_address + plan.file_size) {
-        word = read_psx32(
+    std::uint32_t primary_word = 0u;
+    const bool in_primary =
+        address >= plan.load_address &&
+        address + 4u <= plan.load_address + plan.file_size;
+    if (in_primary) {
+        primary_word = read_psx32(
             primary_data,
             PSX_HEADER_SIZE + address - plan.load_address);
+        if (build_mips_instruction_ir(address, primary_word).supported) {
+            word = primary_word;
+            return true;
+        }
+    }
+    for (const MipsExecutableOverlay& overlay : plan.overlays) {
+        if (overlay.cfg.emittable_leaders.find(address) !=
+                overlay.cfg.emittable_leaders.end() &&
+            address >= overlay.load_address &&
+            address + 4u <=
+                overlay.load_address + overlay.data.size()) {
+            const std::uint32_t overlay_word =
+                read_u32(overlay.data, address - overlay.load_address);
+            if (build_mips_instruction_ir(
+                    address, overlay_word).supported) {
+                word = overlay_word;
+                return true;
+            }
+        }
+    }
+    if (in_primary) {
+        word = primary_word;
         return true;
     }
     for (const MipsExecutableOverlay& overlay : plan.overlays) {

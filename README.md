@@ -238,48 +238,65 @@ The `native_playable_milestone` test is the minimum end-to-end acceptance
 milestone: relink, execute guest GPU writes, present a nonempty deterministic
 frame, and execute SPU DMA4 output with nonzero frames, voices, and peak audio.
 
-## Runtime diagnostics
+## Unified logging
 
-Relinked executables keep concise diagnostics by default. Detailed traces are
-opt-in and use the same categories and JSON-lines schema on Linux and Windows:
+The relinker and generated Linux/Windows executables use one structured logger.
+There are no separate trace-file or legacy diagnostic output paths. Every
+record is tagged with timestamp, subsystem, severity, sequence, and event:
 
-```sh
-ANYPS1_TRACE_FORMAT=jsonl \
-ANYPS1_TRACE_LEVEL=debug \
-ANYPS1_TRACE_CATEGORIES=irq,timer,dma,cd,bios,gpu,spu,pad,file,cfg,ram,state \
-ANYPS1_TRACE_LIMIT=10000 \
-ANYPS1_TRACE_SAMPLE=1 \
-ANYPS1_DIAGNOSTIC_FILE=anyps1-runtime.jsonl \
-./game.elf
+```text
+[2026-12-06T00:30:09.740+01:00][vulkan][warning][sequence=4][event=validation_message] ...
 ```
 
-- `ANYPS1_DIAGNOSTICS=summary|verbose|json` controls the startup report.
-- `ANYPS1_TRACE_FORMAT=text|jsonl` controls runtime events.
-- `ANYPS1_TRACE_LEVEL=error|blocker|event|debug` selects the minimum runtime
-  severity. Errors are always retained; `blocker` includes milestones, loop
-  detection, and the final summary.
-- `ANYPS1_TRACE_CATEGORIES=all|<comma-separated categories>` selects `irq`,
-  `timer`, `dma`, `cd`, `bios`, `gpu`, `spu`, `pad`, `file`, `cfg`, `ram`,
-  `state`, or `error`.
-- `ANYPS1_TRACE_LIMIT=<count>` bounds emitted events.
-- `ANYPS1_TRACE_SAMPLE=<count>` emits one out of every `count` non-error events.
-- `ANYPS1_DIAGNOSTIC_FILE=<path>` writes events to a report file.
-- `ANYPS1_TRACE_RAM_ADDRESS=<address[,address|address..address]>` instruments
-  targeted RAM addresses or inclusive ranges. Set it while relinking because
-  watch checks are emitted into the native artifact.
+Logging is controlled identically at either command line:
 
-JSON-lines events contain `schemaVersion`, `category`, `level`, `event`,
-`sequence`, `timestamp_ms`, correlated `guest_pc`, and numeric fields.
-Hex-address fields use strings with a `0x` prefix. Events cover guest PC and
-register context, short-loop and repeated-PC detection, indirect control flow,
-BIOS calls, IRQ entry/restore, MMIO before/after transitions, timers, DMA
-direction/completion, CD reads, GPU/SPU/PAD milestones, guest files, faults,
-and unsupported runtime states. On normal or error termination, active
-diagnostics emit a blocker summary with the exit code, last PC and error PC,
-recent event replay, recent PCs and MMIO operations, register context,
-progress milestones, and a compact blocker code. Existing variables such as
-`ANYPS1_TRACE_IRQ`, `ANYPS1_TRACE_GPU`, and `ANYPS1_TRACE_JUMPS` remain
-supported.
+```sh
+anyps1 --log-level debug --log-subsystems runtime,gpu,vulkan \
+  --log-format jsonl --log-file anyps1-relink.jsonl \
+  --target linux extracted-game
+
+./game.elf --log-level trace --log-subsystems input,gpu,vulkan,runtime \
+  --log-format text --log-file anyps1-runtime.log
+```
+
+- `--log-file <path>` writes the merged structured log and is the only file
+  output path for diagnostics.
+- `--log-level error|warning|info|debug|trace` selects the minimum severity.
+  The default is `warning`.
+- `--log-subsystems all|<comma-separated list>` selects subsystems. Primary
+  names are `relinker`, `linker`, `assembler`, `runtime`, `native`, `guest`,
+  `irq`, `timer`, `dma`, `cd`, `bios`, `gpu`, `vulkan`, `sdl`, `spu`, `pad`,
+  `file`, `cfg`, `ram`, `state`, and `error`.
+- `--log-format text|jsonl` selects bracketed human output or one JSON object
+  per line.
+- `--log-stdout`, `--log-stderr`, and `--log-no-terminal` select terminal
+  mirroring. Stderr is the default.
+- `--log-max-size <bytes>` and `--log-rotate-count <count>` bound file size.
+- `--log-flush` requests immediate terminal flushing; file records are already
+  flushed so generated executables that terminate with a native syscall cannot
+  lose them.
+
+SDL messages are received through SDL's log callback. Vulkan validation
+messages are bridged through a debug-utils messenger when trace/debug logging
+is selected and validation support is installed. Compiler, assembler, and
+linker stdout/stderr is attached to its subprocess as structured output rather
+than printed independently.
+
+Runtime records cover guest PC and register context, short-loop detection,
+indirect control flow, BIOS calls, IRQs, MMIO transitions, DMA, CD, GPU, SPU,
+PAD/input, guest files, faults, and unsupported states. Blocker summaries
+include the full register snapshot, recent PCs/indirect calls, MMIO history,
+milestones, and truncation metadata. Recent indirect calls are not described
+as a complete stack until reliable guest call/return-frame tracking exists.
+
+Relinker failures have a stable `code`, pipeline `stage`, message, optional
+context, nested exception causes, tool version, and configuration. They are
+ordinary `relinker/error/relink_failed` log records; JSONL consumers read their
+failure object from `fields`.
+
+`ANYPS1_TRACE_RAM_ADDRESS=<address[,address|address..address]>` remains a
+compile-time instrumentation request while relinking. It changes emitted code,
+so it is not a logging-output fallback.
 
 Blocker codes are: `1` explicit runtime error, `2` repeated-PC stall,
 `3` CD progress without GPU progress, `4` GPU progress without SPU key-on,
@@ -289,7 +306,10 @@ and `5` progress with no classified blocker.
 
 The optional `tools/report_relink_gaps.py` helper scans locally extracted
 executables found through `SYSTEM.CNF` and reports their first native conversion
-gap. It is format-generic and contains no title-specific relinker behavior.
+gap. Its JSON output contains rows and an aggregation by relink status, stage,
+and stable error code. It consumes the structured relink failure report when
+available through the unified logger. It is format-generic and contains no
+title-specific relinker behavior.
 
 To inventory unsupported instruction families in a boot executable:
 

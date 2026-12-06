@@ -21,7 +21,7 @@ if(NOT status STREQUAL "0")
     message(FATAL_ERROR "milestone graphics relink failed (${status}): ${error}")
 endif()
 execute_process(
-    COMMAND "${work}/graphics/${binary}"
+    COMMAND "${work}/graphics/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}/graphics"
     RESULT_VARIABLE status OUTPUT_VARIABLE graphics_trace ERROR_VARIABLE graphics_trace
     TIMEOUT 10)
@@ -41,7 +41,7 @@ if(NOT status STREQUAL "0")
     message(FATAL_ERROR "milestone audio relink failed (${status}): ${error}")
 endif()
 execute_process(
-    COMMAND "${work}/audio/${binary}"
+    COMMAND "${work}/audio/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}/audio"
     RESULT_VARIABLE status OUTPUT_VARIABLE audio_trace ERROR_VARIABLE audio_trace
     TIMEOUT 10)

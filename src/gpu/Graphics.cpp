@@ -1,4 +1,5 @@
 #include "gpu/Graphics.h"
+#include "diagnostics/StructuredLog.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -967,6 +968,9 @@ struct VulkanSwapchainRuntime::Impl {
     VkQueue present_queue = VK_NULL_HANDLE;
     std::uint32_t queue_family = 0;
     VkExtent2D extent{};
+    VkDebugUtilsMessengerEXT debug_messenger = VK_NULL_HANDLE;
+    PFN_vkCreateDebugUtilsMessengerEXT create_debug_messenger = nullptr;
+    PFN_vkDestroyDebugUtilsMessengerEXT destroy_debug_messenger = nullptr;
     VkFormat swapchain_format = VK_FORMAT_UNDEFINED;
     std::vector<VkImageView> image_views;
     std::vector<VkFramebuffer> framebuffers;
@@ -1089,6 +1093,40 @@ struct VulkanSwapchainRuntime::Impl {
     bool primitive_image_initialized = false;
 };
 
+VKAPI_ATTR VkBool32 VKAPI_CALL vulkan_debug_callback(
+    VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+    VkDebugUtilsMessageTypeFlagsEXT types,
+    const VkDebugUtilsMessengerCallbackDataEXT* data,
+    void*)
+{
+    Anyps1LogLevel level = ANYPS1_LOG_INFO;
+    if ((severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0u) {
+        level = ANYPS1_LOG_ERROR;
+    } else if (
+        (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) != 0u) {
+        level = ANYPS1_LOG_WARNING;
+    } else if (
+        (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT) != 0u) {
+        level = ANYPS1_LOG_TRACE;
+    }
+    char fields[128];
+    std::snprintf(
+        fields,
+        sizeof(fields),
+        "{\"messageId\":%d,\"messageTypes\":%u}",
+        data == nullptr ? 0 : data->messageIdNumber,
+        static_cast<unsigned>(types));
+    anyps1_log_record(
+        "vulkan",
+        level,
+        data == nullptr || data->pMessageIdName == nullptr
+            ? "debug_message"
+            : data->pMessageIdName,
+        data == nullptr ? "" : data->pMessage,
+        fields);
+    return VK_FALSE;
+}
+
 VulkanSwapchainRuntime::VulkanSwapchainRuntime()
     : impl_(std::make_unique<Impl>())
 {
@@ -1168,18 +1206,117 @@ bool VulkanSwapchainRuntime::initialize(
     application_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
     application_info.apiVersion = VK_API_VERSION_1_0;
 
+    std::vector<const char*> enabled_extensions(
+        sdl_extensions, sdl_extensions + extension_count);
+    std::vector<const char*> enabled_layers;
+    VkDebugUtilsMessengerCreateInfoEXT debug_info{};
+    if (anyps1_log_enabled("vulkan", ANYPS1_LOG_DEBUG)) {
+        const auto enumerate_extensions =
+            reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(
+                get_instance_proc(
+                    nullptr, "vkEnumerateInstanceExtensionProperties"));
+        const auto enumerate_layers =
+            reinterpret_cast<PFN_vkEnumerateInstanceLayerProperties>(
+                get_instance_proc(
+                    nullptr, "vkEnumerateInstanceLayerProperties"));
+        bool debug_extension_available = false;
+        bool validation_layer_available = false;
+        if (enumerate_extensions != nullptr) {
+            std::uint32_t count = 0u;
+            enumerate_extensions(nullptr, &count, nullptr);
+            std::vector<VkExtensionProperties> available(count);
+            enumerate_extensions(nullptr, &count, available.data());
+            for (const VkExtensionProperties& extension : available) {
+                if (std::strcmp(
+                        extension.extensionName,
+                        VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0) {
+                    debug_extension_available = true;
+                    break;
+                }
+            }
+        }
+        if (enumerate_layers != nullptr) {
+            std::uint32_t count = 0u;
+            enumerate_layers(&count, nullptr);
+            std::vector<VkLayerProperties> available(count);
+            enumerate_layers(&count, available.data());
+            for (const VkLayerProperties& layer : available) {
+                if (std::strcmp(
+                        layer.layerName,
+                        "VK_LAYER_KHRONOS_validation") == 0) {
+                    validation_layer_available = true;
+                    break;
+                }
+            }
+        }
+        if (debug_extension_available && validation_layer_available) {
+            enabled_extensions.push_back(
+                VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+            enabled_layers.push_back("VK_LAYER_KHRONOS_validation");
+            debug_info.sType =
+                VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+            debug_info.messageSeverity =
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+            debug_info.messageType =
+                VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+            debug_info.pfnUserCallback = vulkan_debug_callback;
+        } else {
+            anyps1_log_record(
+                "vulkan",
+                ANYPS1_LOG_WARNING,
+                "validation_unavailable",
+                "Vulkan validation logging requested but unavailable",
+                nullptr);
+        }
+    }
+
     VkInstanceCreateInfo instance_info{};
     instance_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     instance_info.pApplicationInfo = &application_info;
-    instance_info.enabledExtensionCount = extension_count;
-    instance_info.ppEnabledExtensionNames =
-        const_cast<const char**>(sdl_extensions);
+    instance_info.enabledExtensionCount =
+        static_cast<std::uint32_t>(enabled_extensions.size());
+    instance_info.ppEnabledExtensionNames = enabled_extensions.data();
+    instance_info.enabledLayerCount =
+        static_cast<std::uint32_t>(enabled_layers.size());
+    instance_info.ppEnabledLayerNames = enabled_layers.data();
+    if (!enabled_layers.empty()) instance_info.pNext = &debug_info;
     if (impl_->create_instance(&instance_info, nullptr, &impl_->instance) != VK_SUCCESS) {
         error = "cannot create Vulkan instance";
         SDL_DestroyWindow(impl_->window);
         impl_->window = nullptr;
         SDL_Vulkan_UnloadLibrary();
         return false;
+    }
+    if (!enabled_layers.empty()) {
+        impl_->create_debug_messenger =
+            reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
+                get_instance_proc(
+                    impl_->instance,
+                    "vkCreateDebugUtilsMessengerEXT"));
+        impl_->destroy_debug_messenger =
+            reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
+                get_instance_proc(
+                    impl_->instance,
+                    "vkDestroyDebugUtilsMessengerEXT"));
+        if (impl_->create_debug_messenger != nullptr &&
+            impl_->create_debug_messenger(
+                impl_->instance,
+                &debug_info,
+                nullptr,
+                &impl_->debug_messenger) != VK_SUCCESS) {
+            impl_->debug_messenger = VK_NULL_HANDLE;
+            anyps1_log_record(
+                "vulkan",
+                ANYPS1_LOG_WARNING,
+                "debug_messenger_failed",
+                "cannot create Vulkan debug messenger",
+                nullptr);
+        }
     }
 
     if (!SDL_Vulkan_CreateSurface(
@@ -2940,6 +3077,13 @@ void VulkanSwapchainRuntime::shutdown()
             nullptr);
     }
     impl_->surface = VK_NULL_HANDLE;
+    if (impl_->instance != VK_NULL_HANDLE &&
+        impl_->debug_messenger != VK_NULL_HANDLE &&
+        impl_->destroy_debug_messenger != nullptr) {
+        impl_->destroy_debug_messenger(
+            impl_->instance, impl_->debug_messenger, nullptr);
+    }
+    impl_->debug_messenger = VK_NULL_HANDLE;
     if (impl_->instance != VK_NULL_HANDLE &&
         impl_->destroy_instance != nullptr) {
         impl_->destroy_instance(impl_->instance, nullptr);

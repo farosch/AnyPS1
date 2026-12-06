@@ -2,6 +2,7 @@
 #include "host/HostTiming.h"
 #include "host/GpuDma.h"
 #include "host/NativeRuntimeCore.h"
+#include "diagnostics/StructuredLog.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -100,10 +101,8 @@ int NativeMediaRuntime::write(
                 static_cast<std::uint8_t>(
                     cd_port.cd_volume_right_to_left));
         }
-        if (std::getenv("ANYPS1_TRACE_CD") != nullptr) {
-            std::fprintf(
-                stderr,
-                "runtime_cd_write_state command=0x%08x status=%d "
+        if (anyps1_log_enabled("cd", ANYPS1_LOG_TRACE)) {
+            anyps1_log_printf("media", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_write_state command=0x%08x status=%d "
                 "index=%u flags=%u enable=%u response=%u "
                 "parameters=%u\n",
                 static_cast<unsigned>(value),
@@ -250,20 +249,18 @@ int NativeMediaRuntime::execute_dma_channel(
         status = DmaRuntime::transfer_cd(
             channel, const_cast<std::uint32_t*>(ram), scratchpad, cd_port,
             interrupt_status);
-        if (status == 0 && std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+        if (status == 0 && anyps1_log_enabled("cd", ANYPS1_LOG_TRACE) &&
             destination <= 0x00200000u &&
             word_count <= (0x00200000u - destination) / 4u) {
             const auto* bytes =
                 reinterpret_cast<const std::uint8_t*>(ram) + destination;
-            std::fprintf(
-                stderr,
-                "runtime_cd_dma destination=0x%08x words=%zu header=",
+            anyps1_log_printf("media", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_dma destination=0x%08x words=%zu header=",
                 destination,
                 word_count);
             const std::size_t prefix_size =
                 std::min<std::size_t>(word_count * 4u, 12u);
             for (std::size_t index = 0u; index < prefix_size; ++index) {
-                std::fprintf(stderr, "%02x", bytes[index]);
+                anyps1_log_printf("media", ANYPS1_LOG_TRACE, "native_trace", "%02x", bytes[index]);
             }
 
             std::fputc('\n', stderr);
@@ -328,10 +325,9 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
     const bool trace_command =
         address == 0x1F801810u &&
         gpu_renderer.upload_remaining == 0u &&
-        std::getenv("ANYPS1_TRACE_GPU") != nullptr;
+        anyps1_log_enabled("gpu", ANYPS1_LOG_TRACE);
     if (trace_command) {
-        std::fprintf(
-            stderr, "runtime_gpu_command=0x%08x pending=%u\n",
+        anyps1_log_printf("media", ANYPS1_LOG_TRACE, "native_trace","runtime_gpu_command=0x%08x pending=%u\n",
             static_cast<unsigned>(value),
             static_cast<unsigned>(gpu_renderer.packet_words));
     }
@@ -352,9 +348,7 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
     gpu_draw_offset_x = gpu_renderer.draw_offset_x;
     gpu_draw_offset_y = gpu_renderer.draw_offset_y;
     if (status) {
-        std::fprintf(
-            stderr,
-            "runtime_gpu_write_error address=0x%08x value=0x%08x status=%d\n",
+        anyps1_log_printf("media", ANYPS1_LOG_TRACE, "native_trace","runtime_gpu_write_error address=0x%08x value=0x%08x status=%d\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value),
             status);

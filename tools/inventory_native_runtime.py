@@ -116,13 +116,12 @@ def inventory(binary: Path, fixture: Path, timeout: int) -> dict:
         environment = os.environ.copy()
         environment.update({
             "ANYPS1_TEST_HEADLESS": "1",
-            "ANYPS1_TRACE_VIEWPORT": "1",
             "SDL_VIDEO_DRIVER": "dummy",
             "SDL_AUDIO_DRIVER": "dummy",
         })
         try:
             completed = subprocess.run(
-                [str(artifact)],
+                [str(artifact), "--log-level", "trace"],
                 cwd=str(root),
                 capture_output=True,
                 text=True,

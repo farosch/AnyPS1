@@ -10,6 +10,7 @@
 #include "host/NativeMediaRuntime.h"
 #include "host/GuestFileRuntime.h"
 #include "input/ScriptedInput.h"
+#include "diagnostics/StructuredLog.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -107,7 +108,7 @@ struct NativeHostLoopRuntime::Impl {
         if (presented_frames > 1u && checksum != presented_frame_checksum) ++changed_frames;
         presented_frame_checksum = checksum;
         if (trace_viewport) {
-            std::fprintf(stderr, "runtime_viewport_checksum=0x%08x\n",
+            anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace", "runtime_viewport_checksum=0x%08x\n",
                          static_cast<unsigned>(checksum));
         }
         if (headless) {
@@ -194,8 +195,7 @@ static int submit_vulkan_primitive(
         std::string error;
         if (!draw->vulkan->submit_draw(
                 ir.commands.back(), renderer.vram, error)) {
-            std::fprintf(
-                stderr, "runtime_vulkan_draw_error=%s\n",
+            anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_vulkan_draw_error=%s\n",
                 error.c_str());
             *draw->enabled = false;
             return 0;
@@ -203,8 +203,7 @@ static int submit_vulkan_primitive(
         ++renderer.write_count;
         return 1;
     } catch (const std::exception& error) {
-        std::fprintf(
-            stderr, "runtime_vulkan_draw_decode_error=%s\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_vulkan_draw_decode_error=%s\n",
             error.what());
         *draw->enabled = false;
         return 0;
@@ -347,7 +346,7 @@ bool NativeHostLoopRuntime::initialize(
         error.clear();
         return true;
     }
-    impl_->trace_viewport = !environment_value("ANYPS1_TRACE_VIEWPORT").empty();
+    impl_->trace_viewport = anyps1_log_enabled("gpu", ANYPS1_LOG_TRACE);
     impl_->devices.cd_port.enable = CdStatusPort::executable_entry_enable;
     if (!environment_value("ANYPS1_TEST_HEADLESS").empty()) {
         impl_->headless = true;
@@ -1190,9 +1189,7 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             impl_->memory_card.mark_dirty(slot);
             std::string storage_error;
             if (!impl_->memory_card.flush_slot(slot, storage_error)) {
-                std::fprintf(
-                    stderr,
-                    "runtime_memory_card_write_error=%s\n",
+                anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_memory_card_write_error=%s\n",
                     storage_error.c_str());
                 return 18;
             }
@@ -1218,9 +1215,7 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                         lba, data, size, disc_error);
                 });
         if (cd_status != 0) {
-            std::fprintf(
-                stderr,
-                "runtime_cd_read_error=%s\n",
+            anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_read_error=%s\n",
                 disc_error.empty() ? "CD state rejected read" :
                                      disc_error.c_str());
             impl_->disc.close_disc();
@@ -1298,9 +1293,7 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                 impl_->devices.cd_port.release_audio_sector();
                 ++impl_->cd_lba;
             } else {
-                std::fprintf(
-                    stderr,
-                    "runtime_cd_audio_error=%s\n",
+                anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_audio_error=%s\n",
                     disc_error.c_str());
                 impl_->devices.cd_port.release_audio_sector();
             }
@@ -1594,9 +1587,7 @@ void NativeHostLoopRuntime::shutdown()
     std::string storage_error;
     if (!impl_->memory_card.flush_all(storage_error) &&
         impl_->initialized) {
-        std::fprintf(
-            stderr,
-            "runtime_memory_card_flush_error=%s\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_memory_card_flush_error=%s\n",
             storage_error.c_str());
     }
     impl_->vulkan.shutdown();

@@ -1,16 +1,18 @@
 #include "DiagnosticReport.h"
 
-#include <cstdlib>
 #include <iomanip>
 #include <sstream>
 #include <string>
+
+#ifndef ANYPS1_VERSION
+#define ANYPS1_VERSION "unknown"
+#endif
 
 namespace anyps1 {
 
 std::string get_diagnostic_mode()
 {
-    const char* value = std::getenv("ANYPS1_DIAGNOSTICS");
-    return value == nullptr || value[0] == '\0' ? "summary" : value;
+    return "summary";
 }
 
 namespace {
@@ -89,6 +91,8 @@ std::string format_diagnostic_report(
         std::ostringstream json;
         json << "{"
              << "\"schemaVersion\":1,"
+             << "\"tool\":\"anyps1\","
+             << "\"toolVersion\":" << json_string(ANYPS1_VERSION) << ","
              << "\"target\":" << json_string(target) << ","
              << "\"static\":{"
              << "\"loadAddress\":" << json_string(hex32(plan.load_address)) << ","
@@ -116,7 +120,14 @@ std::string format_diagnostic_report(
              << (plan.native_host_loop_required ? "true" : "false") << ","
              << "\"hostLoopCapable\":"
              << (report.host_loop_capable ? "true" : "false")
-             << "},"
+             << ",\"unsupportedFamilies\":[";
+        bool first_unsupported_family = true;
+        for (const std::string& family : plan.unsupported_family_names) {
+            if (!first_unsupported_family) json << ',';
+            first_unsupported_family = false;
+            json << json_string(family);
+        }
+        json << "]},"
              << "\"overlays\":[";
         bool first_overlay = true;
         for (const MipsExecutableOverlay& overlay : plan.overlays) {
@@ -218,6 +229,16 @@ std::string format_diagnostic_report(
          << "Host loop state "
          << (report.host_loop_capable ? "capable" : "not available")
          << "\n";
+    if (!plan.unsupported_family_names.empty()) {
+        text << "Unsupported families ";
+        bool first_family = true;
+        for (const std::string& family : plan.unsupported_family_names) {
+            if (!first_family) text << ", ";
+            first_family = false;
+            text << family;
+        }
+        text << "\n";
+    }
 
     if (normalized_mode == "verbose") {
         text << "\nRuntime\n"

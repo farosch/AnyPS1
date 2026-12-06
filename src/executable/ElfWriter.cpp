@@ -1,5 +1,6 @@
 #include "ElfWriter.h"
 #include "NativeProcess.h"
+#include "diagnostics/StructuredLog.h"
 
 #include <array>
 #include <cerrno>
@@ -52,6 +53,12 @@ ElfLinkResult ElfWriter::link(
                 "clang",
                 assembler_args,
                 std::chrono::minutes(2));
+        anyps1_log_subprocess(
+            "assembler",
+            "clang",
+            assembler.exit_code,
+            assembler.stdout_text.c_str(),
+            assembler.stderr_text.c_str());
         if (!assembler.started) {
             return {false, -1,
                     assembler.stderr_text.empty()
@@ -66,6 +73,43 @@ ElfLinkResult ElfWriter::link(
         }
         objects.push_back(object);
     }
+    const std::filesystem::path native_log_object =
+        std::filesystem::path(output.string() + ".native-log.o");
+    const std::filesystem::path native_log_source =
+        std::filesystem::path(ANYPS1_SOURCE_DIR) /
+        "diagnostics" / "StructuredLog.cpp";
+    const NativeProcessResult logger =
+        run_native_process(
+            "clang++",
+            {
+                "-std=c++17",
+                "-DANYPS1_NATIVE_ENTRY=1",
+                "-I",
+                ANYPS1_SOURCE_DIR,
+                "-c",
+                native_log_source.string(),
+                "-o",
+                native_log_object.string(),
+            },
+            std::chrono::minutes(2));
+    anyps1_log_subprocess(
+        "assembler",
+        "clang++",
+        logger.exit_code,
+        logger.stdout_text.c_str(),
+        logger.stderr_text.c_str());
+    if (!logger.started) {
+        return {false, -1,
+                logger.stderr_text.empty()
+                    ? "cannot start native logger compiler"
+                    : logger.stderr_text};
+    }
+    if (logger.timed_out) {
+        return {true, 124, logger.stderr_text};
+    }
+    if (logger.exit_code != 0) {
+        return {false, logger.exit_code, logger.stderr_text};
+    }
     std::vector<std::string> linker_args = {
         "-nostdlib",
         "-no-pie",
@@ -77,6 +121,7 @@ ElfLinkResult ElfWriter::link(
     for (const std::filesystem::path& object : objects) {
         linker_args.push_back(object.string());
     }
+    linker_args.push_back(native_log_object.string());
     const std::string build_dir = ANYPS1_BUILD_DIR;
     linker_args.push_back(build_dir + "/src/libanyps1_gte.a");
     linker_args.push_back(build_dir + "/src/libanyps1_host_media.a");
@@ -127,6 +172,12 @@ ElfLinkResult ElfWriter::link(
             "clang++",
             linker_args,
             std::chrono::minutes(2));
+    anyps1_log_subprocess(
+        "linker",
+        "clang++",
+        linker.exit_code,
+        linker.stdout_text.c_str(),
+        linker.stderr_text.c_str());
     if (!linker.started) {
         return {false, -1,
                 linker.stderr_text.empty()
@@ -150,6 +201,14 @@ ElfLinkResult ElfWriter::link(
                             object.string() + ": " +
                             remove_error.message()};
             }
+        }
+        std::error_code remove_error;
+        std::filesystem::remove(native_log_object, remove_error);
+        if (remove_error) {
+            return {false, -1,
+                    "cannot remove temporary native logger object: " +
+                        native_log_object.string() + ": " +
+                        remove_error.message()};
         }
     }
     return {false, 0, {}};

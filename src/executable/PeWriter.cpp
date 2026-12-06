@@ -2,6 +2,7 @@
 #include "NativeProcess.h"
 #include "lowering/NativeLoweringIr.h"
 #include "relinker/Relinker.h"
+#include "diagnostics/StructuredLog.h"
 
 #include <cstdlib>
 #include <array>
@@ -26,6 +27,12 @@ bool run_posix_tool(
         tool,
         arguments,
         std::chrono::minutes(2));
+    anyps1_log_subprocess(
+        "linker",
+        tool,
+        result.exit_code,
+        result.stdout_text.c_str(),
+        result.stderr_text.c_str());
     if (!result.started) {
         error = "tool could not be started";
     } else if (result.timed_out) {
@@ -132,8 +139,8 @@ void write_pe_ir(
 
     std::vector<std::filesystem::path> sources;
     std::vector<std::filesystem::path> objects;
-    sources.reserve(ir.chunks.size());
-    objects.reserve(ir.chunks.size());
+    sources.reserve(ir.chunks.size() + 1u);
+    objects.reserve(ir.chunks.size() + 1u);
     for (std::size_t index = 0; index < ir.chunks.size(); ++index) {
         sources.push_back(std::filesystem::path(
             options.output + ".native-pe." +
@@ -151,6 +158,9 @@ void write_pe_ir(
         source_output << ir.chunks[index];
         source_output.close();
     }
+    sources.push_back(runtime_include / "diagnostics" / "StructuredLog.cpp");
+    objects.push_back(std::filesystem::path(
+        options.output + ".native-pe.log.obj"));
 
     const std::filesystem::path kernel32_def =
         std::filesystem::path(options.output + ".kernel32.def");
@@ -169,6 +179,11 @@ void write_pe_ir(
                       "GetEnvironmentVariableA\nGetModuleFileNameA\n"
                       "GetFileSize\nGetLastError\nMoveFileExA\nDeleteFileA\n";
         def_output << "WriteFile\n";
+        def_output << "CreateDirectoryA\n";
+        def_output << "GetLocalTime\nGetTimeZoneInformation\n";
+        def_output << "FlushFileBuffers\nGetFileSizeEx\n";
+        def_output << "InterlockedExchange\n";
+        def_output << "lstrcmpiA\nlstrcpyA\nlstrcpynA\nlstrlenA\n";
         def_output << "ExitProcess\n";
         def_output.close();
     }
@@ -200,6 +215,7 @@ void write_pe_ir(
             throw std::runtime_error("cannot create SDL3 import definition");
         }
         def_output << "LIBRARY SDL3.dll\nEXPORTS\n";
+        def_output << "SDL_SetLogOutputFunction\n";
         def_output << "SDL_Init\nSDL_SetHint\nSDL_CreateWindowAndRenderer\n";
         def_output << "SDL_CreateWindow\nSDL_CreateRenderer\n";
         def_output << "SDL_GetRendererName\n";
@@ -317,6 +333,10 @@ void write_pe_ir(
         keep_environment == nullptr ? "" : keep_environment;
     if (keep_value.empty()) {
         for (const std::filesystem::path& source_path : sources) {
+            if (source_path ==
+                runtime_include / "diagnostics" / "StructuredLog.cpp") {
+                continue;
+            }
             remove_temporary_file(source_path);
         }
         for (const std::filesystem::path& object_path : objects) {

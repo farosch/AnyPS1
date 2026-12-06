@@ -299,7 +299,8 @@ int main(int argc, char** argv)
             throw std::runtime_error("generated ELF lacks valid host-native metadata");
         }
         const std::string run_command =
-            "timeout -k 1s 3s \"" + output_path + "\"";
+            "timeout -k 1s 3s \"" + output_path +
+            "\" --log-level info --log-stdout";
         FILE* executable = popen(run_command.c_str(), "r");
         if (executable == nullptr) {
             throw std::runtime_error("cannot start native ELF artifact");

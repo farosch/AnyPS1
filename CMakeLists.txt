@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(AnyPS1 LANGUAGES CXX)
+project(AnyPS1 VERSION 0.1.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
@@ -123,7 +123,7 @@ if(ANYPS1_BUILD_RELEASE_ARTIFACTS)
     include(CPack)
     set(CPACK_PACKAGE_NAME "AnyPS1")
     set(CPACK_PACKAGE_VENDOR "AnyPS1")
-    set(CPACK_PACKAGE_VERSION "0.1.0")
+    set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
     set(CPACK_GENERATOR "TGZ")
 endif()
 

@@ -19,7 +19,7 @@ if(NOT relink_status STREQUAL "0")
 endif()
 
 execute_process(
-    COMMAND "${work}/${binary}"
+    COMMAND "${work}/${binary}" --log-level trace
     WORKING_DIRECTORY "${work}"
     RESULT_VARIABLE run_status
     OUTPUT_VARIABLE trace

@@ -1,11 +1,41 @@
 #include "host/SdlHostRuntime.h"
+#include "diagnostics/StructuredLog.h"
 
 #include <SDL3/SDL.h>
 #include <array>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
 namespace anyps1 {
+namespace {
+
+void sdl_log_callback(
+    void*,
+    int category,
+    SDL_LogPriority priority,
+    const char* message)
+{
+    Anyps1LogLevel level = ANYPS1_LOG_INFO;
+    switch (priority) {
+    case SDL_LOG_PRIORITY_VERBOSE: level = ANYPS1_LOG_TRACE; break;
+    case SDL_LOG_PRIORITY_DEBUG: level = ANYPS1_LOG_DEBUG; break;
+    case SDL_LOG_PRIORITY_INFO: level = ANYPS1_LOG_INFO; break;
+    case SDL_LOG_PRIORITY_WARN: level = ANYPS1_LOG_WARNING; break;
+    case SDL_LOG_PRIORITY_ERROR:
+    case SDL_LOG_PRIORITY_CRITICAL:
+        level = ANYPS1_LOG_ERROR;
+        break;
+    default: break;
+    }
+    char event[48];
+    std::snprintf(event, sizeof(event), "sdl_category_%d", category);
+    anyps1_log_record(
+        "sdl", level, event, message, nullptr);
+}
+
+}
+
 struct SdlHostRuntime::Impl {
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
@@ -38,6 +68,7 @@ bool SdlHostRuntime::initialize(
         error.clear();
         return true;
     }
+    SDL_SetLogOutputFunction(sdl_log_callback, nullptr);
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD |
                   SDL_INIT_EVENTS)) {
         error = "cannot initialize SDL host runtime: " +

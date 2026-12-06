@@ -825,9 +825,9 @@ struct CdStatusPort {
             const unsigned char values[] = {
                 static_cast<unsigned char>(drive_status),
                 static_cast<unsigned char>(mode),
+                0u,
                 static_cast<unsigned char>(xa_file_filter),
                 static_cast<unsigned char>(xa_channel_filter),
-                0u,
             };
             parameters = 0u;
             command_response(
@@ -891,7 +891,7 @@ struct CdStatusPort {
                 error = 0x10u;
             } else {
                 unsigned lba = 0u;
-                if (track == last_track + 1u) {
+                if (track == 0u || track == last_track + 1u) {
                     lba = disc_sector_count;
                 } else if (track >= first_track && track <= last_track) {
                     lba = track_start_lba(track);

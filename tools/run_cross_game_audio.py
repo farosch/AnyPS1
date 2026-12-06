@@ -142,12 +142,11 @@ def main() -> int:
                 "ANYPS1_CD_RAW_TRACK": str(work / "disc.bin"),
                 "ANYPS1_TEST_HEADLESS": "1",
                 "ANYPS1_FAST_HEADLESS": "1",
-                "ANYPS1_TRACE_VIEWPORT": "1",
                 "SDL_VIDEO_DRIVER": "dummy",
                 "SDL_AUDIO_DRIVER": "dummy",
             })
             exit_code, trace, timed_out = run_process(
-                [str(binary)],
+                [str(binary), "--log-level", "trace"],
                 work,
                 args.seconds,
                 environment)

@@ -126,8 +126,56 @@ class MalformedHeaderFuzzTest(unittest.TestCase):
                     timeout=10,
                 )
                 self.assertEqual(completed.returncode, 1)
-                self.assertTrue(completed.stderr.startswith(b"Error:"))
+                self.assertIn(b"[relinker][error]", completed.stderr)
                 self.assertIn(diagnostic, completed.stderr.lower())
+
+    def test_malformed_header_has_structured_failure_report(self):
+        root = Path(__file__).resolve().parents[1]
+        relinker = build_directory(root) / (
+            "anyps1.exe" if os.name == "nt" else "anyps1")
+        if not relinker.is_file():
+            self.fail("required relinker artifact is not available")
+
+        with tempfile.TemporaryDirectory(prefix="anyps1-error-report-") as temp:
+            folder = Path(temp)
+            report = folder / "failure.json"
+            (folder / "SCUS_941.63").write_bytes(b"PS-X EXE")
+            (folder / "SYSTEM.CNF").write_text(
+                "BOOT=cdrom:\\SCUS_941.63;1\n",
+                encoding="utf-8",
+            )
+            completed = subprocess.run(
+                [
+                    str(relinker),
+                    "--target",
+                    "windows" if os.name == "nt" else "linux",
+                    str(folder),
+                    "--log-format", "jsonl",
+                    "--log-level", "error",
+                    "--log-file", str(report),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=10,
+            )
+            self.assertEqual(completed.returncode, 1)
+            record = json.loads(completed.stderr.splitlines()[0])
+            self.assertEqual(record["event"], "relink_failed")
+            terminal = record["fields"]
+            persisted = json.loads(
+                report.read_text(encoding="utf-8"))["fields"]
+            self.assertEqual(terminal, persisted)
+            self.assertEqual(terminal["tool"], "anyps1")
+            self.assertEqual(terminal["toolVersion"], "0.1.0")
+            self.assertEqual(
+                terminal["configuration"]["architecture"], "x64")
+            self.assertEqual(
+                terminal["code"], "input-header-truncated")
+            self.assertEqual(terminal["stage"], "input-read")
+            self.assertEqual(terminal["context"]["input"], str(folder))
+            self.assertEqual(terminal["causes"], [])
+            self.assertEqual(terminal["context"]["inputSize"], "8")
+            self.assertEqual(terminal["context"]["headerSize"], "2048")
 
 
 class UnsupportedInstructionInventoryTest(unittest.TestCase):
@@ -180,6 +228,22 @@ class RelinkGapReportTest(unittest.TestCase):
             module.target_for_binary(root / "synthetic" / "anyps1"),
             "linux",
         )
+        parsed = module.parse_relink_failure(
+            json.dumps({
+                "subsystem": "relinker",
+                "event": "relink_failed",
+                "fields": {
+                "message": "invalid instruction",
+                "code": "input-entry-point-invalid",
+                "stage": "input-read",
+                "causes": ["runtime_error"],
+                "context": {"loadAddress": "0x80010000"},
+                },
+            })
+        )
+        self.assertEqual(parsed["code"], "input-entry-point-invalid")
+        self.assertEqual(parsed["stage"], "input-read")
+        self.assertEqual(parsed["causes"], ["runtime_error"])
 
         inventory = root / "tools" / "inventory_native_runtime.py"
         inventory_spec = importlib.util.spec_from_file_location(

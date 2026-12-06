@@ -50,6 +50,7 @@ void emit_windows_runtime_source(
 
     source << "#include <stddef.h>\n";
     source << "#include <stdint.h>\n";
+    source << "#include \"diagnostics/StructuredLog.h\"\n";
     source << "#ifdef _WIN32\n";
     source << "extern \"C\" __declspec(dllimport) void* __stdcall GetStdHandle(unsigned long);\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall WriteFile(void*, const void*, unsigned long, uint32_t*, void*);\n";
@@ -154,6 +155,7 @@ void emit_windows_runtime_source(
     source << "uint32_t trace_cd_native;\n";
     source << "uint32_t trace_gpu_native;\n";
     source << "uint32_t trace_irq_native;\n";
+    source << "uint32_t trace_timer_native;\n";
     source << "uint32_t trace_spu_native;\n";
     source << "uint32_t trace_input_native;\n";
     source << "uint32_t trace_bios_events_native;\n";
@@ -263,16 +265,13 @@ void emit_windows_runtime_source(
         return "state";
     }
     static bool native_trace_enabled(const char* prefix){
+        const Anyps1LogLevel level=
+            native_trace_category(prefix)[0]=='e'?ANYPS1_LOG_ERROR:
+            (native_contains(prefix,"blocker")||
+             native_contains(prefix,"milestone"))?ANYPS1_LOG_WARNING:
+            ANYPS1_LOG_TRACE;
         if(trace_summary_native)return true;
-        if(trace_limit_native&&trace_event_count_native>=trace_limit_native)return false;
-        if(!trace_categories_native[0])return true;
-        if(native_contains(trace_categories_native,"all"))return true;
-        const char* category=native_trace_category(prefix);
-        if(trace_error_only_native&&category[0]!='e')return false;
-        if(trace_blocker_only_native&&category[0]!='e'&&
-           !native_contains(prefix,"blocker")&&
-           !native_contains(prefix,"milestone"))return false;
-        return category[0]=='e'||native_contains(trace_categories_native,category);
+        return anyps1_log_enabled(native_trace_category(prefix),level)!=0;
     }
     extern "C" void write_windows_trace(const char* prefix,uint32_t value){
         if(!trace_jumps_native&&prefix[0]=='j'&&((prefix[1]=='r'&&prefix[2]=='_')||(prefix[1]=='a'&&prefix[2]=='l'&&prefix[3]=='r'&&prefix[4]=='_')))return;
@@ -328,9 +327,13 @@ void emit_windows_runtime_source(
         }
         for(int shift=28;shift>=0;shift-=4){uint32_t digit=(value>>shift)&15u;text[position++]=(char)(digit<10u?'0'+digit:'a'+digit-10u);}
         if(trace_json_native){text[position++]='"';text[position++]='}';}
-        text[position++]='\n';
-        void* handle=trace_file_native&&trace_file_native!=(void*)-1?trace_file_native:GetStdHandle(0xfffffff5u);
-        uint32_t written=0;WriteFile(handle,text,position,&written,0);
+        text[position]=0;
+        const char* category=native_trace_category(prefix);
+        const Anyps1LogLevel level=category[0]=='e'?ANYPS1_LOG_ERROR:
+            (native_contains(prefix,"blocker")||
+             native_contains(prefix,"milestone"))?ANYPS1_LOG_WARNING:
+            ANYPS1_LOG_TRACE;
+        anyps1_log_record(category,level,prefix,text,0);
         if(native_trace_category(prefix)[0]=='e'&&!native_contains(prefix,"recent_pc")){
             const uint32_t start=(trace_recent_pc_index_native+64u-trace_recent_pc_count_native)&63u;
             for(uint32_t index=0;index<trace_recent_pc_count_native;++index)
@@ -766,6 +769,10 @@ static void flush_memory_cards_native(){
             write_windows_trace("runtime_cd_ack_write=",value);
         if(trace_cd_native&&address==0x1F801801u && cd_port.index==0u){
             write_windows_trace("runtime_cd_command_write=",value);
+            write_windows_trace("runtime_cd_parameter_count=",cd_port.parameters);
+        }
+        if(trace_cd_native&&address==0x1F801802u && cd_port.index==0u){
+            write_windows_trace("runtime_cd_parameter_write=",value);
             write_windows_trace("runtime_cd_parameter_count=",cd_port.parameters);
         }
         const uint32_t previous_cd_pending=cd_port.flags&cd_port.enable;
@@ -1423,6 +1430,14 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         bios_random_seed_native=regs[4];
         regs[2]=0;
         next_pc=resume;delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0x39u){
+        if(!anyps1::initialize_ps1_bios_heap(
+               ram,sizeof(ram)/sizeof(ram[0]),regs[4],regs[5])){
+            write_windows_trace("invalid_bios_heap_address=",regs[4]);
+            native_exit(17u);
+        }
+        regs[2]=0;
+        next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xa0u&&function==0x28u){
         uint32_t address=regs[4]&0x1fffffffu,size=regs[5];
         if(address>=sizeof(ram)||size>sizeof(ram)-address){
@@ -1876,6 +1891,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }
     source << "#ifdef _WIN32\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_Init(unsigned int);\n";
+    source << "extern \"C\" __declspec(dllimport) void __stdcall SDL_SetLogOutputFunction(void(*)(void*,int,int,const char*),void*);\n";
     source << "extern \"C\" __declspec(dllimport) int __stdcall SDL_SetHint(const char*,const char*);\n";
     source << "extern \"C\" __declspec(dllimport) void* __stdcall SDL_CreateWindow(const char*,int,int,unsigned long long);\n";
     source << "extern \"C\" __declspec(dllimport) void* __stdcall SDL_CreateRenderer(void*,const char*);\n";
@@ -1908,14 +1924,16 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "static const char* host_title_native;\n";
     source << "static uint64_t host_fps_start_native;\n";
     source << "static uint32_t host_fps_frames_native;\n";
-    source << "static void write_windows_sdl_error(const char* prefix){const char* error=SDL_GetError();char text[512];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]=':';text[position++]=' ';uint32_t error_position=0;while(error&&error[error_position]&&position<sizeof(text)-2u)text[position++]=error[error_position++];text[position++]='\\n';void* handle=GetStdHandle(0xfffffff5u);uint32_t written=0;WriteFile(handle,text,position,&written,0);}\n";
+    source << "static void sdl_log_callback_native(void*,int category,int priority,const char* message){Anyps1LogLevel level=ANYPS1_LOG_INFO;if(priority<=1)level=ANYPS1_LOG_TRACE;else if(priority==2)level=ANYPS1_LOG_DEBUG;else if(priority==4)level=ANYPS1_LOG_WARNING;else if(priority>=5)level=ANYPS1_LOG_ERROR;char fields[64];char digits[16];uint32_t count=0,value=(uint32_t)category;do{digits[count++]=(char)('0'+value%10u);value/=10u;}while(value);uint32_t position=0;const char* prefix=\"{\\\"category\\\":\";while(prefix[position]){fields[position]=prefix[position];++position;}while(count&&position+1u<sizeof(fields))fields[position++]=digits[--count];if(position+1u<sizeof(fields)){fields[position++]='}';fields[position]=0;}anyps1_log_record(\"sdl\",level,\"sdl_message\",message,fields);}\n";
+    source << "static void write_windows_sdl_error(const char* prefix){const char* error=SDL_GetError();char text[512];uint32_t position=0;while(prefix[position]){text[position]=prefix[position];++position;}text[position++]=':';text[position++]=' ';uint32_t error_position=0;while(error&&error[error_position]&&position<sizeof(text)-1u)text[position++]=error[error_position++];text[position]=0;anyps1_log_record(\"sdl\",ANYPS1_LOG_ERROR,\"sdl_error\",text,0);}\n";
     source << "extern \"C\" int anyps1_host_loop_init(const char* title){\n";
+    source << "SDL_SetLogOutputFunction(sdl_log_callback_native,0);\n";
     source << "host_title_native=title;\n";
     source << "char force_audio[2];force_cd_audio_native=GetEnvironmentVariableA(\"ANYPS1_FORCE_CD_AUDIO\",force_audio,sizeof(force_audio))!=0;\n";
-    source << "char trace_jumps[2];trace_jumps_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_JUMPS\",trace_jumps,sizeof(trace_jumps))!=0;\n";
-    source << "char trace_cd[2];trace_cd_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_CD\",trace_cd,sizeof(trace_cd))!=0;\n";
-    source << "char trace_gpu[2];trace_gpu_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_GPU\",trace_gpu,sizeof(trace_gpu))!=0;\n";
-    source << "char trace_bios_events[2];trace_bios_events_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_BIOS_EVENTS\",trace_bios_events,sizeof(trace_bios_events))!=0;\n";
+    source << "trace_jumps_native=anyps1_log_enabled(\"cfg\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_cd_native=anyps1_log_enabled(\"cd\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_gpu_native=anyps1_log_enabled(\"gpu\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_bios_events_native=anyps1_log_enabled(\"bios\",ANYPS1_LOG_TRACE)!=0;\n";
     source << "char test_headless[2];const uint32_t headless=GetEnvironmentVariableA(\"ANYPS1_TEST_HEADLESS\",test_headless,sizeof(test_headless))!=0;\n";
     source << "host_headless_native=headless;\n";
     source << "char fast_headless[2];host_fast_headless_native=headless&&GetEnvironmentVariableA(\"ANYPS1_FAST_HEADLESS\",fast_headless,sizeof(fast_headless))!=0;\n";
@@ -1984,11 +2002,10 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }
 )";
     source << "#endif\n";
-    source << "int main(void) {\n";
+    source << "int main(int argc,char** argv) {\n";
     source << "#ifdef _WIN32\n";
-    source << "void* handle = GetStdHandle(0xfffffff5u);\n";
-    source << "uint32_t written = 0;\n";
-    source << "WriteFile(handle, diagnostics, sizeof(diagnostics) - 1, &written, 0);\n";
+    source << "if(!anyps1_log_configure(argc,argv)){anyps1_log_configuration_failed();return 2;}\n";
+    source << "anyps1_log_embedded_report(diagnostics,sizeof(diagnostics)-1u);\n";
     source << "#endif\n";
     source << "regs[29]=0x" << std::hex << initial_sp << std::dec << "u;\n";
     source << "regs[28]=0x" << std::hex << initial_gp << std::dec << "u;\n";
@@ -2003,19 +2020,13 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "load_cd_manifest_toc();\n";
     source << "write_windows_trace(\"runtime_cd_toc_sectors=\",cd_port.disc_sector_count);\n";
     source << "char force_audio_env[2];force_cd_audio_native=GetEnvironmentVariableA(\"ANYPS1_FORCE_CD_AUDIO\",force_audio_env,sizeof(force_audio_env))!=0;\n";
-    source << "char trace_jumps_env[2];trace_jumps_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_JUMPS\",trace_jumps_env,sizeof(trace_jumps_env))!=0;\n";
-    source << "char trace_cd_env[2];trace_cd_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_CD\",trace_cd_env,sizeof(trace_cd_env))!=0;\n";
-    source << "char trace_gpu_env[2];trace_gpu_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_GPU\",trace_gpu_env,sizeof(trace_gpu_env))!=0;\n";
-    source << "char trace_irq_env[2];trace_irq_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_IRQ\",trace_irq_env,sizeof(trace_irq_env))!=0;\n";
-    source << "char trace_spu_env[2];trace_spu_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_SPU\",trace_spu_env,sizeof(trace_spu_env))!=0;\n";
-    source << "char trace_input_env[2];trace_input_native=GetEnvironmentVariableA(\"ANYPS1_TRACE_INPUT\",trace_input_env,sizeof(trace_input_env))!=0;\n";
-    source << "char trace_format_env[16];const uint32_t trace_format_length=GetEnvironmentVariableA(\"ANYPS1_TRACE_FORMAT\",trace_format_env,sizeof(trace_format_env));trace_json_native=trace_format_length>=5u&&trace_format_env[0]=='j'&&trace_format_env[1]=='s';\n";
-    source << "char diagnostics_env[16];const uint32_t diagnostics_length=GetEnvironmentVariableA(\"ANYPS1_DIAGNOSTICS\",diagnostics_env,sizeof(diagnostics_env));if(diagnostics_length>=4u&&diagnostics_env[0]=='j'&&diagnostics_env[1]=='s'&&diagnostics_env[2]=='o'&&diagnostics_env[3]=='n')trace_json_native=1u;\n";
-    source << "GetEnvironmentVariableA(\"ANYPS1_TRACE_CATEGORIES\",trace_categories_native,sizeof(trace_categories_native));\n";
-    source << "char trace_level_env[16];const uint32_t trace_level_length=GetEnvironmentVariableA(\"ANYPS1_TRACE_LEVEL\",trace_level_env,sizeof(trace_level_env));trace_error_only_native=trace_level_length>=5u&&trace_level_env[0]=='e'&&trace_level_env[1]=='r';trace_blocker_only_native=trace_level_length>=7u&&trace_level_env[0]=='b'&&trace_level_env[1]=='l'&&trace_level_env[2]=='o'&&trace_level_env[3]=='c'&&trace_level_env[4]=='k'&&trace_level_env[5]=='e'&&trace_level_env[6]=='r';\n";
-    source << "char trace_limit_env[16];const uint32_t trace_limit_length=GetEnvironmentVariableA(\"ANYPS1_TRACE_LIMIT\",trace_limit_env,sizeof(trace_limit_env));for(uint32_t i=0;i<trace_limit_length&&i+1u<sizeof(trace_limit_env);++i)if(trace_limit_env[i]>='0'&&trace_limit_env[i]<='9')trace_limit_native=trace_limit_native*10u+(uint32_t)(trace_limit_env[i]-'0');else{trace_limit_native=0u;break;}\n";
-    source << "char trace_sample_env[16];const uint32_t trace_sample_length=GetEnvironmentVariableA(\"ANYPS1_TRACE_SAMPLE\",trace_sample_env,sizeof(trace_sample_env));if(trace_sample_length){uint32_t parsed=0;for(uint32_t i=0;i<trace_sample_length&&i+1u<sizeof(trace_sample_env);++i)if(trace_sample_env[i]>='0'&&trace_sample_env[i]<='9')parsed=parsed*10u+(uint32_t)(trace_sample_env[i]-'0');else{parsed=0;break;}if(parsed)trace_sample_native=parsed;}\n";
-    source << "const uint32_t trace_file_length=GetEnvironmentVariableA(\"ANYPS1_DIAGNOSTIC_FILE\",trace_file_path_native,sizeof(trace_file_path_native));if(trace_file_length&&trace_file_length<sizeof(trace_file_path_native)){trace_file_path_native[trace_file_length]=0;trace_file_native=CreateFileA(trace_file_path_native,0x40000000u,1u,0,2u,0x80,0);}\n";
+    source << "trace_jumps_native=anyps1_log_enabled(\"cfg\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_cd_native=anyps1_log_enabled(\"cd\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_gpu_native=anyps1_log_enabled(\"gpu\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_irq_native=anyps1_log_enabled(\"irq\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_spu_native=anyps1_log_enabled(\"spu\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_input_native=anyps1_log_enabled(\"pad\",ANYPS1_LOG_TRACE)!=0;\n";
+    source << "trace_timer_native=anyps1_log_enabled(\"timer\",ANYPS1_LOG_TRACE)!=0;\n";
     source << "char headless_env[2];char fast_headless_env[2];headless_native=GetEnvironmentVariableA(\"ANYPS1_TEST_HEADLESS\",headless_env,sizeof(headless_env))!=0;host_fast_headless_native=headless_native&&GetEnvironmentVariableA(\"ANYPS1_FAST_HEADLESS\",fast_headless_env,sizeof(fast_headless_env))!=0;\n";
     source << "cd_port.enable=anyps1::CdStatusPort::executable_entry_enable;\n";
     source << "if(!load_memory_cards_native())native_exit(18u);\n";

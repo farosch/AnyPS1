@@ -848,6 +848,16 @@ void MipsLinuxLowerer::lower(
                             output << "movl $-1, %eax\n140:\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n14:\n";
+                        } else if (function == 0x39u) {
+                            output << "jne 15f\n";
+                            output << "leaq ram(%rip), %rdi\n";
+                            output << "movl 16(%r12), %esi\n";
+                            output << "movl 20(%r12), %edx\n";
+                            output << "call anyps1_host_loop_bios_init_heap\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "cmp $-1, %eax\n";
+                            output << "je host_runtime_exit\n";
+                            output << "jmp bios_dynamic_preserve_return\n15:\n";
                         } else if (function == 0x72u) {
                             output << "call anyps1_host_loop_remove_cd\n";
                             output << "movl $0, 8(%r12)\n";
@@ -1326,6 +1336,16 @@ void MipsLinuxLowerer::lower(
                         output << "movl $-1, %eax\n34:\n";
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n33:\n";
+                    } else if (function == 0x39u) {
+                        output << "jne 39f\n";
+                        output << "leaq ram(%rip), %rdi\n";
+                        output << "movl 16(%r12), %esi\n";
+                        output << "movl 20(%r12), %edx\n";
+                        output << "call anyps1_host_loop_bios_init_heap\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "cmp $-1, %eax\n";
+                        output << "je host_runtime_exit\n";
+                        output << "jmp " << preserve_return_label << "\n39:\n";
                     } else if (function == 0x13u) {
                         output << "je bios_save_regs\n";
                     } else if (function == 0x72u) {

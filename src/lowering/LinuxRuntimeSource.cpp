@@ -222,6 +222,14 @@ void emit_linux_runtime_prelude(
     source << "diag_completed:.asciz \"" << escape_assembly_string(completed) << "\"\n";
     source << "diag_host_title:.asciz \"" << escape_assembly_string(host_title) << "\"\n";
     source << ".text\n.globl _start\n_start:\n";
+    source << "movq (%rsp), %rdi\n";
+    source << "leaq 8(%rsp), %rsi\n";
+    source << "call anyps1_log_configure\n";
+    source << "testl %eax, %eax\n";
+    source << "jne log_configured\n";
+    source << "call anyps1_log_configuration_failed\n";
+    source << "mov $2, %edi\nmov $60, %eax\nsyscall\n";
+    source << "log_configured:\n";
     source << "leaq diag_banner(%rip), %rsi\nmov $" << banner.size() << ", %rdx\ncall print_diag\n";
     source << "leaq diag_target(%rip), %rsi\nmov $" << target.size() << ", %rdx\ncall print_diag\n";
     source << "leaq diag_load(%rip), %rsi\nmov $" << load.size() << ", %rdx\ncall print_diag\n";
@@ -350,9 +358,9 @@ void emit_linux_runtime_prelude(
     }
     source << ".text\n";
     source << "print_diag:\n";
-    source << "mov $1, %edi\n";
-    source << "mov $1, %eax\n";
-    source << "syscall\n";
+    source << "mov %rsi, %rdi\n";
+    source << "mov %rdx, %rsi\n";
+    source << "call anyps1_log_embedded_report\n";
     source << "ret\n";
     source << ".extern anyps1_gte_execute\n";
     source << ".extern anyps1_host_loop_trace_bios_call\n";

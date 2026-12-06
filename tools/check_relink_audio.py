@@ -216,12 +216,11 @@ def verify_sector(
             "ANYPS1_CD_RAW_TRACK": str(raw_track),
             "ANYPS1_FORCE_CD_AUDIO": "1",
             "ANYPS1_TEST_HEADLESS": "1",
-            "ANYPS1_TRACE_VIEWPORT": "1",
             "SDL_VIDEO_DRIVER": "dummy",
             "SDL_AUDIO_DRIVER": "dummy",
         })
         run = subprocess.run(
-            [str(binary)],
+            [str(binary), "--log-level", "trace"],
             cwd=root,
             capture_output=True,
             text=True,

@@ -180,6 +180,30 @@ struct Ps1BiosExecutionPlan {
     uint32_t result_value = 0;
 };
 
+inline bool initialize_ps1_bios_heap(
+    uint32_t* ram,
+    uint32_t ram_words,
+    uint32_t address,
+    uint32_t requested_size)
+{
+    if (ram == nullptr) return false;
+    const uint32_t physical = address & 0x1fffffffu;
+    if ((physical & 3u) != 0u ||
+        physical >= ram_words * 4u ||
+        ram_words - physical / 4u < 4u) {
+        return false;
+    }
+    const uint32_t available = ram_words * 4u - physical;
+    uint32_t* chunk = ram + physical / 4u;
+    chunk[0] = 0u;
+    chunk[1] = requested_size < available
+        ? requested_size
+        : available - 4u;
+    chunk[2] = 0u;
+    chunk[3] = 0u;
+    return true;
+}
+
 Ps1BiosCallPlan map_ps1_bios_call(
     uint32_t vector,
     uint32_t function);

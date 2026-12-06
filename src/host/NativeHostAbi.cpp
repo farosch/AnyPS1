@@ -1,5 +1,7 @@
 #include "host/NativeHostRuntime.h"
 #include "host/NativeHostAbi.h"
+#include "diagnostics/StructuredLog.h"
+#include "host/BiosServices.h"
 #include "host/BiosTableRuntime.h"
 #include "host/InterruptRuntime.h"
 #include "diagnostics/RuntimeDiagnostics.h"
@@ -38,15 +40,13 @@ int host_runtime_error()
 
 void report_unavailable_host_runtime(const char* operation)
 {
-    std::fprintf(
-        stderr,
-        "host_runtime_error=operation %s rejected: runtime is not initialized\n",
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","host_runtime_error=operation %s rejected: runtime is not initialized\n",
         operation);
 }
 
 bool should_trace_runtime_state(std::size_t slot)
 {
-    if (std::getenv("ANYPS1_TRACE_STATE") != nullptr) return true;
+    if (anyps1_log_enabled("state", ANYPS1_LOG_TRACE)) return true;
     if (native_host_loop == nullptr) return false;
     static std::array<std::uint32_t, 4u> last_frame{};
     static std::array<bool, 4u> initialized{};
@@ -104,9 +104,7 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_install_fault_diagnostics()
     sigemptyset(&action.sa_mask);
     for (const int signal : {SIGSEGV, SIGBUS, SIGILL}) {
         if (sigaction(signal, &action, nullptr) != 0) {
-            std::fprintf(
-                stderr,
-                "host_runtime_error=cannot install native fault diagnostic "
+            anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","host_runtime_error=cannot install native fault diagnostic "
                 "for signal %d\n",
                 signal);
             return host_runtime_error();
@@ -129,7 +127,12 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_init(const char* title)
         "",
         error);
     if (!initialized) {
-        std::fprintf(stderr, "host_runtime_error=%s\n", error.c_str());
+        anyps1_log_printf(
+            "runtime",
+            ANYPS1_LOG_ERROR,
+            "native_trace",
+            "host_runtime_error=%s\n",
+            error.c_str());
     }
     return initialized ? 0 : host_runtime_error();
 }
@@ -179,9 +182,7 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_bios_table(
     const std::uint32_t address =
         native_bios_tables.initialize(vector, ram, 0x200000u / 4u);
     if (address == 0u) {
-        std::fprintf(
-            stderr,
-            "host_runtime_error=cannot initialize BIOS table 0x%02x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","host_runtime_error=cannot initialize BIOS table 0x%02x\n",
             static_cast<unsigned>(vector));
     }
     return address;
@@ -192,13 +193,25 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_bios_sys_init_memory(
 {
     if (!native_bios_tables.initialize_system(
             ram, 0x200000u / 4u)) {
-        std::fprintf(
-            stderr,
-            "host_runtime_error=cannot initialize BIOS system memory\n");
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","host_runtime_error=cannot initialize BIOS system memory\n");
         return 0xffffffffu;
     }
     if (native_host_loop != nullptr) {
         native_host_loop->reset_bios_state();
+    }
+    return 0u;
+}
+
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_bios_init_heap(
+    std::uint32_t* ram,
+    std::uint32_t address,
+    std::uint32_t size)
+{
+    if (!anyps1::initialize_ps1_bios_heap(
+            ram, 0x200000u / 4u, address, size)) {
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","host_runtime_error=cannot initialize BIOS heap at 0x%08x\n",
+            static_cast<unsigned>(address));
+        return 0xffffffffu;
     }
     return 0u;
 }
@@ -219,10 +232,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_init(
             {"buffer2", buffer2, true},
             {"size2", size2, false},
         });
-    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr) {
-        std::fprintf(
-            stderr,
-            "runtime_pad_init buffer1=0x%08x size1=%u "
+    if (anyps1_log_enabled("pad", ANYPS1_LOG_TRACE)) {
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_pad_init buffer1=0x%08x size1=%u "
             "buffer2=0x%08x size2=%u\n",
             static_cast<unsigned>(buffer1),
             static_cast<unsigned>(size1),
@@ -241,8 +252,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_start()
     runtime_diagnostics.emit(
         anyps1::DiagnosticCategory::Pad, "start");
     runtime_diagnostics.milestone("pad_started");
-    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr)
-        std::fprintf(stderr, "runtime_pad_start\n");
+    if (anyps1_log_enabled("pad", ANYPS1_LOG_TRACE))
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace", "runtime_pad_start\n");
     native_host_loop->start_pad();
     return 0;
 }
@@ -252,8 +263,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_pad_stop()
     if (native_host_loop == nullptr) return host_runtime_error();
     runtime_diagnostics.emit(
         anyps1::DiagnosticCategory::Pad, "stop");
-    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr)
-        std::fprintf(stderr, "runtime_pad_stop\n");
+    if (anyps1_log_enabled("pad", ANYPS1_LOG_TRACE))
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace", "runtime_pad_stop\n");
     native_host_loop->stop_pad();
     return 0;
 }
@@ -382,67 +393,53 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_mmio_read(std::uint32_t address
         runtime_diagnostics.observe_mmio(
             category, 0u, address, previous, value, true);
     }
-    if (std::getenv("ANYPS1_TRACE_TIMER") != nullptr &&
+    if (anyps1_log_enabled("timer", ANYPS1_LOG_TRACE) &&
         address >= 0x1F801100u &&
         address < 0x1F801128u) {
-        std::fprintf(
-            stderr,
-            "runtime_timer_read address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_timer_read address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    if (std::getenv("ANYPS1_TRACE_IRQ") != nullptr &&
+    if (anyps1_log_enabled("irq", ANYPS1_LOG_TRACE) &&
         (address == 0x1F801070u || address == 0x1F801074u)) {
-        std::fprintf(
-            stderr,
-            "runtime_mmio_read address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_mmio_read address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr &&
+    if (anyps1_log_enabled("pad", ANYPS1_LOG_TRACE) &&
         address >= 0x1F801040u &&
         address < 0x1F801050u) {
-        std::fprintf(
-            stderr,
-            "runtime_input_read address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_input_read address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    if (std::getenv("ANYPS1_TRACE_SPU") != nullptr &&
+    if (anyps1_log_enabled("spu", ANYPS1_LOG_TRACE) &&
         address >= 0x1F801C00u &&
         address < 0x1F801E00u) {
-        std::fprintf(
-            stderr,
-            "runtime_spu_read address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_spu_read address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+    if (anyps1_log_enabled("cd", ANYPS1_LOG_TRACE) &&
         address >= 0x1F801800u &&
         address <= 0x1F801803u) {
-        std::fprintf(
-            stderr,
-            "runtime_cd_read address=0x%08x value=0x%08x "
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_read address=0x%08x value=0x%08x "
             "status=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value),
             static_cast<unsigned>(
                 native_host_loop->mmio_read(0x1F801800u)));
     }
-    if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+    if (anyps1_log_enabled("cd", ANYPS1_LOG_TRACE) &&
         address >= 0x1F8010B0u &&
         address <= 0x1F8010B8u) {
-        std::fprintf(
-            stderr,
-            "runtime_cd_dma_read address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_dma_read address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+    if (anyps1_log_enabled("cd", ANYPS1_LOG_TRACE) &&
         address == 0x1F8010F4u) {
-        std::fprintf(
-            stderr,
-            "runtime_cd_dma_interrupt value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_dma_interrupt value=0x%08x\n",
             static_cast<unsigned>(value));
     }
     return value;
@@ -479,54 +476,42 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write_scratchpad(
         ? 0u : native_host_loop->mmio_read(address);
     runtime_diagnostics.observe_mmio(
         category, 0u, address, previous_value, value, false);
-    if (std::getenv("ANYPS1_TRACE_GPU") != nullptr &&
+    if (anyps1_log_enabled("gpu", ANYPS1_LOG_TRACE) &&
         (address == 0x1F801810u || address == 0x1F801814u)) {
-        std::fprintf(
-            stderr,
-            "runtime_gpu_write address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_gpu_write address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    if (std::getenv("ANYPS1_TRACE_TIMER") != nullptr &&
+    if (anyps1_log_enabled("timer", ANYPS1_LOG_TRACE) &&
         address >= 0x1F801100u &&
         address < 0x1F801128u) {
-        std::fprintf(
-            stderr,
-            "runtime_timer_write address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_timer_write address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    if (std::getenv("ANYPS1_TRACE_INPUT") != nullptr &&
+    if (anyps1_log_enabled("pad", ANYPS1_LOG_TRACE) &&
         address >= 0x1F801040u &&
         address < 0x1F801050u) {
-        std::fprintf(
-            stderr,
-            "runtime_input_write address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_input_write address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
-    if (std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+    if (anyps1_log_enabled("cd", ANYPS1_LOG_TRACE) &&
         address >= 0x1F801800u &&
         address <= 0x1F801803u) {
-        std::fprintf(
-            stderr,
-            "runtime_cd_write address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_write address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
     if (address == 0x1F8010A0u ||
         address == 0x1F8010A4u ||
         address == 0x1F8010A8u) {
-        std::fprintf(
-            stderr,
-            "runtime_dma_register address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_dma_register address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
     if (address >= 0x1F801080u && address < 0x1F801100u) {
-        std::fprintf(
-            stderr,
-            "runtime_dma_range_store address=0x%08x value=0x%08x\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_dma_range_store address=0x%08x value=0x%08x\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value));
     }
@@ -541,7 +526,7 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_mmio_write_scratchpad(
                 {"value", value, true},
                 {"status", static_cast<std::uint32_t>(status), true},
             });
-        std::fprintf(stderr,
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace",
             "runtime_mmio_write_error address=0x%08x value=0x%08x status=%d\n",
             static_cast<unsigned>(address),
             static_cast<unsigned>(value),
@@ -625,11 +610,9 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_plan_interrupt_dispatch(
             {"hook", irq_buffer, true},
             {"delay", delay_remaining, false},
         });
-    if (std::getenv("ANYPS1_TRACE_IRQ") != nullptr &&
+    if (anyps1_log_enabled("irq", ANYPS1_LOG_TRACE) &&
         (interrupt_status & interrupt_mask) != 0u) {
-        std::fprintf(
-            stderr,
-            "runtime_irq_plan action=%d active=%u status=0x%08x "
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_irq_plan action=%d active=%u status=0x%08x "
             "mask=0x%08x cop0=0x%08x hook=0x%08x delay=%u\n",
             action,
             static_cast<unsigned>(active),
@@ -682,7 +665,7 @@ anyps1_host_loop_take_pending_bios_event_callback()
 
 ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_entry(std::uint32_t count)
 {
-    std::fprintf(stderr, "runtime_irq_entries=0x%08x\n", count);
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace", "runtime_irq_entries=0x%08x\n", count);
     runtime_diagnostics.emit(
         anyps1::DiagnosticCategory::Irq,
         "entry",
@@ -710,9 +693,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_runtime_gap(
         anyps1::DiagnosticCategory::Error,
         "runtime_gap",
         std::move(fields));
-    std::fprintf(
-        stderr,
-        "runtime_gap status=0x%08x source_pc=0x%08x "
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_gap status=0x%08x source_pc=0x%08x "
         "target_register=%u target_value=0x%08x stack_depth=%u\n",
         static_cast<unsigned>(status),
         static_cast<unsigned>(source_pc),
@@ -729,7 +710,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_indirect_call(
     const std::uint32_t* ram,
     std::uint32_t stack_depth)
 {
-    if (std::getenv("ANYPS1_TRACE_JUMPS") == nullptr &&
+    if (!anyps1_log_enabled("cfg", ANYPS1_LOG_TRACE) &&
         !runtime_diagnostics.enabled(anyps1::DiagnosticCategory::Cfg)) {
         return;
     }
@@ -746,9 +727,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_indirect_call(
             {"stack", registers == nullptr ? 0u : registers[29], true},
             {"depth", stack_depth, false},
         });
-    std::fprintf(
-        stderr,
-        "runtime_indirect_call pc=0x%08x register=%u target=0x%08x "
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_indirect_call pc=0x%08x register=%u target=0x%08x "
         "stack_depth=%u\n",
         static_cast<unsigned>(guest_pc),
         static_cast<unsigned>(target_register),
@@ -757,9 +736,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_indirect_call(
     if (registers != nullptr) {
         for (std::uint32_t index = 0u; index < 32u; ++index) {
             if (registers[index] != 0u) {
-                std::fprintf(
-                    stderr,
-                    "runtime_register index=%u value=0x%08x\n",
+                anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_register index=%u value=0x%08x\n",
                     static_cast<unsigned>(index),
                     static_cast<unsigned>(registers[index]));
             }
@@ -769,9 +746,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_indirect_call(
     unsigned matches = 0u;
     for (std::uint32_t index = 0u; index < 0x200000u / 4u; ++index) {
         if (ram[index] != target_value) continue;
-        std::fprintf(
-            stderr,
-            "runtime_indirect_slot word=0x%08x address=0x%08x index=%u\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_indirect_slot word=0x%08x address=0x%08x index=%u\n",
             static_cast<unsigned>(target_value),
             static_cast<unsigned>(0x80000000u + index * 4u),
             matches);
@@ -786,7 +761,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_hook(
     std::uint32_t stack,
     std::uint32_t global)
 {
-    if (std::getenv("ANYPS1_TRACE_IRQ") != nullptr) {
+    if (anyps1_log_enabled("irq", ANYPS1_LOG_TRACE)) {
         runtime_diagnostics.emit(
             anyps1::DiagnosticCategory::Irq,
             "hook",
@@ -797,9 +772,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_irq_hook(
                 {"stack", stack, true},
                 {"gp", global, true},
             });
-        std::fprintf(
-            stderr,
-            "runtime_irq_hook phase=%u buffer=0x%08x target=0x%08x "
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_irq_hook phase=%u buffer=0x%08x target=0x%08x "
             "stack=0x%08x gp=0x%08x\n",
             static_cast<unsigned>(phase),
             static_cast<unsigned>(buffer),
@@ -828,9 +801,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_bios_gap(
         anyps1::DiagnosticCategory::Bios,
         "gap",
         std::move(fields));
-    std::fprintf(
-        stderr,
-        "runtime_bios_gap status=0x%08x source_pc=0x%08x "
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_bios_gap status=0x%08x source_pc=0x%08x "
         "vector=0x%08x function=0x%08x\n",
         static_cast<unsigned>(status),
         static_cast<unsigned>(source_pc),
@@ -842,7 +813,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_bios_stub(
     std::uint32_t vector,
     std::uint32_t function)
 {
-    if (std::getenv("ANYPS1_TRACE_BIOS_EVENTS") == nullptr &&
+    if (!anyps1_log_enabled("bios", ANYPS1_LOG_TRACE) &&
         !runtime_diagnostics.enabled(anyps1::DiagnosticCategory::Bios)) {
         return;
     }
@@ -850,9 +821,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_bios_stub(
         anyps1::DiagnosticCategory::Bios,
         "stub",
         {{"vector", vector, true}, {"function", function, true}});
-    std::fprintf(
-        stderr,
-        "runtime_bios_stub vector=0x%08x function=0x%08x\n",
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_bios_stub vector=0x%08x function=0x%08x\n",
         static_cast<unsigned>(vector),
         static_cast<unsigned>(function));
 }
@@ -898,18 +867,16 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_mmio_store(
     std::uint32_t guest_ra)
 {
     const bool trace_interrupt_registers =
-        std::getenv("ANYPS1_TRACE_IRQ") != nullptr &&
+        anyps1_log_enabled("irq", ANYPS1_LOG_TRACE) &&
         (address == 0x1F801070u || address == 0x1F801074u);
     const bool trace_cd_registers =
-        std::getenv("ANYPS1_TRACE_CD") != nullptr &&
+        anyps1_log_enabled("cd", ANYPS1_LOG_TRACE) &&
         address >= 0x1F801800u &&
         address <= 0x1F801803u;
     if (trace_interrupt_registers ||
         trace_cd_registers ||
         (address >= 0x1F801080u && address < 0x1F801100u)) {
-        std::fprintf(
-            stderr,
-            "runtime_mmio_store guest_pc=0x%08x address=0x%08x value=0x%08x "
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_mmio_store guest_pc=0x%08x address=0x%08x value=0x%08x "
             "guest_ra=0x%08x\n",
             static_cast<unsigned>(guest_pc),
             static_cast<unsigned>(address),
@@ -946,9 +913,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_ram_store(
             {"address", address, true},
             {"value", value, true},
         });
-    std::fprintf(
-        stderr,
-        "runtime_ram_store guest_pc=0x%08x address=0x%08x value=0x%08x\n",
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_ram_store guest_pc=0x%08x address=0x%08x value=0x%08x\n",
         static_cast<unsigned>(guest_pc),
         static_cast<unsigned>(address),
         static_cast<unsigned>(value));
@@ -967,9 +932,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_ram_load(
             {"address", address, true},
             {"value", value, true},
         });
-    std::fprintf(
-        stderr,
-        "runtime_ram_load guest_pc=0x%08x address=0x%08x value=0x%08x\n",
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_ram_load guest_pc=0x%08x address=0x%08x value=0x%08x\n",
         static_cast<unsigned>(guest_pc),
         static_cast<unsigned>(address),
         static_cast<unsigned>(value));
@@ -1080,9 +1043,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_dma_state()
             {"gpu_vram_write",
              native_host_loop->gpu_vram_write_count(), false},
         });
-    std::fprintf(
-        stderr,
-        "runtime_dma_state madr=0x%08x bcr=0x%08x chcr=0x%08x gpu_dma=%u gpu_vram_write=%u\n",
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_dma_state madr=0x%08x bcr=0x%08x chcr=0x%08x gpu_dma=%u gpu_vram_write=%u\n",
         static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A0u)),
         static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A4u)),
         static_cast<unsigned>(native_host_loop->mmio_read(0x1F8010A8u)),
@@ -1108,9 +1069,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_audio_state()
             {"voices",
              native_host_loop->active_spu_voice_count(), false},
         });
-    std::fprintf(
-        stderr,
-        "runtime_audio_frames=0x%08x runtime_audio_peak=0x%08x "
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_audio_frames=0x%08x runtime_audio_peak=0x%08x "
         "runtime_audio_checksum=0x%08x\n"
         "runtime_spu_dma_words=0x%08x\n"
         "runtime_audio_voices=0x%08x\n",
@@ -1144,9 +1103,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_gpu_state()
             {"display_width", native_host_loop->gpu_display_width(), false},
             {"display_height", native_host_loop->gpu_display_height(), false},
         });
-    std::fprintf(
-        stderr,
-        "runtime_frame=0x%08x "
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_frame=0x%08x "
         "runtime_changed_frames=0x%08x "
         "runtime_gpu=0x%08x "
         "runtime_gpu_vram=0x%08x "
@@ -1192,13 +1149,11 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_guest_pc(
         "pc",
         {{"pc", guest_pc, true}});
     if (!should_trace_runtime_state(3u)) return;
-    std::fprintf(stderr, "runtime_guest_pc=0x%08x\n",
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace", "runtime_guest_pc=0x%08x\n",
                  static_cast<unsigned>(guest_pc));
     if (registers != nullptr &&
-        std::getenv("ANYPS1_TRACE_STATE") != nullptr) {
-        std::fprintf(
-            stderr,
-            "runtime_guest_registers pc=0x%08x "
+        anyps1_log_enabled("state", ANYPS1_LOG_TRACE)) {
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_guest_registers pc=0x%08x "
             "v0=0x%08x v1=0x%08x a0=0x%08x s0=0x%08x "
             "s2=0x%08x sp=0x%08x ra=0x%08x\n",
             static_cast<unsigned>(guest_pc),
@@ -1221,7 +1176,7 @@ ANYPS1_NATIVE_ABI void anyps1_host_loop_trace_termination(
         "termination",
         {{"kind", kind, true}, {"pc", guest_pc, true}});
     runtime_diagnostics.summary(kind, "termination");
-    std::fprintf(stderr,
+    anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace",
         "runtime_termination kind=0x%08x guest_pc=0x%08x\n",
         static_cast<unsigned>(kind),
         static_cast<unsigned>(guest_pc));
@@ -1417,10 +1372,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_write(
             {"size", size, false},
             {"result", static_cast<std::uint32_t>(result), false},
         });
-    if (std::getenv("ANYPS1_TRACE_FILE") != nullptr) {
-        std::fprintf(
-            stderr,
-            "runtime_file_write handle=%d address=0x%08x size=%u result=%d\n",
+    if (anyps1_log_enabled("file", ANYPS1_LOG_TRACE)) {
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_file_write handle=%d address=0x%08x size=%u result=%d\n",
             handle,
             static_cast<unsigned>(address),
             static_cast<unsigned>(size),
@@ -1501,9 +1454,7 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_disc_read(
         return 0u;
     }
     if (offset > 2044u) {
-        std::fprintf(
-            stderr,
-            "host_runtime_error=disc read offset %u is out of range\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","host_runtime_error=disc read offset %u is out of range\n",
             static_cast<unsigned>(offset));
         return 0u;
     }
@@ -1513,9 +1464,7 @@ ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_disc_read(
             sector,
             2048u,
             error)) {
-        std::fprintf(
-            stderr,
-            "host_runtime_error=disc read at LBA %u failed: %s\n",
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","host_runtime_error=disc read at LBA %u failed: %s\n",
             static_cast<unsigned>(lba),
             error.c_str());
         return 0u;

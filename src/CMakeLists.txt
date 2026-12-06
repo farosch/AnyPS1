@@ -82,12 +82,17 @@ add_library(anyps1_memory
 add_library(anyps1_diagnostics
     diagnostics/DiagnosticReport.cpp
     diagnostics/RuntimeDiagnostics.cpp
+    diagnostics/StructuredLog.cpp
 )
+target_compile_definitions(anyps1_diagnostics PRIVATE
+    ANYPS1_VERSION="${PROJECT_VERSION}")
 target_include_directories(anyps1_diagnostics PUBLIC ${CMAKE_SOURCE_DIR}/src)
 
 add_library(anyps1_relinker
     relinker/Relinker.cpp
 )
+target_compile_definitions(anyps1_relinker PRIVATE
+    ANYPS1_VERSION="${PROJECT_VERSION}")
 
 foreach(target anyps1_platform anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics anyps1_relinker)
     target_include_directories(${target} PUBLIC ${CMAKE_SOURCE_DIR}/src)
@@ -112,7 +117,8 @@ foreach(target anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1
 endforeach()
 
 target_link_libraries(anyps1_input PUBLIC SDL3::SDL3)
-target_link_libraries(anyps1_executable PRIVATE anyps1_platform)
+target_link_libraries(anyps1_executable
+    PRIVATE anyps1_platform anyps1_diagnostics)
 target_link_libraries(anyps1_host PRIVATE anyps1_platform)
 target_link_libraries(anyps1_lowering PUBLIC anyps1_memory)
 target_link_libraries(anyps1_lowering PUBLIC anyps1_diagnostics)
@@ -123,7 +129,9 @@ target_link_libraries(anyps1_host PUBLIC anyps1_gpu)
 target_link_libraries(anyps1_host PUBLIC anyps1_host_media)
 target_include_directories(anyps1_gpu PUBLIC
     ${CMAKE_SOURCE_DIR}/3rdparty/Vulkan-Headers/include)
-target_link_libraries(anyps1_gpu PUBLIC SDL3::SDL3)
+target_link_libraries(anyps1_gpu
+    PUBLIC SDL3::SDL3
+    PRIVATE anyps1_diagnostics)
 
 target_link_libraries(anyps1_lowering PUBLIC anyps1_format)
 target_link_libraries(anyps1_lowering PUBLIC anyps1_executable)

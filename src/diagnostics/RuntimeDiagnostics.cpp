@@ -1,4 +1,5 @@
 #include "RuntimeDiagnostics.h"
+#include "StructuredLog.h"
 
 #include <algorithm>
 #include <array>
@@ -78,19 +79,15 @@ const char* diagnostic_level_name(DiagnosticLevel level)
     return "event";
 }
 
-DiagnosticLevel parse_diagnostic_level(std::string value)
-{
-    value = lower(std::move(value));
-    if (value == "error") return DiagnosticLevel::Error;
-    if (value == "blocker" || value == "warning") {
-        return DiagnosticLevel::Blocker;
-    }
-    if (value == "verbose" || value == "debug") {
-        return DiagnosticLevel::Verbose;
-    }
-    return DiagnosticLevel::Event;
 }
 
+DiagnosticField DiagnosticField::raw_json(
+    std::string field_name,
+    std::string field_json)
+{
+    DiagnosticField field(std::move(field_name), std::move(field_json));
+    field.raw_json_value = true;
+    return field;
 }
 
 const char* diagnostic_category_name(DiagnosticCategory category)
@@ -154,82 +151,9 @@ DiagnosticCategory diagnostic_category_from_prefix(std::string_view event)
 DiagnosticConfiguration load_diagnostic_configuration()
 {
     DiagnosticConfiguration configuration;
-    const char* mode = std::getenv("ANYPS1_DIAGNOSTICS");
-    const char* format = std::getenv("ANYPS1_TRACE_FORMAT");
-    const char* level = std::getenv("ANYPS1_TRACE_LEVEL");
-    const char* categories = std::getenv("ANYPS1_TRACE_CATEGORIES");
-    const char* limit = std::getenv("ANYPS1_TRACE_LIMIT");
-    const char* sample = std::getenv("ANYPS1_TRACE_SAMPLE");
-    const char* output = std::getenv("ANYPS1_DIAGNOSTIC_FILE");
-    configuration.active =
-        (mode != nullptr &&
-         (lower(mode) == "json" || lower(mode) == "verbose")) ||
-        (format != nullptr && format[0] != '\0') ||
-        (level != nullptr && level[0] != '\0') ||
-        (categories != nullptr && categories[0] != '\0') ||
-        (limit != nullptr && limit[0] != '\0') ||
-        (sample != nullptr && sample[0] != '\0') ||
-        (output != nullptr && output[0] != '\0');
-    configuration.json_lines =
-        (format != nullptr && lower(format) == "jsonl") ||
-        (mode != nullptr && lower(mode) == "json");
-    configuration.verbose =
-        (mode != nullptr && lower(mode) == "verbose") ||
-        (level != nullptr &&
-         (lower(level) == "debug" || lower(level) == "verbose"));
-    if (configuration.verbose) {
-        configuration.minimum_level = DiagnosticLevel::Verbose;
-    }
-    if (level != nullptr && level[0] != '\0') {
-        configuration.minimum_level = parse_diagnostic_level(level);
-    }
-    if (limit != nullptr && limit[0] != '\0') {
-        char* end = nullptr;
-        const unsigned long long parsed = std::strtoull(limit, &end, 10);
-        if (end != limit && *end == '\0' &&
-            parsed <= std::numeric_limits<std::uint32_t>::max()) {
-            configuration.max_events =
-                static_cast<std::uint32_t>(parsed);
-        }
-    }
-    if (sample != nullptr && sample[0] != '\0') {
-        char* end = nullptr;
-        const unsigned long long parsed = std::strtoull(sample, &end, 10);
-        if (end != sample && *end == '\0' &&
-            parsed >= 1u &&
-            parsed <= std::numeric_limits<std::uint32_t>::max()) {
-            configuration.sample_every =
-                static_cast<std::uint32_t>(parsed);
-        }
-    }
-    if (categories != nullptr && categories[0] != '\0' &&
-        lower(categories) != "all") {
-        configuration.categories =
-            category_bit(DiagnosticCategory::Error);
-        std::string remaining(categories);
-        std::size_t start = 0u;
-        for (;;) {
-            const std::size_t comma = remaining.find(',', start);
-            const std::string item =
-                lower(remaining.substr(start, comma - start));
-            for (unsigned index = 0u;
-                 index <= static_cast<unsigned>(DiagnosticCategory::State);
-                 ++index) {
-                const auto category =
-                    static_cast<DiagnosticCategory>(index);
-                if (item == diagnostic_category_name(category)) {
-                    configuration.categories |= category_bit(category);
-                }
-            }
-            if (comma == std::string::npos) break;
-            start = comma + 1u;
-        }
-    }
-    if (output != nullptr) configuration.output_path = output;
-    if (level != nullptr && lower(level) == "error") {
-        configuration.categories =
-            category_bit(DiagnosticCategory::Error);
-    }
+    configuration.active = true;
+    configuration.verbose = true;
+    configuration.minimum_level = DiagnosticLevel::Verbose;
     return configuration;
 }
 
@@ -238,6 +162,30 @@ bool diagnostic_category_enabled(
     DiagnosticCategory category)
 {
     return (configuration.categories & category_bit(category)) != 0u;
+}
+
+std::string format_diagnostic_fields_json(
+    const std::vector<DiagnosticField>& fields)
+{
+    std::ostringstream output;
+    output << '{';
+    bool first = true;
+    for (const DiagnosticField& field : fields) {
+        if (!first) output << ',';
+        first = false;
+        output << '"' << escape_json(field.name) << "\":";
+        if (field.raw_json_value) {
+            output << field.text;
+        } else if (!field.text.empty()) {
+            output << '"' << escape_json(field.text) << '"';
+        } else if (field.hexadecimal) {
+            output << '"' << hex(field.value) << '"';
+        } else {
+            output << field.value;
+        }
+    }
+    output << '}';
+    return output.str();
 }
 
 std::string format_diagnostic_event(
@@ -265,7 +213,9 @@ std::string format_diagnostic_event(
         }
         for (const DiagnosticField& field : fields) {
             output << ",\"" << escape_json(field.name) << "\":";
-            if (!field.text.empty()) {
+            if (field.raw_json_value) {
+                output << field.text;
+            } else if (!field.text.empty()) {
                 output << "\"" << escape_json(field.text) << "\"";
             } else if (field.hexadecimal) {
                 output << "\"" << hex(field.value) << "\"";
@@ -294,8 +244,8 @@ std::string format_diagnostic_event(
 struct RuntimeDiagnosticState::Impl {
     DiagnosticConfiguration configuration =
         load_diagnostic_configuration();
-    std::ofstream output;
     std::uint32_t emitted = 0;
+    std::uint64_t dropped_by_level = 0;
     std::uint32_t observed = 0;
     std::deque<std::uint32_t> recent_pcs;
     struct Call {
@@ -310,6 +260,8 @@ struct RuntimeDiagnosticState::Impl {
     bool loop_reported = false;
     std::vector<std::uint32_t> loop_signature;
     std::uint64_t sequence = 0;
+    std::uint64_t pc_observation_count = 0;
+    std::uint64_t call_observation_count = 0;
     std::uint32_t current_pc = 0;
     std::array<std::uint32_t, 32u> registers{};
     std::map<std::string, std::uint64_t> milestones;
@@ -322,17 +274,6 @@ struct RuntimeDiagnosticState::Impl {
 
     Impl()
     {
-        if (!configuration.output_path.empty()) {
-            output.open(
-                configuration.output_path,
-                std::ios::out | std::ios::trunc);
-            if (!output.is_open()) {
-                std::fprintf(
-                    stderr,
-                    "runtime_diagnostic_error=cannot open output file %s\n",
-                    configuration.output_path.c_str());
-            }
-        }
     }
 };
 
@@ -350,18 +291,16 @@ bool RuntimeDiagnosticState::enabled(DiagnosticCategory category)
 {
     if (impl_ == nullptr) impl_ = new Impl();
     return impl_ != nullptr &&
-        (impl_->configuration.active ||
-         category == DiagnosticCategory::Error) &&
-        diagnostic_category_enabled(impl_->configuration, category);
+        (category == DiagnosticCategory::Error
+             ? anyps1_log_enabled(
+                   "error", ANYPS1_LOG_ERROR)
+             : anyps1_log_enabled(
+                   diagnostic_category_name(category), ANYPS1_LOG_DEBUG));
 }
 
 bool RuntimeDiagnosticState::accept_event()
 {
     if (impl_ == nullptr) return false;
-    if (impl_->configuration.max_events != 0u &&
-        impl_->emitted >= impl_->configuration.max_events) {
-        return false;
-    }
     ++impl_->emitted;
     return true;
 }
@@ -372,17 +311,19 @@ void RuntimeDiagnosticState::emit(
     std::vector<DiagnosticField> fields,
     DiagnosticLevel level)
 {
-    if (!enabled(category)) return;
-    if (level != DiagnosticLevel::Error &&
-        static_cast<unsigned>(level) >
-            static_cast<unsigned>(impl_->configuration.minimum_level)) {
+    if (impl_ == nullptr) impl_ = new Impl();
+    if (impl_ == nullptr) return;
+    const Anyps1LogLevel log_level =
+        level == DiagnosticLevel::Error ? ANYPS1_LOG_ERROR :
+        level == DiagnosticLevel::Blocker ? ANYPS1_LOG_WARNING :
+        level == DiagnosticLevel::Event ? ANYPS1_LOG_DEBUG :
+        ANYPS1_LOG_TRACE;
+    if (!anyps1_log_enabled(
+            diagnostic_category_name(category), log_level)) {
+        ++impl_->dropped_by_level;
         return;
     }
     ++impl_->observed;
-    if (category != DiagnosticCategory::Error &&
-        (impl_->observed % impl_->configuration.sample_every) != 0u) {
-        return;
-    }
     if (!accept_event()) return;
     const std::uint64_t sequence = ++impl_->sequence;
     const std::string line =
@@ -398,18 +339,21 @@ void RuntimeDiagnosticState::emit(
         impl_->last_error_pc = impl_->current_pc;
         impl_->last_error = std::move(fields);
     }
-    if (impl_->output.is_open()) {
-        impl_->output << line << '\n';
-        impl_->output.flush();
-    } else {
-        std::fprintf(stderr, "%s\n", line.c_str());
-    }
+    const std::string json_fields =
+        format_diagnostic_fields_json(fields);
+    anyps1_log_record(
+        diagnostic_category_name(category),
+        log_level,
+        event.data(),
+        "",
+        json_fields.c_str());
 }
 
 void RuntimeDiagnosticState::observe_pc(std::uint32_t pc)
 {
     if (impl_ == nullptr) impl_ = new Impl();
     if (impl_ == nullptr) return;
+    ++impl_->pc_observation_count;
     impl_->recent_pcs.push_back(pc);
     impl_->current_pc = pc;
     if (impl_->recent_pcs.size() > 64u) impl_->recent_pcs.pop_front();
@@ -544,6 +488,7 @@ void RuntimeDiagnosticState::record_call(
 {
     if (impl_ == nullptr) impl_ = new Impl();
     if (impl_ == nullptr) return;
+    ++impl_->call_observation_count;
     impl_->calls.push_back({pc, target, return_address});
     if (impl_->calls.size() > 32u) impl_->calls.pop_front();
 }
@@ -579,6 +524,47 @@ std::vector<DiagnosticField> RuntimeDiagnosticState::context_fields() const
     fields.emplace_back("register_a0", impl_->registers[4], true);
     fields.emplace_back("register_sp", impl_->registers[29], true);
     fields.emplace_back("register_ra", impl_->registers[31], true);
+    std::ostringstream recent_pcs_json;
+    recent_pcs_json << '[';
+    bool first_pc = true;
+    for (const std::uint32_t pc : impl_->recent_pcs) {
+        if (!first_pc) recent_pcs_json << ',';
+        first_pc = false;
+        recent_pcs_json << '"' << hex(pc) << '"';
+    }
+    recent_pcs_json << ']';
+    fields.push_back(DiagnosticField::raw_json(
+        "recent_pcs",
+        recent_pcs_json.str()));
+    std::ostringstream recent_calls_json;
+    recent_calls_json << '[';
+    bool first_call = true;
+    for (const auto& call : impl_->calls) {
+        if (!first_call) recent_calls_json << ',';
+        first_call = false;
+        recent_calls_json << "{\"pc\":\"" << hex(call.pc)
+                          << "\",\"target\":\"" << hex(call.target)
+                          << "\",\"ra\":\"" << hex(call.ra) << "\"}";
+    }
+    recent_calls_json << ']';
+    fields.push_back(DiagnosticField::raw_json(
+        "recent_indirect_calls",
+        recent_calls_json.str()));
+    fields.push_back(DiagnosticField::raw_json(
+        "registers",
+        [&]() {
+            std::ostringstream json;
+            json << '{';
+            for (std::size_t index = 0;
+                 index < impl_->registers.size();
+                 ++index) {
+                if (index != 0u) json << ',';
+                json << '"' << index << "\":\"" << hex(
+                    impl_->registers[index]) << '"';
+            }
+            json << '}';
+            return json.str();
+        }()));
     return fields;
 }
 
@@ -597,6 +583,20 @@ void RuntimeDiagnosticState::summary(
     fields.emplace_back(
         "recent_event_count",
         static_cast<std::uint64_t>(impl_->recent_events.size()),
+        false);
+    fields.emplace_back(
+        "dropped_by_level", impl_->dropped_by_level, false);
+    fields.emplace_back(
+        "pc_observation_count", impl_->pc_observation_count, false);
+    fields.emplace_back(
+        "call_observation_count", impl_->call_observation_count, false);
+    fields.emplace_back(
+        "recent_pcs_truncated",
+        impl_->pc_observation_count > impl_->recent_pcs.size(),
+        false);
+    fields.emplace_back(
+        "recent_calls_truncated",
+        impl_->call_observation_count > impl_->calls.size(),
         false);
     fields.emplace_back("error_pc", impl_->last_error_pc, true);
     fields.emplace_back("sequence", impl_->sequence, false);
@@ -660,16 +660,8 @@ void RuntimeDiagnosticState::summary(
             "recent_event_" + std::to_string(recent_index++),
             *event);
     }
-    const bool active = impl_->configuration.active;
-    const DiagnosticLevel minimum_level =
-        impl_->configuration.minimum_level;
-    const std::uint32_t sample_every =
-        impl_->configuration.sample_every;
     impl_->configuration.active = true;
-    impl_->configuration.minimum_level = DiagnosticLevel::Verbose;
     impl_->configuration.categories = UINT64_MAX;
-    impl_->configuration.max_events = 0u;
-    impl_->configuration.sample_every = 1u;
     emit(
         DiagnosticCategory::State,
         reason.empty()
@@ -677,9 +669,6 @@ void RuntimeDiagnosticState::summary(
             : std::string("blocker_summary_") + std::string(reason),
         std::move(fields),
         DiagnosticLevel::Blocker);
-    impl_->configuration.active = active;
-    impl_->configuration.minimum_level = minimum_level;
-    impl_->configuration.sample_every = sample_every;
 }
 
 void RuntimeDiagnosticState::shutdown(
@@ -687,8 +676,7 @@ void RuntimeDiagnosticState::shutdown(
     std::string_view reason)
 {
     if (impl_ == nullptr) return;
-    if (impl_->configuration.active) summary(exit_code, reason);
-    impl_->output.close();
+    summary(exit_code, reason);
     delete impl_;
     impl_ = nullptr;
 }

@@ -52,22 +52,30 @@ struct DiagnosticField {
           text(std::move(field_text))
     {
     }
+    DiagnosticField(
+        std::string field_name,
+        const char* field_text)
+        : name(std::move(field_name)),
+          text(field_text == nullptr ? "" : field_text)
+    {
+    }
+    static DiagnosticField raw_json(
+        std::string field_name,
+        std::string field_json);
 
     std::string name;
     std::uint64_t value = 0u;
     bool hexadecimal = false;
     std::string text;
+    bool raw_json_value = false;
 };
 
 struct DiagnosticConfiguration {
     bool active = false;
     bool json_lines = false;
     bool verbose = false;
-    std::uint32_t max_events = 0;
-    std::uint32_t sample_every = 1;
     DiagnosticLevel minimum_level = DiagnosticLevel::Event;
     std::uint64_t categories = UINT64_MAX;
-    std::string output_path;
 };
 
 DiagnosticConfiguration load_diagnostic_configuration();

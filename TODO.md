@@ -27,3 +27,9 @@
 - [ ] Verify sustained gameplay SPU output: active voices, nonzero samples,
   peak, and checksum from the available reference games. CD-DA/XA transport,
   decoding, resampling, and synthetic SPU/DMA4 coverage already exist.
+
+## Diagnostics
+
+- [ ] Add reliable guest call-frame tracking and return matching so runtime
+  reports can provide a verified call stack instead of the current bounded
+  recent-indirect-call history.

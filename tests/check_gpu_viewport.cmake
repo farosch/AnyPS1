@@ -15,7 +15,8 @@ execute_process(COMMAND "${RELINKER}" --target "${target}" "${work}/${name}"
 if(NOT status STREQUAL "0")
     message(FATAL_ERROR "Relinking failed (${status}): ${error}")
 endif()
-execute_process(COMMAND "${work}/${binary}" WORKING_DIRECTORY "${work}"
+execute_process(COMMAND "${work}/${binary}" --log-level trace
+    WORKING_DIRECTORY "${work}"
     RESULT_VARIABLE status OUTPUT_VARIABLE trace ERROR_VARIABLE trace TIMEOUT 10)
 if(WIN32)
     if(NOT (status STREQUAL "0" OR (status STREQUAL "17" AND trace MATCHES "undispatched_pc=0x${END_PC}")))
@@ -51,7 +52,9 @@ elseif(DEFINED IRQ_ENTRIES)
     endif()
 endif()
 if(DEFINED SHORT_TRACK)
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "ANYPS1_CD_RAW_TRACK=${SHORT_TRACK}" "${work}/${binary}"
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env
+        "ANYPS1_CD_RAW_TRACK=${SHORT_TRACK}" "${work}/${binary}"
+        --log-level trace
         WORKING_DIRECTORY "${work}" RESULT_VARIABLE short_status
         OUTPUT_VARIABLE short_trace ERROR_VARIABLE short_trace TIMEOUT 10)
     if(NOT ((short_status STREQUAL "17"
@@ -66,6 +69,7 @@ if(WIN32 AND DEFINED RAW_TRACK AND DEFINED USER_TRACK)
     function(check_cd_delivery label cwd)
         execute_process(
             COMMAND "${CMAKE_COMMAND}" -E env ${ARGN} "${work}/${binary}"
+                --log-level trace
             WORKING_DIRECTORY "${cwd}" RESULT_VARIABLE cd_status
             OUTPUT_VARIABLE cd_trace ERROR_VARIABLE cd_trace TIMEOUT 10)
         if(NOT cd_trace MATCHES "runtime_viewport_checksum=0x${CHECKSUM}"

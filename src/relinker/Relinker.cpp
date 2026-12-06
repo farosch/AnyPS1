@@ -15,11 +15,184 @@
 #include <chrono>
 #include <array>
 #include <stdexcept>
+#include <string_view>
+#include <typeinfo>
 #include <vector>
+
+#ifndef ANYPS1_VERSION
+#define ANYPS1_VERSION "unknown"
+#endif
 
 namespace anyps1 {
 
+const char* relink_diagnostic_stage_name(RelinkDiagnosticStage stage)
+{
+    switch (stage) {
+    case RelinkDiagnosticStage::Options: return "options";
+    case RelinkDiagnosticStage::InputDiscovery: return "input-discovery";
+    case RelinkDiagnosticStage::InputRead: return "input-read";
+    case RelinkDiagnosticStage::Planning: return "planning";
+    case RelinkDiagnosticStage::Cache: return "cache";
+    case RelinkDiagnosticStage::Lowering: return "lowering";
+    case RelinkDiagnosticStage::Packaging: return "packaging";
+    }
+    return "unknown";
+}
+
+RelinkDiagnosticError::RelinkDiagnosticError(
+    std::string code,
+    RelinkDiagnosticStage stage,
+    std::string message,
+    Context context)
+    : std::runtime_error(std::move(message)),
+      code_(std::move(code)),
+      stage_(stage),
+      context_(std::move(context))
+{
+}
+
+const std::string& RelinkDiagnosticError::code() const noexcept
+{
+    return code_;
+}
+
+RelinkDiagnosticStage RelinkDiagnosticError::stage() const noexcept
+{
+    return stage_;
+}
+
+const RelinkDiagnosticError::Context&
+RelinkDiagnosticError::context() const noexcept
+{
+    return context_;
+}
+
+const std::vector<std::string>&
+RelinkDiagnosticError::causes() const noexcept
+{
+    return causes_;
+}
+
+void RelinkDiagnosticError::add_cause(std::string cause)
+{
+    if (!cause.empty()) causes_.push_back(std::move(cause));
+}
+
+void RelinkDiagnosticError::add_context(
+    std::string name,
+    std::string value)
+{
+    for (const auto& field : context_) {
+        if (field.first == name) return;
+    }
+    context_.emplace_back(std::move(name), std::move(value));
+}
+
 namespace {
+std::string relink_error_code(
+    RelinkDiagnosticStage stage,
+    const std::string& message)
+{
+    if (message == "input path is empty") return "input-empty";
+    if (message == "target platform must be set explicitly") {
+        return "target-missing";
+    }
+    if (message.find("architecture lowering is not implemented") !=
+        std::string::npos) {
+        return "architecture-unsupported";
+    }
+    if (message.find("does not exist") != std::string::npos ||
+        message.find("no boot PS-X EXE") != std::string::npos) {
+        return "input-not-found";
+    }
+    if (message.find("boot disc") != std::string::npos) {
+        return "boot-disc-missing";
+    }
+    if (message.find("cannot open input") != std::string::npos) {
+        return "input-open-failed";
+    }
+    if (message.find("shorter than its header") != std::string::npos) {
+        return "input-header-truncated";
+    }
+    if (message.find("not a PS-X EXE") != std::string::npos) {
+        return "input-magic-invalid";
+    }
+    if (message.find("declared size exceeds") != std::string::npos) {
+        return "input-size-invalid";
+    }
+    if (message.find("load address") != std::string::npos) {
+        return "input-load-address-invalid";
+    }
+    if (message.find("entry point") != std::string::npos) {
+        return "input-entry-point-invalid";
+    }
+    if (message.find("cache") != std::string::npos) {
+        return "cache-operation-failed";
+    }
+    if (message.find("packaged game") != std::string::npos ||
+        message.find("extraction package") != std::string::npos) {
+        return "package-stage-failed";
+    }
+    return std::string("relink-") +
+        relink_diagnostic_stage_name(stage) + "-failed";
+}
+
+void append_exception_causes(
+    RelinkDiagnosticError& diagnostic,
+    const std::exception& error)
+{
+    diagnostic.add_cause(
+        std::string(typeid(error).name()) + ": " + error.what());
+    try {
+        std::rethrow_if_nested(error);
+    } catch (const std::exception& nested) {
+        append_exception_causes(diagnostic, nested);
+    } catch (...) {
+        diagnostic.add_cause("non-standard nested exception");
+    }
+}
+
+std::string target_name(const RelinkOptions& options)
+{
+    if (!options.target.has_value()) return "unset";
+    return *options.target == TargetPlatform::Windows ? "windows" : "linux";
+}
+
+std::string architecture_name(TargetArchitecture architecture)
+{
+    switch (architecture) {
+    case TargetArchitecture::X64: return "x64";
+    case TargetArchitecture::ELF32: return "elf32";
+    case TargetArchitecture::ARM64: return "arm64";
+    }
+    return "unknown";
+}
+
+std::string json_escape(std::string_view value)
+{
+    std::ostringstream output;
+    for (const unsigned char character : value) {
+        switch (character) {
+        case '"': output << "\\\""; break;
+        case '\\': output << "\\\\"; break;
+        case '\b': output << "\\b"; break;
+        case '\f': output << "\\f"; break;
+        case '\n': output << "\\n"; break;
+        case '\r': output << "\\r"; break;
+        case '\t': output << "\\t"; break;
+        default:
+            if (character < 0x20u) {
+                output << "\\u" << std::hex << std::setw(4)
+                       << std::setfill('0')
+                       << static_cast<unsigned>(character) << std::dec;
+            } else {
+                output << static_cast<char>(character);
+            }
+        }
+    }
+    return output.str();
+}
+
 void hash_byte(std::uint64_t& hash, std::uint8_t byte)
 {
     hash ^= byte;
@@ -146,7 +319,8 @@ bool is_psx_exe(const std::filesystem::path& path)
 }
 
 std::filesystem::path find_extracted_boot(
-    const std::filesystem::path& root)
+    const std::filesystem::path& root,
+    bool required = true)
 {
     std::vector<std::filesystem::path> system_cnf_files;
     if (std::filesystem::is_regular_file(root / "SYSTEM.CNF")) {
@@ -174,7 +348,10 @@ std::filesystem::path find_extracted_boot(
             return entry.path();
         }
     }
-    throw std::runtime_error("extracted game has no boot PS-X EXE");
+    if (required) {
+        throw std::runtime_error("extracted game has no boot PS-X EXE");
+    }
+    return {};
 }
 
 std::uint32_t manifest_boot_disc(const std::filesystem::path& root)
@@ -306,6 +483,7 @@ RelinkProject inspect_relink_project(const std::filesystem::path& input)
     project.root = std::filesystem::is_directory(input)
         ? input
         : input.parent_path();
+    project.boot_disc = manifest_boot_disc(project.root);
     std::vector<std::pair<std::uint32_t, std::filesystem::path>> roots;
     for (const auto& entry :
          std::filesystem::directory_iterator(project.root)) {
@@ -334,11 +512,11 @@ RelinkProject inspect_relink_project(const std::filesystem::path& input)
             project.discs.push_back({
                 number,
                 root,
-                find_extracted_boot(root),
+                find_extracted_boot(
+                    root, number == project.boot_disc),
             });
         }
     }
-    project.boot_disc = manifest_boot_disc(project.root);
     if (project.discs.empty() ||
         std::none_of(
             project.discs.begin(),
@@ -352,8 +530,11 @@ RelinkProject inspect_relink_project(const std::filesystem::path& input)
     return project;
 }
 
-bool relink(RelinkOptions& options)
+bool relink_impl(
+    RelinkOptions& options,
+    RelinkDiagnosticStage& stage)
 {
+    stage = RelinkDiagnosticStage::Options;
     if (options.input.empty()) throw std::invalid_argument("input path is empty");
     if (!options.target.has_value()) {
         throw std::invalid_argument("target platform must be set explicitly");
@@ -363,6 +544,7 @@ bool relink(RelinkOptions& options)
             "native architecture lowering is not implemented for this target");
     }
     RelinkOptions resolved = options;
+    stage = RelinkDiagnosticStage::InputDiscovery;
     const std::filesystem::path input_path(options.input);
     resolved.input = resolve_relink_input(options.input).string();
     if (resolved.output.empty()) {
@@ -373,26 +555,79 @@ bool relink(RelinkOptions& options)
     options.output = resolved.output;
     create_output_parent(resolved.output);
 
+    stage = RelinkDiagnosticStage::InputRead;
     std::ifstream input(resolved.input, std::ios::binary);
     if (!input) throw std::runtime_error("cannot open input PS-X EXE: " + resolved.input);
     const std::vector<unsigned char> data{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-    if (data.size() < PSX_HEADER_SIZE) throw std::runtime_error("PS-X EXE is shorter than its header");
-    if (data.size() < 8 || std::memcmp(data.data(), "PS-X EXE", 8) != 0) throw std::runtime_error("input is not a PS-X EXE");
+    if (data.size() < PSX_HEADER_SIZE) {
+        throw RelinkDiagnosticError(
+            "input-header-truncated",
+            stage,
+            "PS-X EXE is shorter than its header",
+            {
+                {"inputSize", std::to_string(data.size())},
+                {"headerSize", std::to_string(PSX_HEADER_SIZE)},
+            });
+    }
+    if (data.size() < 8 || std::memcmp(data.data(), "PS-X EXE", 8) != 0) {
+        throw RelinkDiagnosticError(
+            "input-magic-invalid",
+            stage,
+            "input is not a PS-X EXE",
+            {
+                {"inputSize", std::to_string(data.size())},
+                {"offset", "0"},
+            });
+    }
 
     const std::uint32_t load_address = read_psx32(data, 0x18);
     const std::uint32_t file_size = read_psx32(data, 0x1C);
     const std::uint32_t initial_pc = read_psx32(data, 0x10);
     const std::uint64_t code_end = static_cast<std::uint64_t>(PSX_HEADER_SIZE) + file_size;
-    if (code_end > data.size()) throw std::runtime_error("PS-X EXE declared size exceeds available input");
-    if (load_address < 0x80000000 || load_address >= 0x80200000) throw std::runtime_error("PS-X EXE load address is outside PS1 KSEG0");
-    if (initial_pc != 0 && (initial_pc < load_address || initial_pc >= load_address + file_size)) throw std::runtime_error("PS-X EXE entry point is outside the executable image");
+    if (code_end > data.size()) {
+        throw RelinkDiagnosticError(
+            "input-size-invalid",
+            stage,
+            "PS-X EXE declared size exceeds available input",
+            {
+                {"declaredSize", std::to_string(file_size)},
+                {"availableSize", std::to_string(
+                    data.size() > PSX_HEADER_SIZE
+                        ? data.size() - PSX_HEADER_SIZE
+                        : 0u)},
+            });
+    }
+    if (load_address < 0x80000000 || load_address >= 0x80200000) {
+        std::ostringstream address;
+        address << "0x" << std::hex << std::uppercase
+                << std::setw(8) << std::setfill('0') << load_address;
+        throw RelinkDiagnosticError(
+            "input-load-address-invalid",
+            stage,
+            "PS-X EXE load address is outside PS1 KSEG0",
+            {{"loadAddress", address.str()}});
+    }
+    if (initial_pc != 0 &&
+        (initial_pc < load_address ||
+         initial_pc >= load_address + file_size)) {
+        std::ostringstream address;
+        address << "0x" << std::hex << std::uppercase
+                << std::setw(8) << std::setfill('0') << initial_pc;
+        throw RelinkDiagnosticError(
+            "input-entry-point-invalid",
+            stage,
+            "PS-X EXE entry point is outside the executable image",
+            {{"entryPoint", address.str()}});
+    }
 
     const bool cache_disabled =
         std::getenv("ANYPS1_DISABLE_CACHE") != nullptr;
     std::filesystem::path cache_path;
     if (!cache_disabled) {
+        stage = RelinkDiagnosticStage::Planning;
         const MipsExecutablePlan plan =
             build_mips_executable_plan(resolved, data);
+        stage = RelinkDiagnosticStage::Cache;
         cache_path =
             relinker_cache_directory(resolved) / relink_cache_key(
                 resolved, data, plan);
@@ -417,8 +652,10 @@ bool relink(RelinkOptions& options)
                 cache_error.message());
         }
     }
+    stage = RelinkDiagnosticStage::Lowering;
     create_mips_lowerer(*resolved.target)->lower(resolved, data);
     if (!cache_disabled) {
+        stage = RelinkDiagnosticStage::Cache;
         std::filesystem::create_directories(cache_path.parent_path());
         const std::filesystem::path temporary =
             cache_path.string() + ".tmp." +
@@ -445,8 +682,86 @@ bool relink(RelinkOptions& options)
             }
         }
     }
+    stage = RelinkDiagnosticStage::Packaging;
     stage_extraction_package(input_path, resolved.output);
     return true;
+}
+
+bool relink(RelinkOptions& options)
+{
+    RelinkDiagnosticStage stage = RelinkDiagnosticStage::Options;
+    try {
+        return relink_impl(options, stage);
+    } catch (RelinkDiagnosticError& diagnostic) {
+        diagnostic.add_context("input", options.input);
+        diagnostic.add_context("output", options.output);
+        diagnostic.add_context("target", target_name(options));
+        throw;
+    } catch (const std::exception& error) {
+        RelinkDiagnosticError diagnostic(
+            relink_error_code(stage, error.what()),
+            stage,
+            error.what(),
+            {
+                {"input", options.input},
+                {"output", options.output},
+                {"target", target_name(options)},
+            });
+        append_exception_causes(diagnostic, error);
+        throw diagnostic;
+    } catch (...) {
+        throw RelinkDiagnosticError(
+            "relink-unknown-exception",
+            stage,
+            "non-standard exception during relinking",
+            {
+                {"input", options.input},
+                {"output", options.output},
+                {"target", target_name(options)},
+            });
+    }
+}
+
+std::string format_relink_diagnostic_json(
+    const RelinkDiagnosticError& error,
+    const RelinkOptions& options,
+    bool include_paths)
+{
+    std::ostringstream json;
+    json << "{\"schemaVersion\":1,\"kind\":\"relink-failure\","
+         << "\"tool\":\"anyps1\","
+         << "\"toolVersion\":\"" << json_escape(ANYPS1_VERSION) << "\","
+         << "\"code\":\"" << json_escape(error.code()) << "\","
+         << "\"stage\":\""
+         << json_escape(relink_diagnostic_stage_name(error.stage())) << "\","
+         << "\"message\":\"" << json_escape(error.what()) << "\","
+         << "\"target\":\"" << json_escape(target_name(options)) << "\","
+         << "\"configuration\":{\"architecture\":\""
+         << json_escape(architecture_name(options.architecture)) << "\","
+         << "\"cacheDisabled\":"
+         << (std::getenv("ANYPS1_DISABLE_CACHE") == nullptr
+                 ? "false" : "true")
+         << "},"
+         << "\"context\":{";
+    bool first = true;
+    for (const auto& [name, value] : error.context()) {
+        if ((name == "input" || name == "output") && !include_paths) {
+            continue;
+        }
+        if (!first) json << ',';
+        first = false;
+        json << '"' << json_escape(name) << "\":\""
+             << json_escape(value) << "\"";
+    }
+    json << "},\"causes\":[";
+    first = true;
+    for (const std::string& cause : error.causes()) {
+        if (!first) json << ',';
+        first = false;
+        json << "\"" << json_escape(cause) << "\"";
+    }
+    json << "]}";
+    return json.str();
 }
 
 }

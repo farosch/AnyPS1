@@ -232,6 +232,16 @@ int main()
         if (init_heap_call.kind != anyps1::Ps1BiosCallKind::InitHeap) {
             throw std::runtime_error("A0 InitHeap BIOS call mapping failed");
         }
+        std::array<std::uint32_t, 8u> heap_ram{};
+        if (!anyps1::initialize_ps1_bios_heap(
+                heap_ram.data(),
+                static_cast<std::uint32_t>(heap_ram.size()),
+                0x80000004u,
+                16u) ||
+            heap_ram[1] != 0u || heap_ram[2] != 16u ||
+            heap_ram[3] != 0u || heap_ram[4] != 0u) {
+            throw std::runtime_error("A0 InitHeap RAM state failed");
+        }
         const anyps1::Ps1BiosCallPlan set_mem_size =
             anyps1::map_ps1_bios_call(0xA0u, 0x9Fu);
         if (set_mem_size.kind != anyps1::Ps1BiosCallKind::A0SetMemSize) {
@@ -2704,6 +2714,17 @@ int main()
                 throw std::runtime_error(
                     "CD GetTD leadout timing was invalid");
             }
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            port.write(2, 0, irq);
+            if (port.write(1, 0x14u, irq) ||
+                port.read(1) != 0u ||
+                port.read(1) != 0x10u ||
+                port.read(1) != 0x02u) {
+                throw std::runtime_error(
+                    "CD GetTD did not accept leadout track zero");
+            }
             const char manifest[] =
                 "{\"raw_disc\":{\"sector_count\":60000},"
                 "\"tracks\":[{\"number\":1,\"start_lba\":0},"
@@ -2756,6 +2777,20 @@ int main()
                 port.accepts_audio_sector(3u, 6u)) {
                 throw std::runtime_error(
                     "CD XA SetFilter command failed");
+            }
+            (void)port.read(1);
+            port.write(0, 1, irq);
+            port.write(3, 7, irq);
+            port.write(0, 0, irq);
+            if (port.write(1, 0x0Fu, irq) ||
+                port.read(1) != 0u ||
+                port.read(1) != port.mode ||
+                port.read(1) != 0u ||
+                port.read(1) != 3u ||
+                port.read(1) != 5u ||
+                port.response_pending) {
+                throw std::runtime_error(
+                    "CD Getmode response layout was invalid");
             }
             (void)port.read(1);
             port.write(0, 1, irq);

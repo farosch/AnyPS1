@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 
 import argparse
+from collections import Counter
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -35,11 +37,47 @@ def boot_executable(system_cnf: Path) -> Path | None:
     return None
 
 
-def describe_result(binary: Path, folder: Path, timeout: int) -> tuple[str, str]:
+def parse_relink_failure(output: str) -> dict:
+    for line in output.splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if (
+            record.get("subsystem") != "relinker"
+            or record.get("event") != "relink_failed"
+        ):
+            continue
+        report = record.get("fields", {})
+        return {
+            "status": "gap",
+            "detail": report.get("message", "unknown relinker failure"),
+            "code": report.get("code", "unclassified"),
+            "stage": report.get("stage", "unknown"),
+            "causes": report.get("causes", []),
+            "context": report.get("context", {}),
+        }
+    return {
+        "status": "gap",
+        "detail": "relinker did not emit a structured failure record",
+        "code": "log-protocol-invalid",
+        "stage": "diagnostics",
+        "causes": [],
+        "context": {},
+    }
+
+
+def describe_result(binary: Path, folder: Path, timeout: int) -> dict:
     target = target_for_binary(binary)
     try:
         completed = subprocess.run(
-            [str(binary), "--target", target, str(folder)],
+            [
+                str(binary),
+                "--log-format", "jsonl",
+                "--log-level", "info",
+                "--log-stderr",
+                "--target", target, str(folder),
+            ],
             cwd=str(folder),
             capture_output=True,
             text=True,
@@ -47,17 +85,27 @@ def describe_result(binary: Path, folder: Path, timeout: int) -> tuple[str, str]
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return "timeout", f"relink exceeded {timeout}s"
+        return {
+            "status": "timeout",
+            "detail": f"relink exceeded {timeout}s",
+            "code": "relink-timeout",
+            "stage": "execution",
+            "causes": [],
+            "context": {},
+        }
 
     if completed.returncode == 0:
         executable_name = "native Windows executable written" if target == "windows" else "native Linux executable written"
-        return "success", executable_name
+        return {
+            "status": "success",
+            "detail": executable_name,
+            "code": "none",
+            "stage": "complete",
+            "causes": [],
+            "context": {},
+        }
 
-    diagnostic = (completed.stderr or completed.stdout).strip()
-    first_line = diagnostic.splitlines()[0] if diagnostic else "unknown relinker failure"
-    if first_line.startswith("Error: "):
-        first_line = first_line[len("Error: "):]
-    return "gap", first_line
+    return parse_relink_failure(completed.stderr or completed.stdout)
 
 
 def main() -> int:
@@ -80,34 +128,48 @@ def main() -> int:
         boot = boot_executable(system_cnf)
         if boot is None:
             continue
-        status, detail = describe_result(args.binary, system_cnf.parent, args.timeout)
+        result = describe_result(args.binary, system_cnf.parent, args.timeout)
         rows.append({
             "executable": str(boot.relative_to(args.reference_root)),
             "target": target,
-            "status": status,
-            "detail": detail,
+            **result,
         })
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     lines = ["AnyPS1 reference relink report", ""]
     for row in rows:
         lines.append(
-            f"{row['executable']} | {row['status']} | {row['detail']}"
+            f"{row['executable']} | {row['status']} | "
+            f"{row['code']} | {row['stage']} | {row['detail']}"
         )
     if not rows:
         lines.append("No extracted boot executables found.")
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
     json_output = args.output.with_suffix(".json")
+    counts = Counter(
+        (row["status"], row["stage"], row["code"]) for row in rows)
     json_output.write_text(
         json.dumps({
+            "schemaVersion": 1,
             "target": target,
             "rows": rows,
+            "summary": [
+                {
+                    "status": status,
+                    "stage": stage,
+                    "code": code,
+                    "count": count,
+                }
+                for (status, stage, code), count in sorted(counts.items())
+            ],
         }, indent=2) + "\n",
         encoding="utf-8",
     )
 
     for row in rows:
-        print(f"{row['executable']} | {row['status']} | {row['detail']}")
+        print(
+            f"{row['executable']} | {row['status']} | "
+            f"{row['code']} | {row['stage']} | {row['detail']}")
     if not rows:
         print("No extracted boot executables found.")
     return 0

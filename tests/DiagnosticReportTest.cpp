@@ -1,5 +1,6 @@
 #include "diagnostics/DiagnosticReport.h"
 #include "diagnostics/RuntimeDiagnostics.h"
+#include "diagnostics/StructuredLog.h"
 
 #include <filesystem>
 #include <fstream>
@@ -9,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <sstream>
+#include <vector>
 
 int main()
 {
@@ -26,6 +28,7 @@ int main()
         plan.first_unsupported_address = 0x80010010u;
         plan.first_unsupported_word = 0x42081FBAu;
         plan.first_unsupported_name = "cop0_break";
+        plan.unsupported_family_names.insert("cop0");
         plan.native_host_loop_required = true;
         plan.leaders.insert(0x80010000u);
         plan.leader_chunks.push_back({0x80010000u});
@@ -73,21 +76,39 @@ int main()
         const std::filesystem::path diagnostic_path =
             std::filesystem::temp_directory_path() /
             "anyps1-runtime-diagnostics.jsonl";
-#ifdef _WIN32
-        _putenv_s("ANYPS1_DIAGNOSTICS", "json");
-        _putenv_s(
-            "ANYPS1_DIAGNOSTIC_FILE",
-            diagnostic_path.string().c_str());
-#else
-        setenv("ANYPS1_DIAGNOSTICS", "json", 1);
-        setenv(
-            "ANYPS1_DIAGNOSTIC_FILE",
-            diagnostic_path.string().c_str(),
-            1);
-#endif
+        std::vector<std::string> log_arguments = {
+            "diagnostic-report-test",
+            "--log-file", diagnostic_path.string(),
+            "--log-format", "jsonl",
+            "--log-level", "trace",
+            "--log-no-terminal",
+        };
+        std::vector<char*> log_argv;
+        for (std::string& argument : log_arguments) {
+            log_argv.push_back(argument.data());
+        }
+        if (!anyps1_log_configure(
+                static_cast<int>(log_argv.size()),
+                log_argv.data())) {
+            throw std::runtime_error("cannot configure diagnostic test log");
+        }
         {
             anyps1::RuntimeDiagnosticState state;
             state.milestone("cd_command", 6u);
+            state.emit(
+                anyps1::DiagnosticCategory::Cfg,
+                "blocked_event",
+                {},
+                anyps1::DiagnosticLevel::Event);
+            state.emit(
+                anyps1::DiagnosticCategory::Error,
+                "retained_error",
+                {},
+                anyps1::DiagnosticLevel::Error);
+            state.record_call(
+                0x80010000u,
+                0x80010200u,
+                0x80010008u);
             for (unsigned repeat = 0u; repeat < 3u; ++repeat) {
                 state.observe_pc(0x80010000u);
                 state.observe_pc(0x80010004u);
@@ -99,13 +120,7 @@ int main()
             std::istreambuf_iterator<char>(diagnostic_input),
             std::istreambuf_iterator<char>()};
         std::filesystem::remove(diagnostic_path);
-#ifdef _WIN32
-        _putenv_s("ANYPS1_DIAGNOSTICS", "");
-        _putenv_s("ANYPS1_DIAGNOSTIC_FILE", "");
-#else
-        unsetenv("ANYPS1_DIAGNOSTICS");
-        unsetenv("ANYPS1_DIAGNOSTIC_FILE");
-#endif
+        anyps1_log_shutdown();
         const bool found_milestone =
             diagnostics.find("\"event\":\"milestone\"") != std::string::npos;
         const bool found_loop =
@@ -115,18 +130,41 @@ int main()
             diagnostics.find("\"event\":\"blocker_summary_test\"") !=
             std::string::npos;
         const bool found_blocker =
-            diagnostics.find("\"blocker_code\":3") != std::string::npos;
+            diagnostics.find("\"blocker_code\":1") != std::string::npos;
         const bool found_replay =
             diagnostics.find("\"recent_event_0\"") != std::string::npos;
+        const bool found_call_history =
+            diagnostics.find(
+                "\"recent_indirect_calls\":[{\"pc\":\"0x80010000\"") !=
+                std::string::npos;
+        const bool found_registers =
+            diagnostics.find("\"registers\":{\"0\":\"0x00000000\"") !=
+                std::string::npos;
+        const bool found_retained_error =
+            diagnostics.find("\"event\":\"retained_error\"") !=
+                std::string::npos;
+        const bool found_dropped_count =
+            diagnostics.find("\"dropped_by_level\":0") != std::string::npos;
+        const bool blocked_event_was_dropped =
+            diagnostics.find("\"event\":\"blocked_event\"") !=
+                std::string::npos;
         if (!found_milestone || !found_loop || !found_summary ||
-            !found_blocker || !found_replay) {
+            !found_blocker || !found_replay ||
+            !found_call_history || !found_registers ||
+            !found_retained_error || !found_dropped_count ||
+            !blocked_event_was_dropped) {
             throw std::runtime_error(
                 "runtime blocker diagnostics are incomplete: " +
                 std::to_string(found_milestone) + "," +
                 std::to_string(found_loop) + "," +
                 std::to_string(found_summary) + "," +
                 std::to_string(found_blocker) + "," +
-                std::to_string(found_replay));
+                std::to_string(found_replay) + "," +
+                std::to_string(found_call_history) + "," +
+                std::to_string(found_registers) + "," +
+                std::to_string(found_retained_error) + "," +
+                std::to_string(found_dropped_count) + "," +
+                std::to_string(blocked_event_was_dropped));
         }
 
         anyps1::DiagnosticReport report{
@@ -157,6 +195,7 @@ int main()
             anyps1::format_diagnostic_report(report, "json");
         if (json.find("\"target\":\"windows\"") == std::string::npos ||
             json.find("\"schemaVersion\":1") == std::string::npos ||
+            json.find("\"toolVersion\":\"0.1.0\"") == std::string::npos ||
             json.find("\"overlays\":[]") == std::string::npos ||
             json.find("\"observed\":true") == std::string::npos ||
             json.find("\"frames\":60") == std::string::npos ||
