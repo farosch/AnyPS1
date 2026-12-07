@@ -2,6 +2,7 @@
 
 #include "host/HostServices.h"
 #include "host/HostStorage.h"
+#include "host/CdRuntime.h"
 #include "host/SdlHostRuntime.h"
 #include "gpu/Graphics.h"
 #include "audio/XaAdpcm.h"
@@ -227,18 +228,18 @@ static bool open_configured_memory_cards(
     std::string card_path =
         environment_value("ANYPS1_MEMORY_CARD_1");
     if (card_path.empty()) card_path = "anyps1-card1.mcd";
-    if (!cards.open_slot(0, card_path, error)) return false;
     const bool card1_writable =
         environment_value("ANYPS1_MEMORY_CARD_1_READONLY").empty();
-    cards.set_writable(0, card1_writable);
+    if (!cards.open_slot(
+            0, card_path, error, !card1_writable)) return false;
     joy.attach_card(
         0, cards.data(0), cards.present(0), card1_writable);
     card_path = environment_value("ANYPS1_MEMORY_CARD_2");
     if (card_path.empty()) card_path = "anyps1-card2.mcd";
-    if (!cards.open_slot(1, card_path, error)) return false;
     const bool card2_writable =
         environment_value("ANYPS1_MEMORY_CARD_2_READONLY").empty();
-    cards.set_writable(1, card2_writable);
+    if (!cards.open_slot(
+            1, card_path, error, !card2_writable)) return false;
     joy.attach_card(
         1, cards.data(1), cards.present(1), card2_writable);
     error.clear();
@@ -599,15 +600,15 @@ bool NativeHostLoopRuntime::open_memory_card(
     const std::string& file_path,
     std::string& error)
 {
-    if (!impl_->memory_card.open_slot(slot, file_path, error)) {
-        return false;
-    }
     const bool writable = slot == 0
         ? environment_value(
             "ANYPS1_MEMORY_CARD_1_READONLY").empty()
         : environment_value(
             "ANYPS1_MEMORY_CARD_2_READONLY").empty();
-    impl_->memory_card.set_writable(slot, writable);
+    if (!impl_->memory_card.open_slot(
+            slot, file_path, error, !writable)) {
+        return false;
+    }
     impl_->devices.joy_port.attach_card(
         static_cast<unsigned>(slot),
         impl_->memory_card.data(slot),
@@ -709,10 +710,15 @@ static bool resolve_guest_file_path(
     return true;
 }
 
-static std::string resolve_case_insensitive_file(const std::string& path)
+static bool resolve_case_insensitive_file(
+    const std::string& path,
+    std::string& resolved)
 {
-    std::filesystem::path candidate(path);
-    const std::string filename = candidate.filename().string();
+    GuestFileRuntime::ResolutionCandidate candidates[3]{};
+    const std::size_t candidate_count =
+        GuestFileRuntime::resolution_candidates(
+            path.c_str(), candidates,
+            sizeof(candidates) / sizeof(candidates[0]));
     unsigned disc_number = 1u;
     const std::string selected =
         environment_value("ANYPS1_DISC_NUMBER");
@@ -726,11 +732,7 @@ static std::string resolve_case_insensitive_file(const std::string& path)
     std::vector<std::filesystem::path> roots = {
         std::filesystem::current_path() / "game.anyps1" /
             disc_directory,
-        std::filesystem::current_path() / "game.anyps1" /
-            disc_directory / candidate.parent_path(),
         std::filesystem::current_path() / disc_directory,
-        std::filesystem::current_path() / disc_directory /
-            candidate.parent_path(),
     };
     std::array<char, 4096u> executable_path{};
     const ssize_t executable_length =
@@ -747,44 +749,53 @@ static std::string resolve_case_insensitive_file(const std::string& path)
                 .parent_path();
         roots.push_back(
             executable_directory / "game.anyps1" / disc_directory);
-        roots.push_back(
-            executable_directory / "game.anyps1" / disc_directory /
-            candidate.parent_path());
         roots.push_back(executable_directory / disc_directory);
-        roots.push_back(
-            executable_directory / disc_directory /
-            candidate.parent_path());
     }
-    for (const std::filesystem::path& root : roots) {
-        std::error_code filesystem_error;
-        std::filesystem::directory_iterator iterator(
-            root, filesystem_error);
-        const std::filesystem::directory_iterator end;
-        if (filesystem_error) continue;
-        for (; iterator != end; iterator.increment(filesystem_error)) {
-            if (filesystem_error) break;
-            const auto& entry = *iterator;
-            if (!entry.is_regular_file(filesystem_error)) {
+    for (std::size_t candidate_index = 0u;
+         candidate_index < candidate_count;
+         ++candidate_index) {
+        const auto& candidate = candidates[candidate_index];
+        const std::filesystem::path relative(
+            std::string(candidate.path, candidate.length));
+        const std::string filename = relative.filename().string();
+        for (const std::filesystem::path& root : roots) {
+            const std::filesystem::path directory =
+                root / relative.parent_path();
+            std::error_code filesystem_error;
+            std::filesystem::directory_iterator iterator(
+                directory, filesystem_error);
+            const std::filesystem::directory_iterator end;
+            if (filesystem_error) continue;
+            for (; iterator != end;
+                 iterator.increment(filesystem_error)) {
                 if (filesystem_error) break;
-                continue;
-            }
-            const std::string entry_name = entry.path().filename().string();
-            if (std::equal(
-                    entry_name.begin(),
-                    entry_name.end(),
-                    filename.begin(),
-                    filename.end(),
-                    [](char left, char right) {
-                        return std::tolower(
-                                   static_cast<unsigned char>(left)) ==
-                               std::tolower(
-                                   static_cast<unsigned char>(right));
-                    })) {
-                return entry.path().string();
+                const auto& entry = *iterator;
+                if (!entry.is_regular_file(filesystem_error)) {
+                    if (filesystem_error) break;
+                    continue;
+                }
+                const std::string entry_name =
+                    entry.path().filename().string();
+                if (entry_name.size() == filename.size() &&
+                    std::equal(
+                        entry_name.begin(),
+                        entry_name.end(),
+                        filename.begin(),
+                        [](char left, char right) {
+                            return std::tolower(
+                                       static_cast<unsigned char>(
+                                           left)) ==
+                                   std::tolower(
+                                       static_cast<unsigned char>(
+                                           right));
+                        })) {
+                    resolved = entry.path().string();
+                    return true;
+                }
             }
         }
     }
-    return path;
+    return false;
 }
 
 int NativeHostLoopRuntime::open_guest_file(
@@ -793,11 +804,14 @@ int NativeHostLoopRuntime::open_guest_file(
     bool write)
 {
     std::string path;
-    if (!resolve_guest_file_path(ram, address, path)) return -2;
-    path = resolve_case_insensitive_file(path);
+    std::string resolved;
+    if (!resolve_guest_file_path(ram, address, path) ||
+        !resolve_case_insensitive_file(path, resolved)) {
+        return -2;
+    }
     std::string error;
     const int handle =
-        impl_->files.open(path, write, false, error);
+        impl_->files.open(resolved, write, false, error);
     if (handle >= 0) impl_->guest_file_handles.insert(handle);
     return handle;
 }
@@ -812,49 +826,37 @@ int NativeHostLoopRuntime::load_guest_executable(
     std::uint32_t* sp)
 {
     std::string path;
+    std::string resolved;
     if (ram == nullptr || entry == nullptr || gp == nullptr || sp == nullptr ||
-        !resolve_guest_file_path(ram, address, path)) {
+        !resolve_guest_file_path(ram, address, path) ||
+        !resolve_case_insensitive_file(path, resolved)) {
         return -2;
     }
-    path = resolve_case_insensitive_file(path);
-    std::ifstream executable(path, std::ios::binary);
+    std::ifstream executable(resolved, std::ios::binary);
     if (!executable) return -1;
     std::array<std::uint8_t, PSX_HEADER_SIZE> header{};
     executable.read(
         reinterpret_cast<char*>(header.data()),
         static_cast<std::streamsize>(header.size()));
+    GuestFileRuntime::ExecutableHeader parsed{};
     if (executable.gcount() !=
             static_cast<std::streamsize>(header.size()) ||
-        std::memcmp(header.data(), "PS-X EXE", 8u) != 0) {
+        !GuestFileRuntime::parse_executable_header(
+            header.data(), header.size(), 0x00200000u, parsed)) {
         return -1;
     }
-    const auto read_header_u32 = [&](std::size_t offset) {
-        return static_cast<std::uint32_t>(header[offset]) |
-               (static_cast<std::uint32_t>(header[offset + 1u]) << 8) |
-               (static_cast<std::uint32_t>(header[offset + 2u]) << 16) |
-               (static_cast<std::uint32_t>(header[offset + 3u]) << 24);
-    };
-    *entry = read_header_u32(0x10u);
-    *gp = read_header_u32(0x14u);
-    const std::uint32_t load =
-        read_header_u32(0x18u) & 0x1FFFFFFFu;
-    const std::uint32_t size = read_header_u32(0x1Cu);
-    const std::uint32_t header_sp =
-        read_header_u32(0x30u) + read_header_u32(0x34u);
-    *sp = stack_base != 0u ? stack_base + stack_offset : header_sp;
-    if (size == 0u || size % 4u != 0u ||
-        load >= 0x00200000u || size > 0x00200000u - load ||
-        *entry < (load | 0x80000000u) ||
-        *entry >= (load | 0x80000000u) + size ||
-        (*entry & 3u) != 0u) {
-        return -1;
-    }
+    *entry = parsed.entry;
+    *gp = parsed.gp;
+    *sp = stack_base != 0u
+        ? stack_base + stack_offset
+        : parsed.stack_pointer;
     executable.read(
         reinterpret_cast<char*>(
-            reinterpret_cast<std::uint8_t*>(ram) + load),
-        static_cast<std::streamsize>(size));
+            reinterpret_cast<std::uint8_t*>(ram) +
+            parsed.load_address),
+        static_cast<std::streamsize>(parsed.file_size));
     return executable.gcount() ==
-            static_cast<std::streamsize>(size)
+            static_cast<std::streamsize>(parsed.file_size)
         ? 0
         : -1;
 }
@@ -869,15 +871,16 @@ int NativeHostLoopRuntime::read_guest_file(
         impl_->guest_file_handles.end()) {
         return -2;
     }
-    address &= 0x1FFFFFFFu;
-    if (ram == nullptr || address >= 0x00200000u ||
-        size > 0x00200000u - address) {
+    std::uint32_t physical = 0u;
+    if (ram == nullptr ||
+        !GuestFileRuntime::normalize_buffer(
+            address, size, 0x00200000u, physical)) {
         return -1;
     }
     std::string error;
     return impl_->files.read(
         handle,
-        reinterpret_cast<std::uint8_t*>(ram) + address,
+        reinterpret_cast<std::uint8_t*>(ram) + physical,
         size,
         error);
 }
@@ -1220,40 +1223,33 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             }
         }
     }
-    if (impl_->devices.cd_port.reading ||
-        impl_->devices.cd_port.playing) {
-        const std::uint32_t staged_lba =
-            impl_->devices.cd_port.next_lba;
-        impl_->devices.cd_port.next_sector_audio =
-            impl_->disc.is_audio_track(staged_lba);
-        const std::uint32_t previous_flags =
-            impl_->devices.cd_port.flags;
-        std::string disc_error;
-        const int cd_status =
-            impl_->devices.cd_port.advance_read_timed(
-                cycles,
-                impl_->devices.interrupt_status,
-                [&](std::uint32_t lba,
-                    std::uint8_t* data,
-                    unsigned size) {
-                    return impl_->disc.read_sector(
-                        lba, data, size, disc_error);
-                });
-        if (cd_status != 0) {
-            anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_read_error=%s\n",
-                disc_error.empty() ? "CD state rejected read" :
-                                     disc_error.c_str());
-            impl_->disc.close_disc();
-            return cd_status;
-        }
-        if (impl_->devices.cd_port.flags != previous_flags &&
-            impl_->devices.cd_port.flags != 0u) {
-            impl_->devices.deliver_cd_interrupt(
-                impl_->devices.cd_port.flags);
-        }
-        if (impl_->devices.cd_port.next_lba != staged_lba &&
-            impl_->devices.cd_port.audio_sector_pending &&
-            impl_->disc.is_open()) {
+    const std::uint32_t staged_lba =
+        impl_->devices.cd_port.next_lba;
+    std::string disc_error;
+    const int cd_status =
+        advance_cd_runtime(
+            impl_->devices.cd_port,
+            impl_->devices.bios_events,
+            impl_->devices.interrupt_status,
+            cycles,
+            impl_->disc.is_audio_track(staged_lba),
+            true,
+            [&](std::uint32_t lba,
+                std::uint8_t* data,
+                unsigned size) {
+                return impl_->disc.read_sector(
+                    lba, data, size, disc_error);
+            });
+    if (cd_status != 0) {
+        anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_read_error=%s\n",
+            disc_error.empty() ? "CD state rejected read" :
+                                 disc_error.c_str());
+        impl_->disc.close_disc();
+        return cd_status;
+    }
+    if (impl_->devices.cd_port.next_lba != staged_lba &&
+        impl_->devices.cd_port.audio_sector_pending &&
+        impl_->disc.is_open()) {
             impl_->cd_lba = staged_lba;
             std::array<std::uint8_t, 2352u> sector{};
             const std::size_t disc_sector_size =
@@ -1265,74 +1261,44 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
                     disc_error)) {
                 std::int16_t left[4704]{};
                 std::int16_t right[4704]{};
-                std::size_t frame_count = 0u;
-                if (impl_->devices.cd_port.audio_sector_xa &&
-                    impl_->devices.cd_port.accepts_audio_sector(
-                        impl_->devices.cd_port.audio_file,
-                        impl_->devices.cd_port.audio_channel)) {
-                    impl_->devices.note_xa_sector();
-                    XaAudioFormat format{};
-                    const std::size_t decoded_frames =
-                        decode_xa_adpcm_sector_stateful(
-                            sector.data(),
-                            sector.size(),
-                            left,
-                            right,
-                            4704u,
-                            format,
-                            impl_->xa_decoder);
-                    frame_count = resample_audio_stereo_stateful(
-                        left,
-                        right,
-                        decoded_frames,
-                        format.sample_rate,
-                        44100u,
-                        4704u,
-                        impl_->xa_resampler);
-                } else if (disc_sector_size == 2352u) {
-                    impl_->devices.note_cd_da_sector();
-                    const std::size_t stride =
-                        (impl_->devices.cd_port.mode &
-                         0x80u) != 0u ? 2u : 1u;
-                    frame_count = disc_sector_size / 4u / stride;
-                    if (frame_count > 735u) frame_count = 735u;
-                    for (std::size_t frame = 0u;
-                         frame < frame_count;
-                         ++frame) {
-                        const std::size_t offset =
-                            frame * 4u * stride;
-                        left[frame] = static_cast<std::int16_t>(
-                            sector[offset] |
-                            (sector[offset + 1u] << 8));
-                        right[frame] = static_cast<std::int16_t>(
-                            sector[offset + 2u] |
-                            (sector[offset + 3u] << 8));
-                    }
-                }
-                if (impl_->devices.cd_port.audio_sector_xa)
-                    impl_->devices.submit_xa_audio(
-                        left, right, frame_count);
-                else
-                    impl_->devices.submit_cd_audio(
-                        left, right, frame_count);
-                impl_->devices.cd_port.release_audio_sector();
+                (void)submit_cd_audio_sector(
+                    impl_->devices.cd_port,
+                    static_cast<SpuRuntime&>(impl_->devices),
+                    impl_->xa_decoder,
+                    impl_->xa_resampler,
+                    sector.data(),
+                    disc_sector_size,
+                    left,
+                    right,
+                    4704u);
                 ++impl_->cd_lba;
             } else {
                 anyps1_log_printf("runtime", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_audio_error=%s\n",
                     disc_error.c_str());
                 impl_->devices.cd_port.release_audio_sector();
-            }
         }
     }
-    const std::size_t audio_frames =
+    const std::size_t audio_capacity =
         impl_->devices.spu_sample_capacity_for_cycles(cycles);
-    std::vector<std::int16_t> left_samples(audio_frames);
-    std::vector<std::int16_t> right_samples(audio_frames);
-    (void)
-        impl_->devices.mix_spu(
-            left_samples.data(),
-            right_samples.data(),
-            audio_frames);
+    const std::size_t audio_frames = audio_capacity;
+    std::vector<std::int16_t> left_samples(audio_capacity);
+    std::vector<std::int16_t> right_samples(audio_capacity);
+    const uint32_t mixed_frames = mix_spu_runtime(
+        impl_->devices,
+        impl_->devices.cd_port,
+        impl_->devices.interrupt_status,
+        static_cast<uint32_t>(audio_frames),
+        left_samples.data(),
+        right_samples.data(),
+        audio_capacity);
+    if (mixed_frames != audio_frames) {
+        anyps1_log_printf(
+            "runtime", ANYPS1_LOG_ERROR, "spu_mix_failed",
+            "mixed_frames=%u expected=%u\n",
+            static_cast<unsigned>(mixed_frames),
+            static_cast<unsigned>(audio_frames));
+        return 18;
+    }
     if (audio_frames) {
         impl_->spu_output.assign(audio_frames * 2u, 0);
         for (std::size_t frame = 0; frame < audio_frames; ++frame) {

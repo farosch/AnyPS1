@@ -387,6 +387,9 @@ void emit_windows_runtime_source(
     source << "#include \"host/BiosEventRuntime.h\"\n"
            << "static anyps1::BiosEventRuntime bios_events;\n";
     source << "#include \"host/HostTiming.h\"\n";
+    source << "#include \"host/DiscLocator.h\"\n";
+    source << "#include \"host/CdRuntime.h\"\n";
+    source << "#include \"host/DeviceRuntime.h\"\n";
     source << "#include \"host/GuestFileRuntime.h\"\n";
     source << "#include \"host/GuestMemoryRuntime.h\"\n";
     source << "#include \"host/NativeRuntimeCore.h\"\n";
@@ -423,64 +426,8 @@ void emit_windows_runtime_source(
 )";
     source << R"(static char cd_manifest_native[262144];
     static char cd_package_root_native[1024];
-    struct CdLocatorExtentNative {
-        uint32_t start_lba;
-        uint32_t sector_count;
-        uint64_t source_offset;
-        uint32_t payload_offset;
-        uint32_t payload_size;
-        uint64_t overhead_offset;
-        uint32_t overhead_stride;
-        char source[256];
-        char overhead[256];
-        uint8_t file_backed;
-    };
-    static CdLocatorExtentNative cd_locator_extents_native[4096];
+    static anyps1::DiscLocatorExtent cd_locator_extents_native[4096];
     static uint32_t cd_locator_count_native;
-    static bool native_find_json_string(
-        const char* text,unsigned size,const char* key,
-        unsigned start,unsigned end,char* output,unsigned capacity){
-        unsigned key_length=0;while(key[key_length])++key_length;
-        for(unsigned position=start;position+key_length<=size&&position<end;++position){
-            bool match=true;
-            for(unsigned index=0;index<key_length;++index)
-                if(text[position+index]!=key[index]){match=false;break;}
-            if(!match)continue;
-            unsigned cursor=position+key_length;
-            while(cursor<size&&cursor<end&&(text[cursor]==' '||text[cursor]=='\t'||text[cursor]=='\r'||text[cursor]=='\n'))++cursor;
-            if(cursor>=size||cursor>=end||text[cursor++]!=':')continue;
-            while(cursor<size&&cursor<end&&(text[cursor]==' '||text[cursor]=='\t'||text[cursor]=='\r'||text[cursor]=='\n'))++cursor;
-            if(cursor>=size||cursor>=end||text[cursor++]!='"')continue;
-            unsigned length=0;
-            while(cursor<size&&cursor<end&&text[cursor]!='"'&&length+1u<capacity)
-                output[length++]=text[cursor++];
-            if(cursor>=size||cursor>=end||text[cursor]!='"')continue;
-            output[length]=0;
-            return true;
-        }
-        return false;
-    }
-    static bool native_find_json_u64(
-        const char* text,unsigned size,const char* key,
-        unsigned start,unsigned end,uint64_t& output){
-        unsigned key_length=0;while(key[key_length])++key_length;
-        for(unsigned position=start;position+key_length<=size&&position<end;++position){
-            bool match=true;
-            for(unsigned index=0;index<key_length;++index)
-                if(text[position+index]!=key[index]){match=false;break;}
-            if(!match)continue;
-            unsigned cursor=position+key_length;
-            while(cursor<size&&cursor<end&&(text[cursor]==' '||text[cursor]=='\t'||text[cursor]=='\r'||text[cursor]=='\n'))++cursor;
-            if(cursor>=size||cursor>=end||text[cursor++]!=':')continue;
-            while(cursor<size&&cursor<end&&(text[cursor]==' '||text[cursor]=='\t'||text[cursor]=='\r'||text[cursor]=='\n'))++cursor;
-            uint64_t parsed=0;bool digits=false;
-            while(cursor<size&&cursor<end&&text[cursor]>='0'&&text[cursor]<='9'){
-                parsed=parsed*10u+(uint64_t)(text[cursor]-'0');++cursor;digits=true;
-            }
-            if(digits){output=parsed;return true;}
-        }
-        return false;
-    }
     static void native_package_directory(const char* manifest_path){
         unsigned length=0;
         while(manifest_path[length]&&length+1u<sizeof(cd_package_root_native)){
@@ -494,66 +441,33 @@ void emit_windows_runtime_source(
     static void native_parse_locator(unsigned size){
         cd_locator_count_native=0;
         uint64_t sector_count=0;
-        if(!native_find_json_u64(cd_manifest_native,size,"\"sectorCount\"",0,size,sector_count))
-            return;
-        const char* marker="\"extents\"";
-        unsigned cursor=0,marker_length=0;while(marker[marker_length])++marker_length;
-        while(cursor+marker_length<size){
-            bool found=true;
-            for(unsigned index=0;index<marker_length;++index)
-                if(cd_manifest_native[cursor+index]!=marker[index]){found=false;break;}
-            if(found){cursor+=marker_length;break;}
-            ++cursor;
+        char parse_error[160];
+        if(!anyps1::parse_disc_locator(
+               cd_manifest_native,size,
+               [&](const anyps1::DiscLocatorExtent& extent){
+                   if(cd_locator_count_native>=4096u)return false;
+                   cd_locator_extents_native[cd_locator_count_native++]=extent;
+                   return true;
+               },
+               sector_count,parse_error,sizeof(parse_error))){
+            cd_locator_count_native=0;
+            write_windows_trace("cd_locator_parse_failed=",sector_count);
         }
-        uint64_t expected=0;
-        while(cursor<size&&cd_locator_count_native<4096u){
-            while(cursor<size&&cd_manifest_native[cursor]!='{')++cursor;
-            if(cursor>=size)break;
-            unsigned start=cursor++,depth=1u;
-            while(cursor<size&&depth){
-                if(cd_manifest_native[cursor]=='{')++depth;
-                if(cd_manifest_native[cursor]=='}')--depth;
-                ++cursor;
-            }
-            if(depth)break;
-            CdLocatorExtentNative& extent=cd_locator_extents_native[cd_locator_count_native];
-            uint64_t start_lba=0,sectors=0,payload_size=0;
-            char kind[16]{};
-            if(!native_find_json_u64(cd_manifest_native,size,"\"startLba\"",start,cursor,start_lba)||
-               !native_find_json_u64(cd_manifest_native,size,"\"sectorCount\"",start,cursor,sectors)||
-               !native_find_json_u64(cd_manifest_native,size,"\"payloadSize\"",start,cursor,payload_size)||
-               !native_find_json_string(cd_manifest_native,size,"\"kind\"",start,cursor,kind,sizeof(kind))||
-               start_lba!=expected||sectors==0u||start_lba+sectors>sector_count)
-                return;
-            uint64_t payload_offset=0,source_offset=0,overhead_offset=0,overhead_stride=0;
-            native_find_json_u64(cd_manifest_native,size,"\"payloadOffset\"",start,cursor,payload_offset);
-            native_find_json_u64(cd_manifest_native,size,"\"sourceOffset\"",start,cursor,source_offset);
-            native_find_json_u64(cd_manifest_native,size,"\"overheadOffset\"",start,cursor,overhead_offset);
-            native_find_json_u64(cd_manifest_native,size,"\"overheadStride\"",start,cursor,overhead_stride);
-            if(!native_find_json_string(cd_manifest_native,size,"\"source\"",start,cursor,extent.source,sizeof(extent.source)))
-                return;
-            extent.overhead[0]=0;
-            if(kind[0]=='f')
-                native_find_json_string(cd_manifest_native,size,"\"overheadSource\"",start,cursor,extent.overhead,sizeof(extent.overhead));
-            extent.start_lba=(uint32_t)start_lba;
-            extent.sector_count=(uint32_t)sectors;
-            extent.source_offset=source_offset;
-            extent.payload_offset=(uint32_t)payload_offset;
-            extent.payload_size=(uint32_t)payload_size;
-            extent.overhead_offset=overhead_offset;
-            extent.overhead_stride=(uint32_t)overhead_stride;
-            extent.file_backed=kind[0]=='f'?1u:0u;
-            if(extent.file_backed&&(extent.payload_size==0u||extent.overhead_stride==0u||extent.overhead[0]==0))
-                return;
-            expected+=sectors;
-            ++cd_locator_count_native;
+    }
+    static bool native_locator_audio(unsigned lba){
+        for(uint32_t index=0;index<cd_locator_count_native;++index){
+            const anyps1::DiscLocatorExtent& extent=
+                cd_locator_extents_native[index];
+            if(lba>=extent.start_lba&&
+               lba<extent.start_lba+extent.sector_count)
+                return extent.audio;
         }
-        if(expected!=sector_count)cd_locator_count_native=0;
+        return false;
     }
     static bool read_cd_sector(unsigned lba,unsigned char* data,unsigned size){
         if(cd_locator_count_native==0u||size!=2048u&&size!=2340u&&size!=2352u)
             return false;
-        CdLocatorExtentNative* extent=0;
+        anyps1::DiscLocatorExtent* extent=0;
         for(uint32_t index=0;index<cd_locator_count_native;++index){
             if(lba>=cd_locator_extents_native[index].start_lba&&
                lba<cd_locator_extents_native[index].start_lba+
@@ -622,7 +536,7 @@ void emit_windows_runtime_source(
             if(!overhead_ok){write_windows_trace("cd_track_overhead_read_failed_lba=",lba);return false;}
         }
         const bool raw_sync=raw_sector[0]==0u&&raw_sector[11]==0u;
-        cd_last_audio_track_native=!raw_sync;
+        cd_last_audio_track_native=native_locator_audio(lba);
         cd_port.next_sector_audio=cd_last_audio_track_native;
         if(raw_sync){
             cd_last_file_native=raw_sector[16];
@@ -634,8 +548,8 @@ void emit_windows_runtime_source(
             cd_last_file_native=cd_last_channel_native=cd_last_mode_native=
                 cd_last_submode_native=cd_last_coding_native=0u;
         }
-        const uint32_t view_offset=size==2352u?0u:size==2340u?12u:
-            cd_last_mode_native==1u?16u:24u;
+        const uint32_t view_offset=
+            anyps1::disc_sector_view_offset(raw_sector,size);
         for(uint32_t index=0;index<size;++index)data[index]=raw_sector[view_offset+index];
         return true;
     }
@@ -645,26 +559,12 @@ static anyps1::XaResamplerState xa_resampler_native;
 static uint32_t queue_native_cd_audio(){
     if(!cd_port.audio_sector_pending||runtime_audio_sector_native==cd_port.next_lba)return 0;
     runtime_audio_sector_native=cd_port.next_lba;
-    uint32_t frames=0;
     static int16_t left[4704]{},right[4704]{};
-    bool xa=cd_port.audio_sector_xa&&
-            cd_port.accepts_audio_sector(
-                cd_port.audio_file,cd_port.audio_channel);
     if(force_cd_audio_native){write_windows_trace("runtime_audio_mode=",cd_last_mode_native);write_windows_trace("runtime_audio_submode=",cd_last_submode_native);write_windows_trace("runtime_audio_coding=",cd_last_coding_native);}
-    if(xa){
-        anyps1::XaAudioFormat format;
-        frames=(uint32_t)anyps1::decode_xa_adpcm_sector_stateful(cd_port.sector,cd_port.staged_size,left,right,4704u,format,xa_decoder_native);
-        frames=(uint32_t)anyps1::resample_audio_stereo_stateful(left,right,frames,format.sample_rate,44100u,4704u,xa_resampler_native);
-    }
-    else if(cd_last_audio_track_native){
-        uint32_t stride=(cd_port.mode&0x80u)?2u:1u;
-        frames=(cd_port.staged_size/4u)/stride;if(frames>735u)frames=735u;
-        for(uint32_t i=0;i<frames;i++){uint32_t offset=i*4u*stride;left[i]=(int16_t)(cd_port.sector[offset]|(cd_port.sector[offset+1u]<<8));right[i]=(int16_t)(cd_port.sector[offset+2u]|(cd_port.sector[offset+3u]<<8));}
-    }
     if(force_cd_audio_native){spu_runtime.control|=0x8000u;if(!spu_runtime.cd_volume_left)spu_runtime.cd_volume_left=0x4000u;if(!spu_runtime.cd_volume_right)spu_runtime.cd_volume_right=0x4000u;if(!spu_runtime.main_volume_left)spu_runtime.main_volume_left=0x4000u;if(!spu_runtime.main_volume_right)spu_runtime.main_volume_right=0x4000u;}
-    if(xa)spu_runtime.submit_xa_audio(left,right,frames);
-    else spu_runtime.submit_cd_audio(left,right,frames);
-    cd_port.release_audio_sector();
+    uint32_t frames=(uint32_t)anyps1::submit_cd_audio_sector(
+        cd_port,spu_runtime,xa_decoder_native,xa_resampler_native,
+        cd_port.sector,cd_port.staged_size,left,right,4704u);
     if(force_cd_audio_native&&cd_last_audio_track_native&&frames>=2u){
         write_windows_trace("runtime_audio_cdda_0=",left[0]&0xffffu);
         write_windows_trace("runtime_audio_cdda_1=",right[0]&0xffffu);
@@ -679,14 +579,14 @@ static uint32_t mix_native_spu_audio(){
         ? anyps1::NativeRuntimeCadence::device_cycles(
               true,host_fast_headless_native)
         : anyps1::NativeRuntimeCadence::presentation_cycles;
-    uint32_t frames=spu_runtime.sample_capacity_for_cycles(cycles);
-    if(frames>735u)frames=735u;
     int16_t left[735]{},right[735]{};
-    uint32_t peak=spu_runtime.mix(left,right,frames,cd_port.muted);
-    if(spu_runtime.irq_asserted)mmio_state[0x70u>>2u]|=0x200u;
+    uint32_t requested_frames=spu_runtime.sample_capacity_for_cycles(cycles);
+    if(requested_frames>735u)requested_frames=735u;
+    uint32_t frames=anyps1::mix_spu_runtime(
+        spu_runtime,cd_port,mmio_state[0x70u>>2u],
+        requested_frames,left,right,735u);
     for(uint32_t frame=0;frame<frames;++frame){runtime_audio_interleaved_native[frame*2u]=left[frame];runtime_audio_interleaved_native[frame*2u+1u]=right[frame];}
     write_windows_trace("runtime_audio_voices=",spu_runtime.active_voice_count());
-    (void)peak;
     return frames;
 }
 )";
@@ -757,36 +657,14 @@ static uint32_t mix_native_spu_audio(){
     source << "#include \"host/MdecPort.h\"\nstatic anyps1::MdecPort mdec;\n";
     source << "#include \"host/GpuRenderer.h\"\n"
            << "static anyps1::Ps1GpuRenderer gpu_renderer;\n";
+    source << "#include \"host/MemoryCard.h\"\n";
     source << "#include \"host/JoyPort.h\"\nstatic anyps1::JoyPort joy_port;\n";
-    source << R"(static uint8_t memory_cards_native[2][anyps1::JoyPort::card_bytes];
+    source << R"(static uint8_t memory_cards_native[2][anyps1::MemoryCardFormat::raw_size];
 static char memory_card_paths_native[2][1024];
-static bool memory_card_savable_native[2];
-static void format_memory_card_native(uint8_t* card){
-    for(uint32_t i=0;i<anyps1::JoyPort::card_bytes;++i)card[i]=0xffu;
-    card[0]='M';card[1]='C';
-    for(uint32_t i=2;i<127u;++i)card[i]=0;
-    uint8_t checksum=0;
-    for(uint32_t i=0;i<127u;++i)checksum^=card[i];
-    card[127]=checksum;
-    for(uint32_t frame=1;frame<16u;++frame){
-        uint32_t offset=frame*128u;
-        for(uint32_t i=0;i<128u;++i)card[offset+i]=0xffu;
-        card[offset]=0xa0u;checksum=0;
-        for(uint32_t i=0;i<127u;++i)checksum^=card[offset+i];
-        card[offset+127]=checksum;
-    }
-    for(uint32_t frame=16;frame<36u;++frame){
-        uint32_t offset=frame*128u;
-        for(uint32_t i=0;i<128u;++i)card[offset+i]=0;
-        card[offset]=card[offset+1]=card[offset+2]=card[offset+3]=0xffu;
-        card[offset+8]=card[offset+9]=0xffu;checksum=0;
-        for(uint32_t i=0;i<127u;++i)checksum^=card[offset+i];
-        card[offset+127]=checksum;
-    }
-    for(uint32_t i=36u*128u;i<56u*128u;++i)card[i]=0;
-}
+static anyps1::MemoryCardState memory_card_states_native[2];
 static bool save_memory_card_native(uint32_t slot){
-    if(slot>=2u||!memory_card_savable_native[slot])return false;
+    if(slot>=2u)return false;
+    if(memory_card_states_native[slot].save_action()==anyps1::MemoryCardSaveAction::None)return true;
     char temporary[1028];
     uint32_t index=0;
     while(memory_card_paths_native[slot][index]&&index<1022u){
@@ -796,17 +674,19 @@ static bool save_memory_card_native(uint32_t slot){
     void* file=CreateFileA(temporary,0x40000000u,0,0,2u,0x80,0);
     if(file==(void*)-1)return false;
     uint32_t count=0;
-    bool ok=WriteFile(file,memory_cards_native[slot],anyps1::JoyPort::card_bytes,&count,0)&&count==anyps1::JoyPort::card_bytes;
+    bool ok=WriteFile(file,memory_cards_native[slot],anyps1::MemoryCardFormat::raw_size,&count,0)&&count==anyps1::MemoryCardFormat::raw_size;
     CloseHandle(file);
     if(!ok){DeleteFileA(temporary);return false;}
     if(!MoveFileExA(temporary,memory_card_paths_native[slot],1u|8u)){
         DeleteFileA(temporary);return false;
     }
+    memory_card_states_native[slot].save_completed();
     return true;
 }
 static bool load_memory_cards_native(){
     for(uint32_t slot=0;slot<2u;++slot){
-        format_memory_card_native(memory_cards_native[slot]);
+        memory_card_states_native[slot].begin_open();
+        anyps1::MemoryCardFormat::initialize(memory_cards_native[slot]);
         const char* variable=slot==0?"ANYPS1_MEMORY_CARD_1":"ANYPS1_MEMORY_CARD_2";
         const char* readonly_variable=slot==0?"ANYPS1_MEMORY_CARD_1_READONLY":"ANYPS1_MEMORY_CARD_2_READONLY";
         char readonly_value[2];bool readonly=GetEnvironmentVariableA(readonly_variable,readonly_value,sizeof(readonly_value))!=0;
@@ -821,23 +701,26 @@ static bool load_memory_cards_native(){
             file=CreateFileA(memory_card_paths_native[slot],0xc0000000u,0,0,1u,0x80,0);
             if(file==(void*)-1){write_windows_trace("memory_card_open_failed_slot=",slot);return false;}
             uint32_t count=0;
-            if(!WriteFile(file,memory_cards_native[slot],anyps1::JoyPort::card_bytes,&count,0)||count!=anyps1::JoyPort::card_bytes){CloseHandle(file);return false;}
+            if(!WriteFile(file,memory_cards_native[slot],anyps1::MemoryCardFormat::raw_size,&count,0)||count!=anyps1::MemoryCardFormat::raw_size){CloseHandle(file);return false;}
         }else{
             uint32_t high=0u;
             uint32_t low=GetFileSize(file,&high);
-            if(high!=0u||low!=anyps1::JoyPort::card_bytes){CloseHandle(file);write_windows_trace("memory_card_size_invalid_slot=",slot);return false;}
+            if(anyps1::MemoryCardFormat::open_action(true,((uint64_t)high<<32u)|low)!=anyps1::MemoryCardOpenAction::Load){CloseHandle(file);write_windows_trace("memory_card_size_invalid_slot=",slot);return false;}
             uint32_t count=0;
-            if(!ReadFile(file,memory_cards_native[slot],anyps1::JoyPort::card_bytes,&count,0)||count!=anyps1::JoyPort::card_bytes){CloseHandle(file);return false;}
+            if(!ReadFile(file,memory_cards_native[slot],anyps1::MemoryCardFormat::raw_size,&count,0)||count!=anyps1::MemoryCardFormat::raw_size){CloseHandle(file);return false;}
         }
         CloseHandle(file);
-        memory_card_savable_native[slot]=!readonly;
+        memory_card_states_native[slot].opened(true);
+        memory_card_states_native[slot].set_writable(!readonly);
         joy_port.attach_card(slot,memory_cards_native[slot],true,!readonly);
     }
     return true;
 }
 static void flush_memory_cards_native(){
     for(uint32_t slot=0;slot<2u;++slot){
-        if(joy_port.take_card_dirty(slot)&&!save_memory_card_native(slot)){
+        if(joy_port.take_card_dirty(slot))
+            (void)memory_card_states_native[slot].mark_dirty();
+        if(memory_card_states_native[slot].save_action()==anyps1::MemoryCardSaveAction::AtomicReplace&&!save_memory_card_native(slot)){
             write_windows_trace("memory_card_save_failed_slot=",slot);
             native_exit(18u);
         }
@@ -1168,38 +1051,29 @@ static void flush_memory_cards_native(){
             dma_runtime.complete(2u,mmio_state[0x70u>>2u]);
         return 0;
     }
+static uint32_t device_vblank_count_native;
 static int service_gpu_timing_native(uint32_t cycles){
-    uint32_t vblank_edges=gpu_renderer.tick(cycles);
-    timer_runtime.tick(cycles,mmio_state[0x70u>>2u],
-        gpu_renderer.last_hblank_edges,
-        gpu_renderer.last_dot_clock_edges);
-    for(uint32_t edge=0;edge<vblank_edges;++edge){
-        mmio_state[0x70u>>2u]|=1u;
-        bios_events.deliver_event(0xf0000003u,0x20u);
-        bios_events.deliver_event(0xf2000003u,0x02u);
-    }
-    int dma_status=service_gpu_dma_native();
-    return dma_status;
+    return anyps1::advance_device_runtime(
+        gpu_renderer,timer_runtime,joy_port,bios_events,
+        mmio_state[0x70u>>2u],cycles,device_vblank_count_native,
+        service_gpu_dma_native,
+        [](uint32_t spec){
+            bios_events.deliver_event(0xf0000011u,spec);
+            bios_events.deliver_event(0xf4000001u,spec);
+        });
 }
 static uint32_t native_device_cycle_debt;
 int service_instruction_cycle_native(){
     native_device_cycle_debt += 1u;
-    if(native_device_cycle_debt < 256u)return 0;
+    if(native_device_cycle_debt <
+       anyps1::NativeRuntimeCadence::host_slice_cycles)return 0;
     const uint32_t cycles=native_device_cycle_debt;
     native_device_cycle_debt=0u;
-    joy_port.tick(cycles,mmio_state[0x70u>>2u]);
     flush_memory_cards_native();
-    deliver_card_events_native();
-    uint32_t previous_cd_flags=cd_port.flags;
-    cd_port.advance(mmio_state[0x70u>>2u],cycles);
-    if(cd_port.flags!=previous_cd_flags&&cd_port.flags)
-        bios_events.deliver_cd_interrupt(cd_port.flags);
-    previous_cd_flags=cd_port.flags;
-    const int cd_status=cd_port.advance_read_timed(
-        cycles,mmio_state[0x70u>>2u],read_cd_sector);
+    const int cd_status=anyps1::advance_cd_runtime(
+        cd_port,bios_events,mmio_state[0x70u>>2u],cycles,
+        native_locator_audio(cd_port.next_lba),true,read_cd_sector);
     if(cd_status)return cd_status;
-    if(cd_port.flags!=previous_cd_flags&&cd_port.flags)
-        bios_events.deliver_cd_interrupt(cd_port.flags);
     if(scripted_cross_native){
         const uint32_t previous_controller_state=controller_state_native;
         ++scripted_controller_frames_native;
@@ -1243,19 +1117,13 @@ static void restore_bios_event_callback_context(){
     pc=resume;next_pc=resume+4u;pending_target=0u;delay_remaining=0u;
 }
 static bool is_bios_target(uint32_t target){
-    if(target==0xa0u||target==0xb0u||target==0xc0u)return true;
-    const uint32_t low=target&0x00ffffffu;
-    return (low<=0xffu||(low>=0x1000u&&low<0x1400u&&(low&3u)==0u))&&
-        ((target&0xff000000u)==0xa0000000u||
-        (target&0xff000000u)==0xb0000000u||(target&0xff000000u)==0xc0000000u);
+    return anyps1::identify_ps1_bios_target(target,regs[9]).recognized;
 }
 static uint32_t bios_vector(uint32_t target){
-    return target<0x100u?target:target>>24;
+    return anyps1::identify_ps1_bios_target(target,regs[9]).vector;
 }
 static uint32_t bios_function(uint32_t target){
-    if(target<0x100u)return regs[9];
-    const uint32_t low=target&0x00ffffffu;
-    return low>=0x1000u?(low-0x1000u)>>2u:low;
+    return anyps1::identify_ps1_bios_target(target,regs[9]).function;
 }
 static uint32_t canonical_program_target(uint32_t target){
     const uint32_t physical=target&0x1fffffffu;
@@ -1340,21 +1208,18 @@ static bool guest_file_path(uint32_t address,char* path,unsigned capacity){
 }
 static bool open_guest_file(uint32_t address,uint32_t& result){
     char path[512];
-    if(!guest_file_path(address,path,sizeof(path)))return false;
-    char* basename=path;
-    char* bin_path=path;
-    for(char* cursor=path;*cursor;++cursor){
-        if(*cursor=='\\'||*cursor=='/'){basename=cursor+1;}
-        char a=(cursor-path)>=3u?cursor[-3]:0;
-        char b=(cursor-path)>=2u?cursor[-2]:0;
-        char c=(cursor-path)>=1u?cursor[-1]:0;
-        if((cursor-path)>=3u&&(a=='b'||a=='B')&&
-           (b=='i'||b=='I')&&(c=='n'||c=='N')&&
-           (*cursor=='\\'||*cursor=='/'))bin_path=cursor+1;
+    if(!guest_file_path(address,path,sizeof(path))){
+        result=anyps1::GuestFileRuntime::normalize_result(-1);
+        return true;
     }
-    const char* candidates[]={bin_path,basename};
+    anyps1::GuestFileRuntime::ResolutionCandidate candidates[3]{};
+    const size_t candidate_count=
+        anyps1::GuestFileRuntime::resolution_candidates(
+            path,candidates,sizeof(candidates)/sizeof(candidates[0]));
     void* handle=(void*)-1;
-    for(const char* candidate:candidates){
+    for(size_t candidate_index=0;candidate_index<candidate_count;
+        ++candidate_index){
+        const char* candidate=candidates[candidate_index].path;
         char executable_path[1024];
         if(module_disc_path(executable_path,sizeof(executable_path),
                             "game.anyps1\\",candidate)){
@@ -1367,7 +1232,10 @@ static bool open_guest_file(uint32_t address,uint32_t& result){
             if(handle!=(void*)-1)break;
         }
     }
-    if(handle==(void*)-1){result=0xffffffffu;return true;}
+    if(handle==(void*)-1){
+        result=anyps1::GuestFileRuntime::normalize_result(-1);
+        return true;
+    }
     for(unsigned slot=3u;slot<256u;++slot){
         if(!native_file_handles[slot]){
             native_file_handles[slot]=handle;
@@ -1375,43 +1243,80 @@ static bool open_guest_file(uint32_t address,uint32_t& result){
             return true;
         }
     }
-    CloseHandle(handle);result=0xffffffffu;return true;
+    CloseHandle(handle);
+    result=anyps1::GuestFileRuntime::normalize_result(-1);
+    return true;
 }
 static bool read_guest_file(uint32_t handle,uint32_t address,uint32_t size,uint32_t& result){
-    if(handle>=256u||!native_file_handles[handle])return false;
-    if(!anyps1::GuestMemoryRuntime::normalize_span(
+    if(handle>=256u||!native_file_handles[handle]){
+        result=anyps1::GuestFileRuntime::normalize_result(-1);
+        return true;
+    }
+    if(!anyps1::GuestFileRuntime::normalize_buffer(
            address,size,sizeof(ram),address)){
-        result=0xffffffffu;return true;
+        result=anyps1::GuestFileRuntime::normalize_result(-1);
+        return true;
     }
     uint32_t bytes=0;
-    result=ReadFile(native_file_handles[handle],(uint8_t*)ram+address,size,&bytes,0)?bytes:0xffffffffu;
+    result=ReadFile(native_file_handles[handle],(uint8_t*)ram+address,size,&bytes,0)
+        ? bytes : anyps1::GuestFileRuntime::normalize_result(-1);
     return true;
 }
 static bool write_guest_file(uint32_t handle,uint32_t address,uint32_t size,uint32_t& result){
     uint32_t physical=0u;
     if(!anyps1::GuestFileRuntime::normalize_buffer(address,size,sizeof(ram),physical)){
-        result=0xffffffffu;return true;
+        result=anyps1::GuestFileRuntime::normalize_result(-1);
+        return true;
     }
     if(anyps1::GuestFileRuntime::is_standard_output(handle)){
         uint32_t bytes=0;
         void* output=GetStdHandle(handle==1u?0xfffffff5u:0xfffffff4u);
-        result=WriteFile(output,(const uint8_t*)ram+physical,size,&bytes,0)?bytes:0xffffffffu;
+        result=WriteFile(output,(const uint8_t*)ram+physical,size,&bytes,0)
+            ? bytes : anyps1::GuestFileRuntime::normalize_result(-1);
         return true;
     }
-    if(handle>=256u||!native_file_handles[handle])return false;
+    if(handle>=256u||!native_file_handles[handle]){
+        result=anyps1::GuestFileRuntime::normalize_result(-1);
+        return true;
+    }
     uint32_t bytes=0;
-    result=WriteFile(native_file_handles[handle],(const uint8_t*)ram+physical,size,&bytes,0)?bytes:0xffffffffu;
+    result=WriteFile(native_file_handles[handle],(const uint8_t*)ram+physical,size,&bytes,0)
+        ? bytes : anyps1::GuestFileRuntime::normalize_result(-1);
     return true;
 }
 static bool seek_guest_file(uint32_t handle,uint32_t offset,uint32_t method,uint32_t& result){
-    if(handle>=256u||!native_file_handles[handle])return false;
-    result=SetFilePointer(native_file_handles[handle],(int32_t)offset,0,method&3u);
+    if(handle>=256u||!native_file_handles[handle]){
+        result=anyps1::GuestFileRuntime::normalize_result(-1);
+        return true;
+    }
+    const uint32_t value=
+        SetFilePointer(native_file_handles[handle],(int32_t)offset,0,method&3u);
+    result=value;
     return true;
 }
 static bool close_guest_file(uint32_t handle,uint32_t& result){
-    if(handle>=256u||!native_file_handles[handle])return false;
-    CloseHandle(native_file_handles[handle]);native_file_handles[handle]=0;
-    result=0;return true;
+    if(handle>=256u||!native_file_handles[handle]){
+        result=anyps1::GuestFileRuntime::normalize_result(-1);
+        return true;
+    }
+    result=CloseHandle(native_file_handles[handle])
+        ? 0u : anyps1::GuestFileRuntime::normalize_result(-1);
+    native_file_handles[handle]=0;
+    return true;
+}
+static bool execute_guest_file_service(
+    anyps1::Ps1BiosDispatch dispatch,uint32_t& result){
+    if(dispatch==anyps1::Ps1BiosDispatch::FileOpen)
+        return open_guest_file(regs[4],result);
+    if(dispatch==anyps1::Ps1BiosDispatch::FileSeek)
+        return seek_guest_file(regs[4],regs[5],regs[6],result);
+    if(dispatch==anyps1::Ps1BiosDispatch::FileRead)
+        return read_guest_file(regs[4],regs[5],regs[6],result);
+    if(dispatch==anyps1::Ps1BiosDispatch::FileWrite)
+        return write_guest_file(regs[4],regs[5],regs[6],result);
+    if(dispatch==anyps1::Ps1BiosDispatch::FileClose)
+        return close_guest_file(regs[4],result);
+    return false;
 }
 static bool load_guest_executable(
     uint32_t path_address,uint32_t stack_base,uint32_t stack_offset,
@@ -1422,22 +1327,18 @@ static bool load_guest_executable(
     uint8_t header[2048]{};
     uint32_t bytes=0;
     if(!ReadFile(native_file_handles[handle],header,sizeof(header),&bytes,0)||
-       bytes!=sizeof(header)||header[0]!='P'||header[1]!='S'||
-       header[2]!='-'||header[3]!='X'||header[4]!=' '||
-       header[5]!='E'||header[6]!='X'||header[7]!='E')
+       bytes!=sizeof(header))
         {CloseHandle(native_file_handles[handle]);native_file_handles[handle]=0;return false;}
-    entry=*(uint32_t*)(header+0x10u);
-    gp=*(uint32_t*)(header+0x14u);
-    uint32_t load=*(uint32_t*)(header+0x18u)&0x1fffffffu;
-    uint32_t size=*(uint32_t*)(header+0x1cu);
-    uint32_t header_sp=*(uint32_t*)(header+0x30u)+*(uint32_t*)(header+0x34u);
-    sp=stack_base?(stack_base+stack_offset):header_sp;
-    if(!size||size%4u||load>=sizeof(ram)||size>sizeof(ram)-load||
-       entry<(load|0x80000000u)||entry>=(load|0x80000000u)+size||
-       (entry&3u)!=0u){
+    anyps1::GuestFileRuntime::ExecutableHeader parsed{};
+    if(!anyps1::GuestFileRuntime::parse_executable_header(
+           header,sizeof(header),sizeof(ram),parsed)){
         CloseHandle(native_file_handles[handle]);native_file_handles[handle]=0;return false;
     }
-    const bool read=ReadFile(native_file_handles[handle],(uint8_t*)ram+load,size,&bytes,0)&&bytes==size;
+    entry=parsed.entry;gp=parsed.gp;
+    sp=stack_base?(stack_base+stack_offset):parsed.stack_pointer;
+    const bool read=ReadFile(
+        native_file_handles[handle],(uint8_t*)ram+parsed.load_address,
+        parsed.file_size,&bytes,0)&&bytes==parsed.file_size;
     if(!close_guest_file(handle,result)||!read)return false;
     return true;
 }
@@ -1465,6 +1366,8 @@ static bool compare_guest_strings_unbounded(
     return compare_guest_strings(first,second,sizeof(ram),result);
 }
 static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
+    const anyps1::Ps1BiosExecutionPlan execution_plan=
+        anyps1::build_ps1_bios_execution_plan(vector,function);
     if(trace_bios_events_native||native_contains(trace_categories_native,"bios")){
         write_windows_trace("runtime_bios_call_vector=",vector);
         write_windows_trace("runtime_bios_call_function=",function);
@@ -1497,20 +1400,10 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         native_exit(17u);
     }
     write_windows_trace("runtime_pad_milestone_init=",regs[4]);
-    if(vector==0xa0u&&function==0x00u){
-        if(!open_guest_file(regs[4],regs[2]))regs[2]=0xffffffffu;
-        next_pc=resume;delay_remaining=0;return;
-    }else if(vector==0xa0u&&function==0x01u){
-        if(!seek_guest_file(regs[4],regs[5],regs[6],regs[2]))regs[2]=0xffffffffu;
-        next_pc=resume;delay_remaining=0;return;
-    }else if(vector==0xa0u&&function==0x02u){
-        if(!read_guest_file(regs[4],regs[5],regs[6],regs[2]))regs[2]=0xffffffffu;
-        next_pc=resume;delay_remaining=0;return;
-    }else if(vector==0xa0u&&function==0x03u){
-        if(!write_guest_file(regs[4],regs[5],regs[6],regs[2]))regs[2]=0xffffffffu;
-        next_pc=resume;delay_remaining=0;return;
-    }else if(vector==0xa0u&&function==0x04u){
-        if(!close_guest_file(regs[4],regs[2]))regs[2]=0xffffffffu;
+    if(execution_plan.dispatch>=anyps1::Ps1BiosDispatch::FileOpen&&
+       execution_plan.dispatch<=anyps1::Ps1BiosDispatch::FileClose){
+        if(!execute_guest_file_service(execution_plan.dispatch,regs[2]))
+            regs[2]=vector==0xa0u?0xffffffffu:0u;
         next_pc=resume;delay_remaining=0;return;
     }else if(vector==0xa0u&&function==0x13u){
         uint32_t* context=jump_buffer(regs[4]);
@@ -1635,26 +1528,6 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         pending_target=0;delay_remaining=0;
         next_pc=entry;regs[0]=0;
         return;
-    }else if(vector==0xb0u&&function==0x32u){
-        if(open_guest_file(regs[4],regs[2])){
-            next_pc=resume;delay_remaining=0;return;
-        }
-    }else if(vector==0xb0u&&function==0x33u){
-        if(seek_guest_file(regs[4],regs[5],regs[6],regs[2])){
-            next_pc=resume;delay_remaining=0;return;
-        }
-    }else if(vector==0xb0u&&function==0x34u){
-        if(read_guest_file(regs[4],regs[5],regs[6],regs[2])){
-            next_pc=resume;delay_remaining=0;return;
-        }
-    }else if(vector==0xb0u&&function==0x35u){
-        if(write_guest_file(regs[4],regs[5],regs[6],regs[2])){
-            next_pc=resume;delay_remaining=0;return;
-        }
-    }else if(vector==0xb0u&&function==0x36u){
-        if(close_guest_file(regs[4],regs[2])){
-            next_pc=resume;delay_remaining=0;return;
-        }
     }else if(vector==0xb0u&&(function==0x56u||function==0x57u)){
         regs[2]=bios_tables.initialize(
             function==0x56u?0xc0u:0xb0u,ram,sizeof(ram)/sizeof(ram[0]));
@@ -1704,11 +1577,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         }else if(function==0x50u){joy_port.bios_allow_new();regs[2]=0;}
         else if(function==0x5cu)regs[2]=joy_port.bios_status(regs[4]&1u);
         else regs[2]=joy_port.bios_wait(regs[4]&1u);
-    }else if(vector==0xb0u&&(function==0x32u||function==0x33u||function==0x34u||function==0x35u||function==0x36u||function==0x37u||function==0x45u)){
-        regs[2]=0;
-    }else if(vector==0xb0u&&(function==0x12u||function==0x13u||function==0x14u||function==0x15u||function==0x16u)){
-        regs[2]=0;
-    }else if(vector==0xb0u&&(function==0x02u||function==0x04u||function==0x05u)){
+    }else if(execution_plan.dispatch==anyps1::Ps1BiosDispatch::Noop){
         regs[2]=0;
     }else if(vector==0xc0u&&
              anyps1::build_ps1_bios_execution_plan(vector,function).effect==
@@ -1718,8 +1587,6 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             native_exit(17u);
         }
         bios_events={};
-        regs[2]=0;
-    }else if(vector==0xc0u&&function==0x0au){
         regs[2]=0;
     }else     if(vector==0xb0u&&(function>=0x07u&&function<=0x0du)){
         regs[2]=function==0x07u
@@ -1814,7 +1681,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "return;\n";
     source << "case 15:\n";
     source << "{uint32_t vector=is_bios_target(target)?bios_vector(target):0u;if(vector){if((word>>26)==3u)regs[31]=address+8u;execute_windows_delay_slot(address+4u);finish_bios_call(vector,bios_function(target),regs[31]);return;}}\n";
-    source << "if(target>=0x32u&&target<=0x36u){if((word>>26)==3)regs[31]=address+8u;uint32_t result=0xffffffffu;if(target==0x32u)open_guest_file(regs[4],result);else if(target==0x33u)seek_guest_file(regs[4],regs[5],regs[6],result);else if(target==0x34u)read_guest_file(regs[4],regs[5],regs[6],result);else if(target==0x35u)write_guest_file(regs[4],regs[5],regs[6],result);else close_guest_file(regs[4],result);regs[2]=result;pending_target=address+8u;delay_remaining=2u;return;}\n";
+    source << "{const auto file_plan=anyps1::build_ps1_bios_execution_plan(0xb0u,target);if(file_plan.dispatch>=anyps1::Ps1BiosDispatch::FileOpen&&file_plan.dispatch<=anyps1::Ps1BiosDispatch::FileClose){if((word>>26)==3)regs[31]=address+8u;uint32_t result=0xffffffffu;execute_guest_file_service(file_plan.dispatch,result);regs[2]=result;pending_target=address+8u;delay_remaining=2u;return;}}\n";
     source << "if((word>>26)==3){regs[31]=address+8u;if(target<0x100u||target>=0x80010000u){anyps1_host_loop_trace_guest_call(address,target,regs[31]);pending_target=target;delay_remaining=2u;}else{write_windows_trace(\"invalid_static_jal_target=\",target);native_exit(17u);}}else if(target<0x100u||target>=0x80010000u){pending_target=target;delay_remaining=2u;}else{write_windows_trace(\"invalid_static_jal_target=\",target);native_exit(17u);}\n";
     source << "return;\n";
     source << "case 16:\n";
@@ -1822,7 +1689,6 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "{uint32_t target=regs[rs];if(rs==31u)anyps1_host_loop_trace_guest_return(address,target);trace_source_pc=address;trace_target_register=rs;trace_target_value=target;trace_stack_depth=native_call_depth;write_windows_trace(\"jr_source_pc=\",address);write_windows_trace(\"jr_target_register=\",rs);write_windows_trace(\"jr_target_value=\",target);write_windows_trace(\"jr_stack_depth=\",native_call_depth);}\n";
     source << "{uint32_t target=regs[rs];if(target==bios_event_callback_return){if(!continue_pending_bios_event_callback())restore_bios_event_callback_context();return;}}\n";
     source << "{uint32_t target=regs[rs];uint32_t vector=is_bios_target(target)?bios_vector(target):0u;if(vector){execute_windows_delay_slot(address+4u);finish_bios_call(vector,bios_function(target),regs[31]);return;} }\n";
-    source << "{uint32_t target=regs[rs];uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(vector==0xA0u){uint32_t function=regs[9],result=0xffffffffu;if(function==0x00u)open_guest_file(regs[4],result);else if(function==0x01u)seek_guest_file(regs[4],regs[5],regs[6],result);else if(function==0x02u)read_guest_file(regs[4],regs[5],regs[6],result);else if(function==0x03u)write_guest_file(regs[4],regs[5],regs[6],result);else if(function==0x04u)close_guest_file(regs[4],result);else native_exit(17u);regs[2]=result;pending_target=address+8u;delay_remaining=2u;return;}}\n";
     source << "{uint32_t target=regs[rs];trace_source_pc=address;trace_target_register=rs;trace_target_value=target;trace_stack_depth=native_call_depth;execute_windows_delay_slot(address+4u);uint32_t vector=target<0x100u?target:(target&0xFF000000u)>>24u;if(target==0u||(target>=0x00200000u&&target<0x80010000u)){write_windows_trace(\"runtime_error_invalid_jr_pc=\",address);write_windows_trace(\"runtime_error_invalid_jr_target=\",target);write_windows_trace(\"runtime_error_invalid_jr_register=\",rs);write_windows_trace(\"runtime_error_invalid_jr_stack_depth=\",native_call_depth);native_exit(17u);}if(vector==0xB0u||vector==0xC0u){uint32_t function=regs[9];if(host_bios_supported(vector,function)){regs[2]=0u;pending_target=address+8u;delay_remaining=2u;}else{write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",function);native_exit(17u);}}else if(vector==0xA0u){write_windows_trace(\"bios_pc=\",address);write_windows_trace(\"unsupported_bios_vector=\",vector);write_windows_trace(\"unsupported_bios_function=\",regs[9]);native_exit(17u);}else{pending_target=target;next_pc=target;delay_remaining=0u;}return;}\n";
     source << "return;\n";
     source << "case 17:\n";
@@ -2238,7 +2104,7 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     source << "write_windows_trace(\"runtime_pc=\",pc);write_windows_trace(\"runtime_next_pc=\",next_pc);write_windows_trace(\"runtime_stack_depth=\",native_call_depth);write_windows_trace(\"runtime_steps=\",(uint32_t)(steps+1));write_windows_trace(\"runtime_dma=\",dma_runtime.dma_write_count);write_windows_trace(\"runtime_dma_source=\",dma_source_native);write_windows_trace(\"runtime_dma_bcr=\",dma_bcr_native);write_windows_trace(\"runtime_dma_chcr=\",dma_chcr_native);write_windows_trace(\"runtime_dma_count=\",dma_count_native);write_windows_trace(\"runtime_gpu=\",gpu_counter_native);write_windows_trace(\"runtime_gpu_vram=\",gpu_vram_write_count_native);write_windows_trace(\"runtime_vram_nonzero=\",runtime_vram_nonzero_native);write_windows_trace(\"runtime_vram_checksum=\",runtime_vram_checksum_native);write_windows_trace(\"runtime_display=\",(gpu_display_y_native<<16u)|gpu_display_x_native);write_windows_trace(\"runtime_display_size=\",(gpu_display_height_native<<16u)|gpu_display_width_native);write_windows_trace(\"runtime_cd=\",cd_counter_native);write_windows_trace(\"runtime_spu=\",spu_counter_native);\n";
     source << "if(scripted_cross_native){write_windows_trace(\"runtime_pad_scripted_cross_frames=\",scripted_controller_frames_native);write_windows_trace(\"runtime_pad_controller_state=\",controller_state_native);}\n";
     source << "int pad_update_status=pad_runtime.update((uint8_t*)ram,controller_state_native);if(pad_update_status){write_windows_trace(\"runtime_pad_update_error=\",(uint32_t)pad_update_status);native_exit(17u);}\n";
-    source << "if(headless_native){const uint32_t device_cycles=anyps1::NativeRuntimeCadence::device_cycles(true,host_fast_headless_native);joy_port.tick(device_cycles,mmio_state[0x70u>>2u]);flush_memory_cards_native();deliver_card_events_native();uint32_t previous_cd_flags=cd_port.flags;cd_port.advance(mmio_state[0x70u>>2],device_cycles);if(cd_port.flags!=previous_cd_flags&&cd_port.flags)bios_events.deliver_cd_interrupt(cd_port.flags);previous_cd_flags=cd_port.flags;int cd_read_status=cd_port.advance_read_timed(device_cycles,mmio_state[0x70u>>2],read_cd_sector);if(cd_read_status){write_windows_trace(\"runtime_cd_read_error=\",(uint32_t)cd_read_status);native_exit(17u);}if(cd_port.flags!=previous_cd_flags&&cd_port.flags)bios_events.deliver_cd_interrupt(cd_port.flags);if(service_gpu_timing_native(device_cycles)){write_windows_trace(\"runtime_gpu_dma_error=\",(uint32_t)dma_runtime.dma_channel_chcr[2]);native_exit(17u);}}\n";
+    source << "if(headless_native){const uint32_t device_cycles=anyps1::NativeRuntimeCadence::device_cycles(true,host_fast_headless_native);flush_memory_cards_native();int cd_read_status=anyps1::advance_cd_runtime(cd_port,bios_events,mmio_state[0x70u>>2u],device_cycles,native_locator_audio(cd_port.next_lba),true,read_cd_sector);if(cd_read_status){write_windows_trace(\"runtime_cd_read_error=\",(uint32_t)cd_read_status);native_exit(17u);}if(service_gpu_timing_native(device_cycles)){write_windows_trace(\"runtime_gpu_dma_error=\",(uint32_t)dma_runtime.dma_channel_chcr[2]);native_exit(17u);}}\n";
     source << "(void)queue_native_cd_audio();";
     source << "uint32_t voice_frames_native=mix_native_spu_audio();";
     source << "if(voice_frames_native&&host_audio_native&&SDL_GetAudioStreamQueued(host_audio_native)<176400u&&SDL_PutAudioStreamData(host_audio_native,runtime_audio_interleaved_native,(int)(voice_frames_native*4u))==0)native_exit(18u);\n";

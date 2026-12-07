@@ -26,6 +26,47 @@ add_library(anyps1_executable
     executable/PeWriter.cpp
 )
 
+find_program(ANYPS1_CLANGXX clang++ REQUIRED)
+find_program(ANYPS1_DLLTOOL llvm-dlltool REQUIRED)
+set(ANYPS1_PE_SUPPORT_DIR ${CMAKE_BINARY_DIR}/pe-support)
+file(MAKE_DIRECTORY ${ANYPS1_PE_SUPPORT_DIR})
+set(ANYPS1_PE_LOG_OBJECT ${ANYPS1_PE_SUPPORT_DIR}/StructuredLog.obj)
+set(ANYPS1_PE_KERNEL32_LIB ${ANYPS1_PE_SUPPORT_DIR}/kernel32.lib)
+set(ANYPS1_PE_SDL3_LIB ${ANYPS1_PE_SUPPORT_DIR}/sdl3.lib)
+add_custom_command(
+    OUTPUT ${ANYPS1_PE_LOG_OBJECT}
+    COMMAND ${ANYPS1_CLANGXX}
+        --target=x86_64-pc-windows-msvc
+        -std=c++17 -fno-builtin
+        -I ${CMAKE_SOURCE_DIR}/src
+        -c ${CMAKE_SOURCE_DIR}/src/diagnostics/StructuredLog.cpp
+        -o ${ANYPS1_PE_LOG_OBJECT}
+    DEPENDS ${CMAKE_SOURCE_DIR}/src/diagnostics/StructuredLog.cpp
+            ${CMAKE_SOURCE_DIR}/src/diagnostics/StructuredLog.h
+    VERBATIM)
+add_custom_command(
+    OUTPUT ${ANYPS1_PE_KERNEL32_LIB}
+    COMMAND ${ANYPS1_DLLTOOL}
+        -m i386:x86-64
+        -d ${CMAKE_CURRENT_SOURCE_DIR}/executable/pe/kernel32.def
+        -l ${ANYPS1_PE_KERNEL32_LIB}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/executable/pe/kernel32.def
+    VERBATIM)
+add_custom_command(
+    OUTPUT ${ANYPS1_PE_SDL3_LIB}
+    COMMAND ${ANYPS1_DLLTOOL}
+        -m i386:x86-64
+        -d ${CMAKE_CURRENT_SOURCE_DIR}/executable/pe/sdl3.def
+        -l ${ANYPS1_PE_SDL3_LIB}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/executable/pe/sdl3.def
+    VERBATIM)
+add_custom_target(generate_pe_support
+    DEPENDS
+        ${ANYPS1_PE_LOG_OBJECT}
+        ${ANYPS1_PE_KERNEL32_LIB}
+        ${ANYPS1_PE_SDL3_LIB})
+add_dependencies(anyps1_executable generate_pe_support)
+
 target_compile_definitions(anyps1_executable PRIVATE
     ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}"
     ANYPS1_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"

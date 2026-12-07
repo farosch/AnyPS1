@@ -1,4 +1,5 @@
 #include "host/HostStorage.h"
+#include "host/DiscLocator.h"
 
 #include <algorithm>
 #include <array>
@@ -115,88 +116,46 @@ bool NativeFileRuntime::close(int handle, std::string& error)
     return true;
 }
 
-namespace {
-void set_memory_card_frame_checksum(
-    std::vector<std::uint8_t>& card,
-    std::size_t frame)
-{
-    std::uint8_t checksum = 0u;
-    const std::size_t offset = frame * 128u;
-    for (std::size_t byte = 0u; byte < 127u; ++byte) {
-        checksum ^= card[offset + byte];
-    }
-    card[offset + 127u] = checksum;
-}
-
-void format_memory_card(std::vector<std::uint8_t>& card)
-{
-    card.assign(MemoryCardRuntime::card_size, 0xffu);
-    card[0] = 'M';
-    card[1] = 'C';
-    std::fill(card.begin() + 2u, card.begin() + 127u, 0u);
-    set_memory_card_frame_checksum(card, 0u);
-    for (std::size_t frame = 1u; frame < 16u; ++frame) {
-        const std::size_t offset = frame * 128u;
-        std::fill(
-            card.begin() + offset,
-            card.begin() + offset + 128u,
-            0xffu);
-        card[offset] = 0xa0u;
-        card[offset + 8u] = card[offset + 9u] = 0xffu;
-        set_memory_card_frame_checksum(card, frame);
-    }
-    for (std::size_t frame = 16u; frame < 36u; ++frame) {
-        const std::size_t offset = frame * 128u;
-        std::fill(
-            card.begin() + offset,
-            card.begin() + offset + 128u,
-            0u);
-        card[offset] = card[offset + 1u] =
-            card[offset + 2u] = card[offset + 3u] = 0xffu;
-        card[offset + 8u] = card[offset + 9u] = 0xffu;
-        set_memory_card_frame_checksum(card, frame);
-    }
-    std::fill(
-        card.begin() + 36u * 128u,
-        card.begin() + 56u * 128u,
-        0u);
-}
-}
-
 MemoryCardRuntime::MemoryCardRuntime()
 {
     for (std::vector<std::uint8_t>& slot : slots_) {
-        format_memory_card(slot);
+        slot.resize(card_size);
+        MemoryCardFormat::initialize(slot.data());
     }
 }
 
 bool MemoryCardRuntime::open_slot(
     int slot,
     const std::string& file_path,
-    std::string& error)
+    std::string& error,
+    bool read_only)
 {
     if (slot < 0 || slot >= 2) {
         error = "memory card slot is out of range";
         return false;
     }
-    slots_[slot].assign(card_size, 0xffu);
-    format_memory_card(slots_[slot]);
+    MemoryCardFormat::initialize(slots_[slot].data());
     slot_paths_[slot].clear();
-    present_[slot] = false;
-    dirty_[slot] = false;
-    save_enabled_[slot] = false;
-    writable_[slot] = true;
+    states_[slot].begin_open();
     if (file_path.empty()) {
-        present_[slot] = true;
+        states_[slot].opened(false);
+        states_[slot].set_writable(!read_only);
         error.clear();
         return true;
     }
-    std::fstream card(file_path,
-                      std::ios::in | std::ios::out | std::ios::binary);
-    if (!card) {
+    std::fstream writable_card;
+    std::ifstream read_only_card;
+    std::istream* card = &writable_card;
+    if (read_only) {
+        read_only_card.open(file_path, std::ios::binary);
+        card = &read_only_card;
+    } else {
+        writable_card.open(
+            file_path, std::ios::in | std::ios::out | std::ios::binary);
+    }
+    if (!*card) {
         if (std::filesystem::exists(file_path)) {
             error = "memory card file is not readable or writable";
-            present_[slot] = true;
             return false;
         }
         std::ofstream create(file_path, std::ios::binary);
@@ -205,30 +164,29 @@ bool MemoryCardRuntime::open_slot(
             static_cast<std::streamsize>(slots_[slot].size()));
         if (!create) {
             error = "cannot create memory card file";
-            present_[slot] = true;
             return false;
         }
     } else {
-        card.seekg(0, std::ios::end);
-        const std::streamoff size = card.tellg();
-        if (size != static_cast<std::streamoff>(card_size)) {
+        card->seekg(0, std::ios::end);
+        const std::streamoff size = card->tellg();
+        const MemoryCardOpenAction action =
+            MemoryCardFormat::open_action(true, static_cast<std::uint64_t>(size));
+        if (action != MemoryCardOpenAction::Load) {
             error = "memory card file must be exactly 131072 bytes";
-            present_[slot] = true;
             return false;
         }
-        card.seekg(0);
-        card.read(
+        card->seekg(0);
+        card->read(
             reinterpret_cast<char*>(slots_[slot].data()),
             static_cast<std::streamsize>(slots_[slot].size()));
-        if (!card) {
+        if (!*card) {
             error = "memory card file read failed";
-            present_[slot] = true;
             return false;
         }
     }
     slot_paths_[slot] = file_path;
-    present_[slot] = true;
-    save_enabled_[slot] = true;
+    states_[slot].opened(true);
+    states_[slot].set_writable(!read_only);
     error.clear();
     return true;
 }
@@ -241,15 +199,15 @@ bool MemoryCardRuntime::read_block(
     std::string& error)
 {
     if (slot < 0 || slot >= 2 ||
-        !present_[slot] ||
-        block >= 1024u ||
-        size != 128u ||
+        !states_[slot].present ||
+        block >= MemoryCardFormat::block_count ||
+        size != MemoryCardFormat::block_size ||
         data == nullptr) {
         error = "memory card read parameters are invalid";
         return false;
     }
     std::copy_n(
-        slots_[slot].data() + block * 128u,
+        slots_[slot].data() + block * MemoryCardFormat::block_size,
         size,
         data);
     error.clear();
@@ -264,19 +222,19 @@ bool MemoryCardRuntime::write_block(
     std::string& error)
 {
     if (slot < 0 || slot >= 2 ||
-        !present_[slot] ||
-        !writable_[slot] ||
-        block >= 1024u ||
-        size != 128u ||
+        !states_[slot].present ||
+        !states_[slot].writable ||
+        block >= MemoryCardFormat::block_count ||
+        size != MemoryCardFormat::block_size ||
         data == nullptr) {
         error = "memory card write parameters are invalid";
         return false;
     }
     std::uint8_t* destination =
-        slots_[slot].data() + block * 128u;
+        slots_[slot].data() + block * MemoryCardFormat::block_size;
     if (!std::equal(destination, destination + size, data)) {
         std::copy_n(data, size, destination);
-        dirty_[slot] = true;
+        (void)states_[slot].mark_dirty();
     }
     error.clear();
     return true;
@@ -288,7 +246,7 @@ bool MemoryCardRuntime::flush_slot(int slot, std::string& error)
         error = "memory card slot is out of range";
         return false;
     }
-    if (!present_[slot] || !save_enabled_[slot] || !dirty_[slot]) {
+    if (states_[slot].save_action() == MemoryCardSaveAction::None) {
         error.clear();
         return true;
     }
@@ -301,17 +259,21 @@ bool MemoryCardRuntime::flush_slot(int slot, std::string& error)
         static_cast<std::streamsize>(slots_[slot].size()));
     output.close();
     if (!output) {
+        std::error_code cleanup_error;
+        std::filesystem::remove(temporary, cleanup_error);
         error = "memory card temporary save failed";
         return false;
     }
     std::error_code filesystem_error;
     std::filesystem::rename(temporary, path, filesystem_error);
     if (filesystem_error) {
+        std::error_code cleanup_error;
+        std::filesystem::remove(temporary, cleanup_error);
         error = "memory card atomic save failed: " +
             filesystem_error.message();
         return false;
     }
-    dirty_[slot] = false;
+    states_[slot].save_completed();
     error.clear();
     return true;
 }
@@ -326,38 +288,37 @@ bool MemoryCardRuntime::flush_all(std::string& error)
 
 std::uint8_t* MemoryCardRuntime::data(int slot)
 {
-    return slot >= 0 && slot < 2 && present_[slot]
+    return slot >= 0 && slot < 2 && states_[slot].present
         ? slots_[slot].data() : nullptr;
 }
 
 const std::uint8_t* MemoryCardRuntime::data(int slot) const
 {
-    return slot >= 0 && slot < 2 && present_[slot]
+    return slot >= 0 && slot < 2 && states_[slot].present
         ? slots_[slot].data() : nullptr;
 }
 
 bool MemoryCardRuntime::present(int slot) const
 {
-    return slot >= 0 && slot < 2 && present_[slot];
+    return slot >= 0 && slot < 2 && states_[slot].present;
 }
 
 bool MemoryCardRuntime::dirty(int slot) const
 {
-    return slot >= 0 && slot < 2 && dirty_[slot];
+    return slot >= 0 && slot < 2 && states_[slot].dirty;
 }
 
 void MemoryCardRuntime::mark_dirty(int slot)
 {
-    if (slot >= 0 && slot < 2 && present_[slot]) {
-        dirty_[slot] = true;
+    if (slot >= 0 && slot < 2) {
+        (void)states_[slot].mark_dirty();
     }
 }
 
 void MemoryCardRuntime::set_writable(int slot, bool writable)
 {
     if (slot >= 0 && slot < 2) {
-        writable_[slot] = writable;
-        save_enabled_[slot] = save_enabled_[slot] && writable;
+        states_[slot].set_writable(writable);
     }
 }
 
@@ -367,9 +328,7 @@ void MemoryCardRuntime::close_slot(int slot)
         std::string ignored;
         (void)flush_slot(slot, ignored);
         slot_paths_[slot].clear();
-        present_[slot] = false;
-        save_enabled_[slot] = false;
-        dirty_[slot] = false;
+        states_[slot].close();
     }
 }
 
@@ -404,67 +363,7 @@ bool DiscPackageRuntime::open_embedded_disc(
         error = "extracted disc packages require raw 2352-byte mode";
         return false;
     }
-    if (manifest.find("\"version\": 2") == std::string::npos &&
-        manifest.find("\"version\":2") == std::string::npos) {
-        error = "unsupported extracted disc package version";
-        return false;
-    }
     mode2_ = true;
-    const auto parse_u64 =
-        [&](const std::string& key, std::size_t object_start,
-            std::size_t object_end, std::uint64_t& value) {
-            const std::size_t key_position =
-                manifest.find(key, object_start);
-            if (key_position == std::string::npos ||
-                key_position >= object_end) {
-                return false;
-            }
-            const std::size_t colon =
-                manifest.find(':', key_position);
-            if (colon == std::string::npos || colon >= object_end) {
-                return false;
-            }
-            char* end = nullptr;
-            value = std::strtoull(
-                manifest.c_str() + colon + 1u, &end, 10);
-            return end != manifest.c_str() + colon + 1u;
-        };
-    const auto parse_string =
-        [&](const std::string& key, std::size_t object_start,
-            std::size_t object_end, std::string& value) {
-            const std::size_t key_position =
-                manifest.find(key, object_start);
-            if (key_position == std::string::npos ||
-                key_position >= object_end) {
-                return false;
-            }
-            const std::size_t first =
-                manifest.find('"', key_position + key.size());
-            if (first == std::string::npos || first >= object_end) {
-                return false;
-            }
-            const std::size_t last = manifest.find('"', first + 1u);
-            if (last == std::string::npos || last >= object_end) {
-                return false;
-            }
-            value = manifest.substr(first + 1u, last - first - 1u);
-            return true;
-        };
-    std::uint64_t sector_count = 0u;
-    const std::size_t top_level_sector_count =
-        manifest.rfind("\"sectorCount\"");
-    if (top_level_sector_count == std::string::npos ||
-        !parse_u64(
-            "\"sectorCount\"",
-            top_level_sector_count,
-            manifest.size(),
-            sector_count) ||
-        sector_count == 0u ||
-        sector_count > std::numeric_limits<std::uint32_t>::max()) {
-        error = "disc locator has invalid sectorCount";
-        return false;
-    }
-    image_size_ = sector_count * 2352u;
     std::error_code root_error;
     const std::filesystem::path root =
         std::filesystem::canonical(package_root, root_error);
@@ -474,146 +373,69 @@ bool DiscPackageRuntime::open_embedded_disc(
         error = "disc package root is unavailable";
         return false;
     }
-    const std::size_t extents_start = manifest.find("\"extents\"");
-    if (extents_start == std::string::npos) {
-        error = "disc package has no extents";
-        return false;
-    }
-    std::size_t position = extents_start;
-    const std::size_t extents_end =
-        manifest.find(']', extents_start);
-    if (extents_end == std::string::npos) {
-        error = "disc package extents array is unterminated";
-        return false;
-    }
-    std::uint64_t expected_lba = 0u;
-    for (;;) {
-        const std::size_t object_start = manifest.find('{', position);
-        if (object_start == std::string::npos ||
-            object_start >= extents_end) break;
-        std::size_t depth = 1u;
-        std::size_t object_end = object_start + 1u;
-        for (; object_end < manifest.size() && depth != 0u;
-             ++object_end) {
-            if (manifest[object_end] == '{') ++depth;
-            if (manifest[object_end] == '}') --depth;
+    const auto safe_path = [&](const std::string& relative) {
+        const std::filesystem::path requested(relative);
+        if (requested.is_absolute()) return std::filesystem::path{};
+        std::error_code path_error;
+        const std::filesystem::path unresolved =
+            (root / requested).lexically_normal();
+        const auto status =
+            std::filesystem::symlink_status(unresolved, path_error);
+        if (path_error ||
+            std::filesystem::is_symlink(status)) {
+            return std::filesystem::path{};
         }
-        if (depth != 0u) {
-            error = "disc locator extent is malformed";
-            return false;
+        const std::filesystem::path candidate =
+            std::filesystem::canonical(unresolved, path_error);
+        if (path_error) return std::filesystem::path{};
+        const std::filesystem::path relative_path =
+            candidate.lexically_relative(root);
+        if (relative_path.empty() ||
+            *relative_path.begin() == "..") {
+            return std::filesystem::path{};
         }
+        return candidate;
+    };
+    std::uint64_t sector_count = 0u;
+    std::array<char, 256u> parse_error{};
+    const bool parsed = parse_disc_locator(
+        manifest.data(),
+        manifest.size(),
+        [&](const DiscLocatorExtent& parsed_extent) {
         Extent extent;
-        std::uint64_t start_lba = 0u;
-        std::uint64_t extent_sectors = 0u;
-        std::uint64_t payload_offset = 0u;
-        std::uint64_t payload_size = 0u;
-        std::uint64_t source_offset = 0u;
-        std::uint64_t overhead_offset = 0u;
-        std::uint64_t overhead_stride = 0u;
-        std::string source;
-        std::string overhead;
-        const std::size_t extent_index = extents_.size();
-        if (!parse_u64("\"startLba\"", object_start, object_end, start_lba) ||
-            !parse_u64("\"sectorCount\"", object_start, object_end, extent_sectors) ||
-            !parse_u64("\"sourceOffset\"", object_start, object_end, source_offset) ||
-            !parse_u64("\"payloadSize\"", object_start, object_end, payload_size) ||
-            !parse_string("\"kind\"", object_start, object_end, extent.kind) ||
-            !parse_string("\"source\"", object_start, object_end, source)) {
-            error = "disc locator extent " +
-                std::to_string(extent_index) +
-                " is missing a required field";
-            return false;
-        }
-        if (start_lba != expected_lba ||
-            extent_sectors == 0u ||
-            start_lba + extent_sectors > sector_count ||
-            payload_size == 0u ||
-            payload_size > 2352u) {
-            error = "disc locator extent " +
-                std::to_string(extent_index) +
-                " has invalid range or payload geometry: start=" +
-                std::to_string(start_lba) + " expected=" +
-                std::to_string(expected_lba) + " sectors=" +
-                std::to_string(extent_sectors) + " payload=" +
-                std::to_string(payload_size) + " total=" +
-                std::to_string(sector_count);
-            return false;
-        }
-        (void)parse_u64(
-            "\"payloadOffset\"", object_start, object_end, payload_offset);
-        (void)parse_u64(
-            "\"overheadOffset\"", object_start, object_end, overhead_offset);
-        (void)parse_u64(
-            "\"overheadStride\"", object_start, object_end, overhead_stride);
-        (void)parse_string(
-            "\"overheadSource\"", object_start, object_end, overhead);
-        if (extent.kind == "file" &&
-            (overhead.empty() || overhead_stride == 0u ||
-             payload_size + payload_offset > 2352u)) {
-            error = "file-backed disc extent lacks overhead metadata";
-            return false;
-        }
-        if (extent.kind != "file" &&
-            payload_size != 2352u) {
-            error = "raw/audio disc extent must contain 2352-byte sectors";
-            return false;
-        }
-        const auto safe_path = [&](const std::string& relative) {
-            const std::filesystem::path requested(relative);
-            if (requested.is_absolute()) return std::filesystem::path{};
-            std::error_code path_error;
-            const std::filesystem::path unresolved =
-                (root / requested).lexically_normal();
-            const auto status =
-                std::filesystem::symlink_status(unresolved, path_error);
-            if (path_error ||
-                std::filesystem::is_symlink(status)) {
-                return std::filesystem::path{};
-            }
-            const std::filesystem::path candidate =
-                std::filesystem::canonical(unresolved, path_error);
-            if (path_error) return std::filesystem::path{};
-            const std::filesystem::path relative_path =
-                candidate.lexically_relative(root);
-            if (relative_path.empty() ||
-                *relative_path.begin() == "..") {
-                return std::filesystem::path{};
-            }
-            return candidate;
-        };
-        extent.source = safe_path(source);
-        extent.overhead = overhead.empty()
+        extent.kind = parsed_extent.file_backed
+            ? "file"
+            : parsed_extent.audio ? "audio" : "raw";
+        extent.source = safe_path(parsed_extent.source);
+        extent.overhead = parsed_extent.overhead[0] == 0
             ? std::filesystem::path{}
-            : safe_path(overhead);
+            : safe_path(parsed_extent.overhead);
         if (extent.source.empty() ||
             !std::filesystem::is_regular_file(extent.source) ||
-            (!overhead.empty() &&
+            (parsed_extent.overhead[0] != 0 &&
              (extent.overhead.empty() ||
               !std::filesystem::is_regular_file(extent.overhead)))) {
-            error = "disc locator extent " +
-                std::to_string(extent_index) +
-                " source is missing or outside the package: " + source;
             return false;
         }
-        extent.start_lba = static_cast<std::uint32_t>(start_lba);
-        extent.sector_count =
-            static_cast<std::uint32_t>(extent_sectors);
-        extent.source_offset = source_offset;
-        extent.payload_offset =
-            static_cast<std::size_t>(payload_offset);
-        extent.payload_size = static_cast<std::size_t>(payload_size);
-        extent.overhead_offset = overhead_offset;
-        extent.overhead_stride =
-            static_cast<std::size_t>(overhead_stride);
+        extent.start_lba = parsed_extent.start_lba;
+        extent.sector_count = parsed_extent.sector_count;
+        extent.source_offset = parsed_extent.source_offset;
+        extent.payload_offset = parsed_extent.payload_offset;
+        extent.payload_size = parsed_extent.payload_size;
+        extent.overhead_offset = parsed_extent.overhead_offset;
+        extent.overhead_stride = parsed_extent.overhead_stride;
         extents_.push_back(std::move(extent));
-        expected_lba += extent_sectors;
-        position = object_end;
-        if (position >= extents_end) break;
-    }
-    if (expected_lba != sector_count) {
-        error = "disc locator does not cover every sector";
+        return true;
+        },
+        sector_count,
+        parse_error.data(),
+        parse_error.size());
+    if (!parsed) {
+        error = parse_error.data();
+        close_disc();
         return false;
     }
+    image_size_ = sector_count * 2352u;
     tracks_.push_back({
         "data", 1u, 0u, 0u,
         static_cast<std::uint32_t>(sector_count), 2352u, false,
@@ -762,9 +584,7 @@ bool DiscPackageRuntime::read_sector(
         }
     }
     const std::size_t view_offset =
-        size == 2352u ? 0u :
-        size == 2340u ? 12u :
-        raw_sector[15] == 1u ? 16u : 24u;
+        disc_sector_view_offset(raw_sector.data(), size);
     std::memcpy(data, raw_sector.data() + view_offset, size);
     error.clear();
     return true;

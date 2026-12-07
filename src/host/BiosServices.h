@@ -174,10 +174,29 @@ enum class Ps1BiosEffect {
     WriteGpu
 };
 
+enum class Ps1BiosDispatch {
+    Unsupported,
+    Custom,
+    FileOpen,
+    FileSeek,
+    FileRead,
+    FileWrite,
+    FileClose,
+    Noop
+};
+
 struct Ps1BiosExecutionPlan {
     Ps1BiosCallKind kind = Ps1BiosCallKind::Unsupported;
     Ps1BiosEffect effect = Ps1BiosEffect::None;
     uint32_t result_value = 0;
+    Ps1BiosDispatch dispatch = Ps1BiosDispatch::Unsupported;
+};
+
+struct Ps1BiosTargetPlan {
+    bool recognized = false;
+    uint32_t target = 0;
+    uint32_t vector = 0;
+    uint32_t function = 0;
 };
 
 inline bool initialize_ps1_bios_heap(
@@ -219,6 +238,10 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
 Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
     uint32_t vector,
     uint32_t function);
+
+Ps1BiosTargetPlan identify_ps1_bios_target(
+    uint32_t target,
+    uint32_t register_function = 0);
 
 template<class Output,
          class EmitStart,

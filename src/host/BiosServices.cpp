@@ -1,7 +1,60 @@
 #include "host/BiosServices.h"
 
 namespace anyps1 {
-Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
+namespace {
+
+Ps1BiosDispatch classify_ps1_bios_dispatch(
+    Ps1BiosCallKind kind)
+{
+    switch (kind) {
+    case Ps1BiosCallKind::A0FileOpen:
+    case Ps1BiosCallKind::B0FileOpen:
+        return Ps1BiosDispatch::FileOpen;
+    case Ps1BiosCallKind::A0FileSeek:
+    case Ps1BiosCallKind::B0FileSeek:
+        return Ps1BiosDispatch::FileSeek;
+    case Ps1BiosCallKind::A0FileRead:
+    case Ps1BiosCallKind::B0FileRead:
+        return Ps1BiosDispatch::FileRead;
+    case Ps1BiosCallKind::A0FileWrite:
+    case Ps1BiosCallKind::B0FileWrite:
+        return Ps1BiosDispatch::FileWrite;
+    case Ps1BiosCallKind::A0FileClose:
+    case Ps1BiosCallKind::B0FileClose:
+        return Ps1BiosDispatch::FileClose;
+    case Ps1BiosCallKind::A0FlushCache:
+    case Ps1BiosCallKind::A0Printf:
+    case Ps1BiosCallKind::B0Alloc:
+    case Ps1BiosCallKind::B0Free:
+    case Ps1BiosCallKind::B0InitTimer:
+    case Ps1BiosCallKind::B0EnableTimer:
+    case Ps1BiosCallKind::B0DisableTimer:
+    case Ps1BiosCallKind::B0PadInitDirect:
+    case Ps1BiosCallKind::B0PadReceive:
+    case Ps1BiosCallKind::B0Exit:
+    case Ps1BiosCallKind::B0Puts:
+    case Ps1BiosCallKind::B0Rename:
+    case Ps1BiosCallKind::B0EraseCard:
+    case Ps1BiosCallKind::B0Krom2RawAdd:
+    case Ps1BiosCallKind::B0Krom2Offset:
+    case Ps1BiosCallKind::B0GetLastError:
+    case Ps1BiosCallKind::B0GetLastFileError:
+    case Ps1BiosCallKind::B0UnDeliverEvent:
+    case Ps1BiosCallKind::B0ChangeClearPad:
+    case Ps1BiosCallKind::B0CdInit:
+    case Ps1BiosCallKind::B0BuInit:
+    case Ps1BiosCallKind::C0SysEnqIntRP:
+    case Ps1BiosCallKind::C0SysDeqIntRP:
+    case Ps1BiosCallKind::C0ChangeClearRCnt:
+        return Ps1BiosDispatch::Noop;
+    case Ps1BiosCallKind::Unsupported:
+        return Ps1BiosDispatch::Unsupported;
+    default:
+        return Ps1BiosDispatch::Custom;
+    }
+}
+
+Ps1BiosExecutionPlan build_ps1_bios_execution_plan_core(
     uint32_t vector,
     uint32_t function)
 {
@@ -101,6 +154,20 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
         }
         return {plan.kind, Ps1BiosEffect::SetV0, 0u};
     }
+}
+
+}
+
+Ps1BiosExecutionPlan build_ps1_bios_execution_plan(
+    uint32_t vector,
+    uint32_t function)
+{
+    Ps1BiosExecutionPlan plan =
+        build_ps1_bios_execution_plan_core(vector, function);
+    if (plan.kind != Ps1BiosCallKind::Unsupported) {
+        plan.dispatch = classify_ps1_bios_dispatch(plan.kind);
+    }
+    return plan;
 }
 
 Ps1BiosCallPlan map_ps1_bios_call(
@@ -515,17 +582,42 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     }
 }
 
+Ps1BiosTargetPlan identify_ps1_bios_target(
+    uint32_t target,
+    uint32_t register_function)
+{
+    Ps1BiosTargetPlan plan;
+    plan.target = target;
+    if (target == 0xA0u || target == 0xB0u || target == 0xC0u) {
+        plan.recognized = true;
+        plan.vector = target;
+        plan.function = register_function;
+        return plan;
+    }
+
+    const uint32_t vector = (target >> 24u) & 0xFFu;
+    if (vector != 0xA0u && vector != 0xB0u && vector != 0xC0u) {
+        return plan;
+    }
+    const uint32_t low = target & 0x00FFFFFFu;
+    if (low <= 0xFFu) {
+        plan.recognized = true;
+        plan.function = low;
+    } else if (low >= 0x1000u &&
+               low < 0x1400u &&
+               (low & 3u) == 0u) {
+        plan.recognized = true;
+        plan.function = (low - 0x1000u) >> 2u;
+    }
+    if (plan.recognized) plan.vector = vector;
+    return plan;
+}
+
 bool is_supported_bios_vector(uint32_t vector)
 {
-    const uint32_t function =
-        (vector & 0xFF000000u) == 0xA0000000u ||
-        (vector & 0xFF000000u) == 0xB0000000u ||
-        (vector & 0xFF000000u) == 0xC0000000u
-            ? vector & 0xFFu
-            : 0u;
-    const uint32_t vector_id =
-        (vector >> 24) & 0xFFu;
-    return map_ps1_bios_call(vector_id, function).kind !=
-        Ps1BiosCallKind::Unsupported;
+    const Ps1BiosTargetPlan target =
+        identify_ps1_bios_target(vector);
+    return target.recognized &&
+        is_supported_ps1_bios_call(target.vector, target.function);
 }
 }

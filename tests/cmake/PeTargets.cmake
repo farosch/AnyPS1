@@ -276,4 +276,21 @@ set_tests_properties(
         ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
         TIMEOUT 15)
 
+add_test(
+    NAME pe_support_setup
+    COMMAND ${CMAKE_COMMAND} -E true)
+set_tests_properties(pe_support_setup
+    PROPERTIES FIXTURES_SETUP pe_support)
+get_property(anyps1_test_names DIRECTORY PROPERTY TESTS)
+foreach(anyps1_test_name IN LISTS anyps1_test_names)
+    if(anyps1_test_name MATCHES "^pe_"
+       AND NOT anyps1_test_name STREQUAL "pe_support_setup")
+        set_tests_properties(${anyps1_test_name}
+            PROPERTIES FIXTURES_REQUIRED pe_support)
+        set_property(TEST ${anyps1_test_name}
+            APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            "ANYPS1_CACHE_DIR=set:${CMAKE_BINARY_DIR}/pe-test-cache")
+    endif()
+endforeach()
+
 

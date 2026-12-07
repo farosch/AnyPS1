@@ -3,11 +3,13 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "host/MemoryCard.h"
 
 namespace anyps1 {
 
 struct JoyPort {
-    static constexpr unsigned card_bytes = 128u * 1024u;
+    static constexpr unsigned card_bytes =
+        static_cast<unsigned>(MemoryCardFormat::raw_size);
 
     enum class Device {
         None,

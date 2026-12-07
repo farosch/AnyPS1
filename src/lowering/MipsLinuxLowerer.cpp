@@ -27,6 +27,55 @@
 #include <vector>
 
 namespace anyps1 {
+namespace {
+
+void emit_linux_guest_file_service(
+    std::ofstream& output,
+    Ps1BiosDispatch dispatch,
+    bool open_uses_a0_mode)
+{
+    switch (dispatch) {
+    case Ps1BiosDispatch::FileOpen:
+        output << "leaq ram(%rip), %rdi\n";
+        output << "movl 16(%r12), %esi\n";
+        if (open_uses_a0_mode) {
+            output << "movl 20(%r12), %edx\n";
+            output << "andl $1, %edx\n";
+        } else {
+            output << "xorl %edx, %edx\n";
+        }
+        output << "call anyps1_host_loop_guest_file_open\n";
+        break;
+    case Ps1BiosDispatch::FileSeek:
+        output << "movl 16(%r12), %edi\n";
+        output << "movslq 20(%r12), %rsi\n";
+        output << "movl 24(%r12), %edx\n";
+        output << "call anyps1_host_loop_guest_file_seek\n";
+        break;
+    case Ps1BiosDispatch::FileRead:
+        output << "movl 16(%r12), %edi\n";
+        output << "leaq ram(%rip), %rsi\n";
+        output << "movl 20(%r12), %edx\n";
+        output << "movl 24(%r12), %ecx\n";
+        output << "call anyps1_host_loop_guest_file_read\n";
+        break;
+    case Ps1BiosDispatch::FileWrite:
+        output << "movl 16(%r12), %edi\n";
+        output << "leaq ram(%rip), %rsi\n";
+        output << "movl 20(%r12), %edx\n";
+        output << "movl 24(%r12), %ecx\n";
+        output << "call anyps1_host_loop_guest_file_write\n";
+        break;
+    case Ps1BiosDispatch::FileClose:
+        output << "movl 16(%r12), %edi\n";
+        output << "call anyps1_host_loop_guest_file_close\n";
+        break;
+    default:
+        throw std::logic_error("BIOS file dispatch requested for non-file service");
+    }
+}
+
+}
 
 void MipsLinuxLowerer::lower(
     const RelinkOptions& options,
@@ -294,6 +343,8 @@ void MipsLinuxLowerer::lower(
                 source << "movl $" << address + 8 << ", " << 31 * 4 << "(%r12)\n";
                 const Ps1FileCallPlan file_call =
                     map_ps1_file_call(jump_target);
+                const Ps1BiosTargetPlan bios_target =
+                    identify_ps1_bios_target(jump_target);
                 if (file_call.kind != Ps1FileCallKind::Unsupported) {
                     if (file_call.kind == Ps1FileCallKind::Open) {
                         source << "movl 16(%r12), %eax\n";
@@ -358,60 +409,31 @@ void MipsLinuxLowerer::lower(
                         source << "syscall\n";
                         source << "movl %eax, 8(%r12)\n";
                     }
-                } else if (((jump_target & 0xFF000000u) == 0xB0000000u ||
-                            (jump_target & 0xFF000000u) == 0xC0000000u)) {
-                    const std::uint32_t low =
-                        jump_target & 0x00FFFFFFu;
-                    if (low >= BiosTableRuntime::bios_stub_vector_offset) {
-                        source << "movl $"
-                               << ((low -
-                                    BiosTableRuntime::bios_stub_vector_offset) /
-                                   4u)
-                               << ", %eax\n";
-                    } else {
-                        source << "movl 36(%r12), %eax\n";
-                    }
+                } else if (bios_target.recognized &&
+                           bios_target.vector != 0xA0u) {
+                    source << "movl $"
+                           << bios_target.function << ", %eax\n";
                     source << "movl %eax, bios_dispatch_function(%rip)\n";
                     source << "movl %eax, %esi\n";
-                    source << "movl $"
-                           << ((jump_target & 0xFF000000u) == 0xB0000000u
-                                   ? 0xB0u
-                                   : 0xC0u)
-                           << ", %edi\n";
+                    source << "movl $" << bios_target.vector << ", %edi\n";
                     source << "leaq regs(%rip), %rdx\n";
                     source << "call anyps1_host_loop_trace_bios_call\n";
                     source << "movl bios_dispatch_function(%rip), %eax\n";
-                    if ((jump_target & 0xFF000000u) == 0xB0000000u) {
-                        emit_ps1_bios_dispatch(
-                            source,
-                            0xB0u,
-                            [](std::ofstream&, std::uint32_t) {},
-                            [](std::ofstream& output,
-                               std::uint32_t,
-                               std::uint32_t function) {
-                                output << "cmpl $0x" << std::hex << function
-                                       << std::dec << ", %eax\nje 1f\n";
-                            },
-                            [](std::ofstream& output, std::uint32_t) {
-                                output << "jne unsupported_bios_exit\n";
-                            });
-                    } else {
-                        emit_ps1_bios_dispatch(
-                            source,
-                            0xC0u,
-                            [](std::ofstream&, std::uint32_t) {},
-                            [](std::ofstream& output,
-                               std::uint32_t,
-                               std::uint32_t function) {
-                                output << "cmpl $0x" << std::hex << function
-                                       << std::dec << ", %eax\nje 1f\n";
-                            },
-                            [](std::ofstream& output, std::uint32_t) {
-                                output << "jne unsupported_bios_exit\n";
-                            });
-                    }
+                    emit_ps1_bios_dispatch(
+                        source,
+                        bios_target.vector,
+                        [](std::ofstream&, std::uint32_t) {},
+                        [](std::ofstream& output,
+                           std::uint32_t,
+                           std::uint32_t function) {
+                            output << "cmpl $0x" << std::hex << function
+                                   << std::dec << ", %eax\nje 1f\n";
+                        },
+                        [](std::ofstream& output, std::uint32_t) {
+                            output << "jne unsupported_bios_exit\n";
+                        });
                     source << "1:\n";
-                    if ((jump_target & 0xFF000000u) == 0xB0000000u) {
+                    if (bios_target.vector == 0xB0u) {
                         source << "cmpl $0x56, %eax\n";
                         source << "jne 2f\n";
                         source << "movl $0xC0, %edi\n";
@@ -428,40 +450,18 @@ void MipsLinuxLowerer::lower(
                         source << "jmp 3f\n4:\n";
                         source << "movl $0, 8(%r12)\n3:\n";
                     } else {
-                        const std::uint32_t c0_function =
-                            (jump_target & 0x00FFFFFFu) >=
-                                    BiosTableRuntime::bios_stub_vector_offset
-                                ? ((jump_target & 0x00FFFFFFu) -
-                                   BiosTableRuntime::bios_stub_vector_offset) /
-                                      4u
-                                : 0u;
-                        const bool known_c0_function =
-                            (jump_target & 0x00FFFFFFu) >=
-                            BiosTableRuntime::bios_stub_vector_offset;
                         if (build_ps1_bios_execution_plan(
-                                0xC0u, c0_function).effect ==
+                                bios_target.vector, bios_target.function).effect ==
                             Ps1BiosEffect::InitializeMemory) {
                             source << "leaq ram(%rip), %rdi\n";
                             source << "call "
                                       "anyps1_host_loop_bios_sys_init_memory\n";
                             source << "movl %eax, 8(%r12)\n";
                             source << "jmp 3f\n";
-                        } else if (!known_c0_function) {
-                            source << "cmpl $0x08, %eax\n";
-                            source << "jne 2f\n";
-                            source << "leaq ram(%rip), %rdi\n";
-                            source << "call "
-                                      "anyps1_host_loop_bios_sys_init_memory\n";
-                            source << "movl %eax, 8(%r12)\n";
-                            source << "jmp 3f\n2:\n";
                         }
                         source << "movl $0, 8(%r12)\n3:\n";
                     }
-                    source << "movl $"
-                           << ((jump_target & 0xFF000000u) == 0xB0000000u
-                                   ? 0xB0u
-                                   : 0xC0u)
-                           << ", %edi\n";
+                    source << "movl $" << bios_target.vector << ", %edi\n";
                     source << "movl bios_dispatch_function(%rip), %esi\n";
                     source << "movl 8(%r12), %edx\n";
                     source << "call anyps1_host_loop_trace_bios_result\n";
@@ -688,64 +688,34 @@ void MipsLinuxLowerer::lower(
                             output << "call anyps1_host_loop_bios_table\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n73:\n";
-                        } else if (function == 0x32u) {
+                        } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileOpen) {
                             output << "jne 2f\n";
-                            output << "leaq ram(%rip), %rdi\n";
-                            output << "movl 16(%r12), %esi\n";
-                            output << "xorl %edx, %edx\n";
-                            output << "call anyps1_host_loop_guest_file_open\n";
-                            output << "cmpl $-2, %eax\n";
-                            output << "jne 20f\n";
-                            output << "movl $-1, %eax\n";
-                            output << "20:\n";
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileOpen, false);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n2:\n";
-                        } else if (function == 0x33u) {
+                        } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileSeek) {
                             output << "jne 3f\n";
-                            output << "movl 16(%r12), %edi\n";
-                            output << "movslq 20(%r12), %rsi\n";
-                            output << "movl 24(%r12), %edx\n";
-                            output << "call anyps1_host_loop_guest_file_seek\n";
-                            output << "cmpl $-2, %eax\n";
-                            output << "jne 30f\n";
-                            output << "movl $-1, %eax\n";
-                            output << "30:\n";
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileSeek, false);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n3:\n";
-                        } else if (function == 0x34u) {
+                        } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileRead) {
                             output << "jne 4f\n";
-                            output << "movl 16(%r12), %edi\n";
-                            output << "leaq ram(%rip), %rsi\n";
-                            output << "movl 20(%r12), %edx\n";
-                            output << "movl 24(%r12), %ecx\n";
-                            output << "call anyps1_host_loop_guest_file_read\n";
-                            output << "cmpl $-2, %eax\n";
-                            output << "jne 40f\n";
-                            output << "movl $-1, %eax\n";
-                            output << "40:\n";
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileRead, false);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n4:\n";
-                        } else if (function == 0x35u) {
+                        } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileWrite) {
                             output << "jne 5f\n";
-                            output << "movl 16(%r12), %edi\n";
-                            output << "leaq ram(%rip), %rsi\n";
-                            output << "movl 20(%r12), %edx\n";
-                            output << "movl 24(%r12), %ecx\n";
-                            output << "call anyps1_host_loop_guest_file_write\n";
-                            output << "cmpl $-2, %eax\n";
-                            output << "jne 50f\n";
-                            output << "movl $-1, %eax\n";
-                            output << "50:\n";
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileWrite, false);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n5:\n";
-                        } else if (function == 0x36u) {
+                        } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileClose) {
                             output << "jne 6f\n";
-                            output << "movl 16(%r12), %edi\n";
-                            output << "call anyps1_host_loop_guest_file_close\n";
-                            output << "cmpl $-2, %eax\n";
-                            output << "jne 60f\n";
-                            output << "movl $-1, %eax\n";
-                            output << "60:\n";
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileClose, false);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n6:\n";
                         } else if (function == 0x4Au ||
@@ -774,9 +744,9 @@ void MipsLinuxLowerer::lower(
                             output << "call anyps1_host_loop_bios_event\n";
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n74:\n";
-                        } else if (function == 0x37u ||
-                                   (function >= 0x40u && function <= 0x43u) ||
-                                   (function >= 0x12u && function <= 0x16u)) {
+                        } else if (build_ps1_bios_execution_plan(
+                                       0xB0u, function).dispatch ==
+                                   Ps1BiosDispatch::Noop) {
                             output << "movl $0, 8(%r12)\n";
                             output << "je bios_dynamic_return\n";
                         } else {
@@ -803,15 +773,15 @@ void MipsLinuxLowerer::lower(
                        std::uint32_t function) {
                         output << "cmpl $0x" << std::hex << function
                                << std::dec << ", %ecx\n";
-                        output << (function == 0x00u
+                        output << (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileOpen
                                        ? "jne 10f\n"
-                                       : function == 0x01u
+                                       : build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileSeek
                                        ? "jne 11f\n"
-                                       : function == 0x02u
+                                       : build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileRead
                                        ? "jne 12f\n"
-                                       : function == 0x03u
+                                       : build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileWrite
                                        ? "jne 13f\n"
-                                       : function == 0x04u
+                                       : build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileClose
                                        ? "jne 14f\n"
                                        : function == 0x13u
                                        ? "je bios_save_regs\n"
@@ -842,50 +812,29 @@ void MipsLinuxLowerer::lower(
                                        : function == 0x19u
                                        ? "jne 4f\n"
                                        : "je bios_dynamic_return\n");
-                        if (function == 0x00u) {
-                            output << "leaq ram(%rip), %rdi\n";
-                            output << "movl 16(%r12), %esi\n";
-                            output << "movl 20(%r12), %edx\n";
-                            output << "andl $1, %edx\n";
-                            output << "call anyps1_host_loop_guest_file_open\n";
-                            output << "cmpl $-2, %eax\njne 100f\n";
-                            output << "movl $-1, %eax\n100:\n";
+                        if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileOpen) {
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileOpen, true);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n10:\n";
-                        } else if (function == 0x01u) {
-                            output << "movl 16(%r12), %edi\n";
-                            output << "movslq 20(%r12), %rsi\n";
-                            output << "movl 24(%r12), %edx\n";
-                            output << "call anyps1_host_loop_guest_file_seek\n";
-                            output << "cmpl $-2, %eax\njne 110f\n";
-                            output << "movl $-1, %eax\n110:\n";
+                        } else if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileSeek) {
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileSeek, true);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n11:\n";
-                        } else if (function == 0x02u) {
-                            output << "movl 16(%r12), %edi\n";
-                            output << "leaq ram(%rip), %rsi\n";
-                            output << "movl 20(%r12), %edx\n";
-                            output << "movl 24(%r12), %ecx\n";
-                            output << "call anyps1_host_loop_guest_file_read\n";
-                            output << "cmpl $-2, %eax\njne 120f\n";
-                            output << "movl $-1, %eax\n120:\n";
+                        } else if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileRead) {
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileRead, true);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n12:\n";
-                        } else if (function == 0x03u) {
-                            output << "movl 16(%r12), %edi\n";
-                            output << "leaq ram(%rip), %rsi\n";
-                            output << "movl 20(%r12), %edx\n";
-                            output << "movl 24(%r12), %ecx\n";
-                            output << "call anyps1_host_loop_guest_file_write\n";
-                            output << "cmpl $-2, %eax\njne 130f\n";
-                            output << "movl $-1, %eax\n130:\n";
+                        } else if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileWrite) {
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileWrite, true);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n13:\n";
-                        } else if (function == 0x04u) {
-                            output << "movl 16(%r12), %edi\n";
-                            output << "call anyps1_host_loop_guest_file_close\n";
-                            output << "cmpl $-2, %eax\njne 140f\n";
-                            output << "movl $-1, %eax\n140:\n";
+                        } else if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileClose) {
+                            emit_linux_guest_file_service(
+                                output, Ps1BiosDispatch::FileClose, true);
                             output << "movl %eax, 8(%r12)\n";
                             output << "jmp bios_dynamic_preserve_return\n14:\n";
                         } else if (function == 0x39u) {
@@ -1201,59 +1150,34 @@ void MipsLinuxLowerer::lower(
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label
                                << "\n65:\n";
-                    } else if (function == 0x32u) {
+                    } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileOpen) {
                         output << "jne 12f\n";
-                        output << "leaq ram(%rip), %rdi\n";
-                        output << "movl 16(%r12), %esi\n";
-                        output << "xorl %edx, %edx\n";
-                        output << "call anyps1_host_loop_guest_file_open\n";
-                        output << "cmpl $-2, %eax\n";
-                        output << "jne 22f\n";
-                        output << "movl $-1, %eax\n22:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileOpen, false);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n12:\n";
-                    } else if (function == 0x33u) {
+                    } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileSeek) {
                         output << "jne 13f\n";
-                        output << "movl 16(%r12), %edi\n";
-                        output << "movslq 20(%r12), %rsi\n";
-                        output << "movl 24(%r12), %edx\n";
-                        output << "call anyps1_host_loop_guest_file_seek\n";
-                        output << "cmpl $-2, %eax\n";
-                        output << "jne 23f\n";
-                        output << "movl $-1, %eax\n23:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileSeek, false);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n13:\n";
-                    } else if (function == 0x34u) {
+                    } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileRead) {
                         output << "jne 14f\n";
-                        output << "movl 16(%r12), %edi\n";
-                        output << "leaq ram(%rip), %rsi\n";
-                        output << "movl 20(%r12), %edx\n";
-                        output << "movl 24(%r12), %ecx\n";
-                        output << "call anyps1_host_loop_guest_file_read\n";
-                        output << "cmpl $-2, %eax\n";
-                        output << "jne 24f\n";
-                        output << "movl $-1, %eax\n24:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileRead, false);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n14:\n";
-                    } else if (function == 0x35u) {
+                    } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileWrite) {
                         output << "jne 15f\n";
-                        output << "movl 16(%r12), %edi\n";
-                        output << "leaq ram(%rip), %rsi\n";
-                        output << "movl 20(%r12), %edx\n";
-                        output << "movl 24(%r12), %ecx\n";
-                        output << "call anyps1_host_loop_guest_file_write\n";
-                        output << "cmpl $-2, %eax\n";
-                        output << "jne 25f\n";
-                        output << "movl $-1, %eax\n25:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileWrite, false);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n15:\n";
-                    } else if (function == 0x36u) {
+                    } else if (build_ps1_bios_execution_plan(0xB0u, function).dispatch == Ps1BiosDispatch::FileClose) {
                         output << "jne 16f\n";
-                        output << "movl 16(%r12), %edi\n";
-                        output << "call anyps1_host_loop_guest_file_close\n";
-                        output << "cmpl $-2, %eax\n";
-                        output << "jne 26f\n";
-                        output << "movl $-1, %eax\n26:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileClose, false);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n16:\n";
                     } else if (function == 0x4Au ||
@@ -1330,55 +1254,34 @@ void MipsLinuxLowerer::lower(
                     std::uint32_t function) {
                     output << "cmpl $0x" << std::hex << function
                            << std::dec << ", %ecx\n";
-                    if (function == 0x00u) {
+                    if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileOpen) {
                         output << "jne 20f\n";
-                        output << "leaq ram(%rip), %rdi\n";
-                        output << "movl 16(%r12), %esi\n";
-                        output << "movl 20(%r12), %edx\n";
-                        output << "andl $1, %edx\n";
-                        output << "call anyps1_host_loop_guest_file_open\n";
-                        output << "cmpl $-2, %eax\njne 27f\n";
-                        output << "movl $-1, %eax\n27:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileOpen, true);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n20:\n";
-                    } else if (function == 0x01u) {
+                    } else if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileSeek) {
                         output << "jne 21f\n";
-                        output << "movl 16(%r12), %edi\n";
-                        output << "movslq 20(%r12), %rsi\n";
-                        output << "movl 24(%r12), %edx\n";
-                        output << "call anyps1_host_loop_guest_file_seek\n";
-                        output << "cmpl $-2, %eax\njne 28f\n";
-                        output << "movl $-1, %eax\n28:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileSeek, true);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n21:\n";
-                    } else if (function == 0x02u) {
+                    } else if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileRead) {
                         output << "jne 29f\n";
-                        output << "movl 16(%r12), %edi\n";
-                        output << "leaq ram(%rip), %rsi\n";
-                        output << "movl 20(%r12), %edx\n";
-                        output << "movl 24(%r12), %ecx\n";
-                        output << "call anyps1_host_loop_guest_file_read\n";
-                        output << "cmpl $-2, %eax\njne 30f\n";
-                        output << "movl $-1, %eax\n30:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileRead, true);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n29:\n";
-                    } else if (function == 0x03u) {
+                    } else if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileWrite) {
                         output << "jne 31f\n";
-                        output << "movl 16(%r12), %edi\n";
-                        output << "leaq ram(%rip), %rsi\n";
-                        output << "movl 20(%r12), %edx\n";
-                        output << "movl 24(%r12), %ecx\n";
-                        output << "call anyps1_host_loop_guest_file_write\n";
-                        output << "cmpl $-2, %eax\njne 32f\n";
-                        output << "movl $-1, %eax\n32:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileWrite, true);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n31:\n";
-                    } else if (function == 0x04u) {
+                    } else if (build_ps1_bios_execution_plan(0xA0u, function).dispatch == Ps1BiosDispatch::FileClose) {
                         output << "jne 33f\n";
-                        output << "movl 16(%r12), %edi\n";
-                        output << "call anyps1_host_loop_guest_file_close\n";
-                        output << "cmpl $-2, %eax\njne 34f\n";
-                        output << "movl $-1, %eax\n34:\n";
+                        emit_linux_guest_file_service(
+                            output, Ps1BiosDispatch::FileClose, true);
                         output << "movl %eax, 8(%r12)\n";
                         output << "jmp " << preserve_return_label << "\n33:\n";
                     } else if (function == 0x39u) {

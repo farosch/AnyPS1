@@ -699,6 +699,47 @@ int main()
             throw std::runtime_error(
                 "cross-platform BIOS execution-plan parity failed");
         }
+        const std::pair<
+            anyps1::Ps1BiosDispatch,
+            anyps1::Ps1BiosDispatch> file_dispatches[] = {
+            {anyps1::build_ps1_bios_execution_plan(0xA0u, 0x00u).dispatch,
+             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x32u).dispatch},
+            {anyps1::build_ps1_bios_execution_plan(0xA0u, 0x01u).dispatch,
+             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x33u).dispatch},
+            {anyps1::build_ps1_bios_execution_plan(0xA0u, 0x02u).dispatch,
+             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x34u).dispatch},
+            {anyps1::build_ps1_bios_execution_plan(0xA0u, 0x03u).dispatch,
+             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x35u).dispatch},
+            {anyps1::build_ps1_bios_execution_plan(0xA0u, 0x04u).dispatch,
+             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x36u).dispatch},
+        };
+        for (const auto& dispatches : file_dispatches) {
+            if (dispatches.first != dispatches.second ||
+                dispatches.first == anyps1::Ps1BiosDispatch::Custom) {
+                throw std::runtime_error(
+                    "A0/B0 file BIOS service plans differ");
+            }
+        }
+        const anyps1::Ps1BiosTargetPlan b0_stub =
+            anyps1::identify_ps1_bios_target(0xB00010C8u);
+        const anyps1::Ps1BiosTargetPlan a0_dynamic =
+            anyps1::identify_ps1_bios_target(0xA0u, 0x02u);
+        if (!b0_stub.recognized || b0_stub.vector != 0xB0u ||
+            b0_stub.function != 0x32u ||
+            !a0_dynamic.recognized || a0_dynamic.vector != 0xA0u ||
+            a0_dynamic.function != 0x02u) {
+            throw std::runtime_error(
+                "BIOS target identification did not share vector plans");
+        }
+        if (anyps1::build_ps1_bios_execution_plan(
+                0xB0u, 0x15u).dispatch !=
+                anyps1::Ps1BiosDispatch::Noop ||
+            anyps1::build_ps1_bios_execution_plan(
+                0xC0u, 0x0Au).dispatch !=
+                anyps1::Ps1BiosDispatch::Noop) {
+            throw std::runtime_error(
+                "supported BIOS stub/no-op dispatch plan failed");
+        }
         const anyps1::Ps1BiosExecutionPlan unsupported =
             anyps1::build_ps1_bios_execution_plan(0xB0u, 0xFEu);
         const anyps1::Ps1BiosExecutionPlan alloc =
@@ -2726,6 +2767,23 @@ int main()
             reconstructed != reconstructed_expected) {
             throw std::runtime_error(
                 "file-backed package did not reconstruct the raw sector");
+        }
+        const std::string invalid_stride_manifest =
+            "{\"format\":\"AnyPS1 extracted disc\",\"version\":2,"
+            "\"sectorCount\":1,\"tracks\":[],\"extents\":[{"
+            "\"startLba\":0,\"sectorCount\":1,\"kind\":\"file\","
+            "\"source\":\"STREAM.STR\",\"sourceOffset\":0,"
+            "\"payloadOffset\":24,\"payloadSize\":2048,"
+            "\"overheadSource\":\"media/sector-overhead.bin\","
+            "\"overheadOffset\":0,\"overheadStride\":1}]}";
+        anyps1::DiscPackageRuntime invalid_stride_runtime;
+        if (invalid_stride_runtime.open_embedded_disc(
+                file_package,
+                invalid_stride_manifest,
+                true,
+                host_error)) {
+            throw std::runtime_error(
+                "file-backed package accepted invalid overhead stride");
         }
         file_disc_runtime.close_disc();
 #ifndef _WIN32

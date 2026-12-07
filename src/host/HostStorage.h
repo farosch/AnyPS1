@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include "host/MemoryCard.h"
 
 namespace anyps1 {
 
@@ -38,14 +39,15 @@ private:
 
 class MemoryCardRuntime {
 public:
-    static constexpr std::size_t card_size = 128u * 1024u;
+    static constexpr std::size_t card_size = MemoryCardFormat::raw_size;
 
     MemoryCardRuntime();
 
     bool open_slot(
         int slot,
         const std::string& file_path,
-        std::string& error);
+        std::string& error,
+        bool read_only = false);
     bool read_block(
         int slot,
         std::uint32_t block,
@@ -71,10 +73,7 @@ public:
 private:
     std::string slot_paths_[2];
     std::vector<std::uint8_t> slots_[2];
-    bool present_[2]{};
-    bool dirty_[2]{};
-    bool save_enabled_[2]{};
-    bool writable_[2]{true, true};
+    MemoryCardState states_[2]{};
 };
 
 class DiscPackageRuntime {

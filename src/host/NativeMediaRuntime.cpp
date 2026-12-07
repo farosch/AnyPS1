@@ -1,6 +1,7 @@
 #include "host/NativeMediaRuntime.h"
 #include "host/HostTiming.h"
 #include "host/GpuDma.h"
+#include "host/DeviceRuntime.h"
 #include "host/NativeRuntimeCore.h"
 #include "diagnostics/StructuredLog.h"
 
@@ -365,36 +366,19 @@ int NativeMediaRuntime::gpu_write(std::uint32_t address, std::uint32_t value)
 
 int NativeMediaRuntime::tick(std::uint32_t cycles)
 {
-    const std::uint32_t vblank_edges = gpu_renderer.tick(cycles);
-    const int dma_status = tick_gpu_dma();
-    if (dma_status != 0) return dma_status;
-    joy_port.tick(cycles, interrupt_status);
-    for (std::uint32_t slot = 0u; slot < 2u; ++slot) {
-        const unsigned spec = joy_port.take_card_completion(slot);
-        if (spec) {
+    return advance_device_runtime(
+        gpu_renderer,
+        static_cast<TimerRuntime&>(*this),
+        joy_port,
+        bios_events,
+        interrupt_status,
+        cycles,
+        presented_vblank_count,
+        [this]() { return tick_gpu_dma(); },
+        [this](std::uint32_t spec) {
             bios_events.deliver_event(0xF0000011u, spec);
             bios_events.deliver_event(0xF4000001u, spec);
-        }
-    }
-    if (cycles) {
-        const std::uint32_t previous_flags = cd_port.flags;
-        cd_port.advance(interrupt_status, cycles);
-        if (cd_port.flags != previous_flags && cd_port.flags != 0u) {
-            deliver_cd_interrupt(cd_port.flags);
-        }
-    }
-    TimerRuntime::tick(
-        cycles,
-        interrupt_status,
-        gpu_renderer.last_hblank_edges,
-        gpu_renderer.last_dot_clock_edges);
-    for (std::uint32_t edge = 0u; edge < vblank_edges; ++edge) {
-        ++presented_vblank_count;
-        bios_events.deliver_event(0xF0000003u, 0x20u);
-        bios_events.deliver_event(0xF2000003u, 0x02u);
-        interrupt_status |= 1u;
-    }
-    return 0;
+        });
 }
 
 const std::uint16_t* NativeMediaRuntime::gpu_vram_data() const

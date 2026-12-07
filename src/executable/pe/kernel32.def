@@ -1,0 +1,25 @@
+LIBRARY kernel32.dll
+EXPORTS
+CloseHandle
+CreateDirectoryA
+CreateFileA
+DeleteFileA
+ExitProcess
+FlushFileBuffers
+GetCommandLineA
+GetEnvironmentVariableA
+GetFileSize
+GetFileSizeEx
+GetLastError
+GetLocalTime
+GetModuleFileNameA
+GetStdHandle
+GetTimeZoneInformation
+MoveFileExA
+ReadFile
+SetFilePointer
+WriteFile
+lstrcmpiA
+lstrcpyA
+lstrcpynA
+lstrlenA

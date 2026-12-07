@@ -31,6 +31,11 @@ target_link_libraries(anyps1_memory_map_test PRIVATE anyps1_memory)
 add_test(NAME memory_map_mmio_dma
     COMMAND anyps1_memory_map_test)
 
+add_executable(anyps1_memory_card_test MemoryCardTest.cpp)
+target_include_directories(anyps1_memory_card_test
+    PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME memory_card_semantics COMMAND anyps1_memory_card_test)
+
 add_executable(anyps1_diagnostic_report_test DiagnosticReportTest.cpp)
 target_include_directories(anyps1_diagnostic_report_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(anyps1_diagnostic_report_test PRIVATE anyps1_diagnostics)

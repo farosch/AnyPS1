@@ -1,0 +1,25 @@
+LIBRARY SDL3.dll
+EXPORTS
+SDL_CreateRenderer
+SDL_CreateTexture
+SDL_CreateWindow
+SDL_Delay
+SDL_DestroyRenderer
+SDL_DestroyTexture
+SDL_DestroyWindow
+SDL_GetAudioStreamQueued
+SDL_GetError
+SDL_GetRendererName
+SDL_GetTicks
+SDL_Init
+SDL_OpenAudioDeviceStream
+SDL_PollEvent
+SDL_PutAudioStreamData
+SDL_RenderClear
+SDL_RenderPresent
+SDL_RenderTexture
+SDL_ResumeAudioStreamDevice
+SDL_SetHint
+SDL_SetLogOutputFunction
+SDL_SetWindowTitle
+SDL_UpdateTexture

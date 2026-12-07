@@ -1,4 +1,5 @@
 #include "host/NativeHostRuntime.h"
+#include "host/GuestFileRuntime.h"
 #include "host/NativeHostAbi.h"
 #include "diagnostics/StructuredLog.h"
 #include "host/BiosServices.h"
@@ -1399,7 +1400,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_open(
             {"write", static_cast<std::uint32_t>(write != 0), false},
             {"handle", static_cast<std::uint32_t>(result), false},
         });
-    return result;
+    return static_cast<int>(
+        anyps1::GuestFileRuntime::normalize_result(result));
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_read(
@@ -1420,7 +1422,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_read(
             {"size", size, false},
             {"result", static_cast<std::uint32_t>(result), false},
         });
-    return result;
+    return static_cast<int>(
+        anyps1::GuestFileRuntime::normalize_result(result));
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_write(
@@ -1448,7 +1451,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_write(
             static_cast<unsigned>(size),
             result);
     }
-    return result;
+    return static_cast<int>(
+        anyps1::GuestFileRuntime::normalize_result(result));
 }
 
 long anyps1_host_loop_guest_file_seek(
@@ -1468,7 +1472,8 @@ long anyps1_host_loop_guest_file_seek(
             {"origin", static_cast<std::uint32_t>(origin), false},
             {"result", static_cast<std::uint64_t>(result), true},
         });
-    return result;
+    return static_cast<long>(
+        anyps1::GuestFileRuntime::normalize_result(result));
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_close(int handle)
@@ -1482,7 +1487,8 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_guest_file_close(int handle)
             {"handle", static_cast<std::uint32_t>(handle), false},
             {"result", static_cast<std::uint32_t>(result), false},
         });
-    return result;
+    return static_cast<int>(
+        anyps1::GuestFileRuntime::normalize_result(result));
 }
 
 ANYPS1_NATIVE_ABI int anyps1_host_loop_load_guest_executable(

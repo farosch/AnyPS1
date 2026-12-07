@@ -237,14 +237,14 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows SPU registers must use shared write semantics",
         )
         self.assertIn(
-            "spu_runtime.mix(",
+            "anyps1::mix_spu_runtime(",
             windows_text,
-            "Windows audio must use the shared ADPCM/ADSR mixer",
+            "Windows audio must use the shared SPU progression helper",
         )
         self.assertIn(
-            "audio/XaAdpcm.h",
+            "host/CdRuntime.h",
             windows_text,
-            "Windows XA decoding must compile the shared decoder directly",
+            "Windows CD audio must compile the shared progression helper",
         )
         self.assertIn(
             "accepts_audio_sector",
@@ -253,15 +253,15 @@ class LoweringInventoryTest(unittest.TestCase):
             "CD XA filtering must be shared by native runtimes",
         )
         self.assertIn(
-            "cd_port.accepts_audio_sector",
+            "submit_cd_audio_sector(",
             windows_text,
-            "Windows CD audio must use the shared XA filter selection",
+            "Windows CD audio must use the shared XA filter submission",
         )
         self.assertIn(
-            "accepts_audio_sector",
+            "submit_cd_audio_sector",
             (ROOT / "src" / "host" / "NativeHostRuntime.cpp").read_text(
                 encoding="utf-8"),
-            "Linux CD audio must use the shared XA filter selection",
+            "Linux CD audio must use the shared XA filter submission",
         )
         self.assertNotIn(
             "spu_voice_pitch_native",

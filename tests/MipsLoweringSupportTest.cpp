@@ -143,6 +143,101 @@ int main()
             throw std::runtime_error(
                 "shared guest file path normalization failed");
         }
+        const std::uint8_t package_path[] =
+            "CdRom:\\DISCS\\BIN\\PSX\\DATA\\LEVEL;1";
+        if (!anyps1::GuestFileRuntime::normalize_path(
+                package_path,
+                0x80000000u,
+                sizeof(package_path),
+                normalized_path,
+                sizeof(normalized_path),
+                '\\')) {
+            throw std::runtime_error(
+                "package guest file path normalization failed");
+        }
+        anyps1::GuestFileRuntime::ResolutionCandidate candidates[3]{};
+        const std::size_t candidate_count =
+            anyps1::GuestFileRuntime::resolution_candidates(
+                normalized_path,
+                candidates,
+                sizeof(candidates) / sizeof(candidates[0]));
+        if (candidate_count != 3u ||
+            std::string(
+                candidates[0].path, candidates[0].length) !=
+                "DISCS\\BIN\\PSX\\DATA\\LEVEL" ||
+            std::string(
+                candidates[1].path, candidates[1].length) !=
+                "PSX\\DATA\\LEVEL" ||
+            std::string(
+                candidates[2].path, candidates[2].length) !=
+                "LEVEL") {
+            throw std::runtime_error(
+                "guest file resolution candidates were not normalized");
+        }
+        const std::uint8_t traversal_path[] =
+            "CdRom:\\PSX\\..\\LEVEL;1";
+        if (anyps1::GuestFileRuntime::normalize_path(
+                traversal_path,
+                0x80000000u,
+                sizeof(traversal_path),
+                normalized_path,
+                sizeof(normalized_path),
+                '\\')) {
+            throw std::runtime_error(
+                "guest file path traversal was not rejected");
+        }
+        if (anyps1::GuestFileRuntime::normalize_result(-2) !=
+                0xffffffffu ||
+            anyps1::GuestFileRuntime::normalize_result(7) != 7u) {
+            throw std::runtime_error(
+                "guest file result normalization failed");
+        }
+        std::vector<unsigned char> executable_header(2048u);
+        std::memcpy(executable_header.data(), "PS-X EXE", 8u);
+        write_psx_field(
+            executable_header, 0x10u, 0x80010000u);
+        write_psx_field(
+            executable_header, 0x14u, 0x80020000u);
+        write_psx_field(
+            executable_header, 0x18u, 0x80010000u);
+        write_psx_field(executable_header, 0x1Cu, 4u);
+        write_psx_field(executable_header, 0x30u, 0x801FFF00u);
+        write_psx_field(executable_header, 0x34u, 0x40u);
+        anyps1::GuestFileRuntime::ExecutableHeader parsed_header{};
+        if (!anyps1::GuestFileRuntime::parse_executable_header(
+                executable_header.data(),
+                executable_header.size(),
+                0x00200000u,
+                parsed_header) ||
+            parsed_header.entry != 0x80010000u ||
+            parsed_header.gp != 0x80020000u ||
+            parsed_header.load_address != 0x10000u ||
+            parsed_header.file_size != 4u ||
+            parsed_header.stack_pointer != 0x801FFF40u) {
+            throw std::runtime_error(
+                "shared PS-X EXE header parsing failed");
+        }
+        executable_header[0] = 'P' + 1u;
+        if (anyps1::GuestFileRuntime::parse_executable_header(
+                executable_header.data(),
+                executable_header.size(),
+                0x00200000u,
+                parsed_header)) {
+            throw std::runtime_error(
+                "invalid PS-X EXE magic was accepted");
+        }
+        executable_header[0] = 'P';
+        write_psx_field(
+            executable_header, 0x18u, 0x801FFFFCu);
+        write_psx_field(executable_header, 0x1Cu, 8u);
+        if (anyps1::GuestFileRuntime::parse_executable_header(
+                executable_header.data(),
+                executable_header.size(),
+                0x00200000u,
+                parsed_header)) {
+            throw std::runtime_error(
+                "out-of-range PS-X EXE payload was accepted");
+        }
         const anyps1::MipsInstructionIr load =
             anyps1::build_mips_instruction_ir(
                 0x80010000u,

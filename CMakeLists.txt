@@ -140,7 +140,10 @@ install(FILES
     src/host/BiosEventRuntime.h
     src/host/BiosTableRuntime.h
     src/host/CdStatusPort.h
+    src/host/CdRuntime.h
     src/host/DmaRuntime.h
+    src/host/DiscLocator.h
+    src/host/DeviceRuntime.h
     src/host/GpuDma.h
     src/host/GpuRenderer.h
     src/host/GpuUpload.h
@@ -149,6 +152,7 @@ install(FILES
     src/host/HostTiming.h
     src/host/InterruptRuntime.h
     src/host/JoyPort.h
+    src/host/MemoryCard.h
     src/host/MdecPort.h
     src/host/SpuRuntime.h
     src/host/SpuGaussian.inc

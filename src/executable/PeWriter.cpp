@@ -11,6 +11,7 @@
 #include <chrono>
 #include <stdexcept>
 #include <string>
+#include <sstream>
 #include <vector>
 #include <unistd.h>
 
@@ -23,6 +24,7 @@ bool run_posix_tool(
     const std::vector<std::string>& arguments,
     std::string& error)
 {
+    const auto started = std::chrono::steady_clock::now();
     const NativeProcessResult result = run_native_process(
         tool,
         arguments,
@@ -33,6 +35,21 @@ bool run_posix_tool(
         result.exit_code,
         result.stdout_text.c_str(),
         result.stderr_text.c_str());
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started)
+            .count();
+    if (anyps1_log_enabled("linker", ANYPS1_LOG_DEBUG)) {
+        std::ostringstream fields;
+        fields << "{\"tool\":\"" << tool
+               << "\",\"durationMs\":" << elapsed << '}';
+        anyps1_log_record(
+            "linker",
+            ANYPS1_LOG_DEBUG,
+            "tool_complete",
+            tool,
+            fields.str().c_str());
+    }
     if (!result.started) {
         error = "tool could not be started";
     } else if (result.timed_out) {
@@ -128,7 +145,23 @@ bool is_native_runtime_include_directory(
            std::filesystem::is_regular_file(
                candidate / "host" / "GpuRenderer.h") &&
            std::filesystem::is_regular_file(
+               candidate / "host" / "MemoryCard.h") &&
+           std::filesystem::is_regular_file(
                candidate / "input" / "PadRuntime.h");
+}
+
+std::filesystem::path pe_support_directory()
+{
+    return std::filesystem::path(ANYPS1_BUILD_DIR) / "pe-support";
+}
+
+bool reusable_file(const std::filesystem::path& path)
+{
+    std::error_code error;
+    return std::filesystem::is_regular_file(path, error) &&
+        !error &&
+        std::filesystem::file_size(path, error) != 0u &&
+        !error;
 }
 
 std::filesystem::path native_runtime_include_directory()
@@ -203,17 +236,32 @@ void write_pe_ir(
     const std::filesystem::path runtime_include =
         native_runtime_include_directory();
 
+    std::vector<std::string> source_units;
+    std::size_t emitted_size = 0u;
+    for (const std::string& chunk : ir.chunks) emitted_size += chunk.size();
+    const bool amalgamate =
+        ir.chunks.size() <= 32u &&
+        emitted_size <= 2u * 1024u * 1024u;
+    if (amalgamate) {
+        std::ostringstream combined;
+        for (const std::string& chunk : ir.chunks) {
+            combined << chunk << '\n';
+        }
+        source_units.push_back(combined.str());
+    } else {
+        source_units = ir.chunks;
+    }
     std::vector<std::filesystem::path> sources;
     std::vector<std::filesystem::path> objects;
-    sources.reserve(ir.chunks.size() + 1u);
-    objects.reserve(ir.chunks.size() + 1u);
-    for (std::size_t index = 0; index < ir.chunks.size(); ++index) {
-        sources.push_back(std::filesystem::path(
+    sources.reserve(source_units.size());
+    objects.reserve(source_units.size());
+    for (std::size_t index = 0; index < source_units.size(); ++index) {
+        sources.emplace_back(
             options.output + ".native-pe." +
-            std::to_string(index) + ".cpp"));
-        objects.push_back(std::filesystem::path(
+            std::to_string(index) + ".cpp");
+        objects.emplace_back(
             options.output + ".native-pe." +
-            std::to_string(index) + ".obj"));
+            std::to_string(index) + ".obj");
         transaction.track(sources.back());
         transaction.track(objects.back());
     }
@@ -223,21 +271,39 @@ void write_pe_ir(
             throw std::runtime_error(
                 "cannot create native Windows lowering source");
         }
-        source_output << ir.chunks[index];
+        source_output << source_units[index];
         source_output.close();
     }
-    sources.push_back(runtime_include / "diagnostics" / "StructuredLog.cpp");
-    objects.push_back(std::filesystem::path(
-        options.output + ".native-pe.log.obj"));
-    transaction.track(objects.back());
+    const std::filesystem::path support_directory =
+        pe_support_directory();
+    const std::filesystem::path cached_log_object =
+        support_directory / "StructuredLog.obj";
+    if (reusable_file(cached_log_object)) {
+        objects.push_back(cached_log_object);
+    } else {
+        sources.push_back(
+            runtime_include / "diagnostics" / "StructuredLog.cpp");
+        objects.emplace_back(options.output + ".native-pe.log.obj");
+        transaction.track(objects.back());
+    }
 
+    const std::filesystem::path cached_kernel32_import =
+        support_directory / "kernel32.lib";
+    const std::filesystem::path cached_sdl3_import =
+        support_directory / "sdl3.lib";
+    const bool reuse_kernel32_import =
+        reusable_file(cached_kernel32_import);
+    const bool reuse_sdl3_import =
+        reusable_file(cached_sdl3_import);
     const std::filesystem::path kernel32_def =
         std::filesystem::path(options.output + ".kernel32.def");
     const std::filesystem::path kernel32_import =
-        std::filesystem::path(options.output + ".kernel32.lib");
+        reuse_kernel32_import
+            ? cached_kernel32_import
+            : std::filesystem::path(options.output + ".kernel32.lib");
     transaction.track(kernel32_def);
-    transaction.track(kernel32_import);
-    {
+    if (!reuse_kernel32_import) transaction.track(kernel32_import);
+    if (!reuse_kernel32_import) {
         std::ofstream def_output(kernel32_def, std::ios::trunc);
         if (!def_output) {
             throw std::runtime_error(
@@ -259,7 +325,7 @@ void write_pe_ir(
         def_output.close();
     }
     std::string tool_error;
-    if (!run_posix_tool(
+    if (!reuse_kernel32_import && !run_posix_tool(
             "llvm-dlltool",
             {
                 "-m",
@@ -279,10 +345,12 @@ void write_pe_ir(
     const std::filesystem::path sdl3_def =
         std::filesystem::path(options.output + ".sdl3.def");
     const std::filesystem::path sdl3_import =
-        std::filesystem::path(options.output + ".sdl3.lib");
+        reuse_sdl3_import
+            ? cached_sdl3_import
+            : std::filesystem::path(options.output + ".sdl3.lib");
     transaction.track(sdl3_def);
-    transaction.track(sdl3_import);
-    {
+    if (!reuse_sdl3_import) transaction.track(sdl3_import);
+    if (!reuse_sdl3_import) {
         std::ofstream def_output(sdl3_def, std::ios::trunc);
         if (!def_output) {
             throw std::runtime_error("cannot create SDL3 import definition");
@@ -306,7 +374,7 @@ void write_pe_ir(
         def_output.close();
     }
     tool_error.clear();
-    if (!run_posix_tool(
+    if (!reuse_sdl3_import && !run_posix_tool(
             "llvm-dlltool",
             {
                 "-m",
@@ -360,8 +428,7 @@ void write_pe_ir(
         posix_link_arguments.push_back(object.string());
     }
     posix_link_arguments.push_back(kernel32_import.string());
-    posix_link_arguments.push_back(
-        std::filesystem::path(options.output + ".sdl3.lib").string());
+    posix_link_arguments.push_back(sdl3_import.string());
     tool_error.clear();
     if (!run_posix_tool("lld-link", posix_link_arguments, tool_error)) {
         throw std::runtime_error(
@@ -416,6 +483,7 @@ void write_pe_ir(
             remove_temporary_file(source_path);
         }
         for (const std::filesystem::path& object_path : objects) {
+            if (object_path == cached_log_object) continue;
             remove_temporary_file(object_path);
         }
         remove_temporary_file(

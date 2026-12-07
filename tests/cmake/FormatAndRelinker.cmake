@@ -149,5 +149,14 @@ set_tests_properties(
         ENVIRONMENT "ANYPS1_TEST_HEADLESS=1"
         TIMEOUT 15)
 
+get_property(anyps1_relink_test_names DIRECTORY PROPERTY TESTS)
+foreach(anyps1_relink_test_name IN LISTS anyps1_relink_test_names)
+    if(anyps1_relink_test_name MATCHES "^relinker_")
+        set_property(TEST ${anyps1_relink_test_name}
+            APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            "ANYPS1_CACHE_DIR=set:${CMAKE_BINARY_DIR}/relink-test-cache")
+    endif()
+endforeach()
+
 find_program(SPIRV_VAL_EXECUTABLE NAMES spirv-val)
 find_program(SPIRV_OPT_EXECUTABLE NAMES spirv-opt)
