@@ -81,8 +81,9 @@ class ReproducibilityTest(unittest.TestCase):
                     hashes.append(
                         hashlib.sha256(artifact.read_bytes()).hexdigest())
             self.assertEqual(hashes[0], hashes[1])
-            self.assertEqual(
-                len(list(cache_directory.glob("*"))), 1)
+            cache_entries = list(cache_directory.glob("*"))
+            self.assertGreaterEqual(len(cache_entries), 1)
+            self.assertLessEqual(len(cache_entries), 2)
 
 
 class MalformedHeaderFuzzTest(unittest.TestCase):

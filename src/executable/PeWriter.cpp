@@ -53,6 +53,71 @@ void remove_temporary_file(const std::filesystem::path& path)
     std::filesystem::remove(path, remove_error);
 }
 
+class PeTransaction {
+public:
+    explicit PeTransaction(std::filesystem::path output)
+        : output_(std::move(output)),
+          staged_(output_.string() + ".tmp." +
+              std::to_string(
+                  std::chrono::steady_clock::now()
+                      .time_since_epoch()
+                      .count())),
+          staged_dll_(staged_.string() + ".SDL3.dll"),
+          keep_(std::getenv("ANYPS1_KEEP_ASSEMBLY") != nullptr &&
+              std::getenv("ANYPS1_KEEP_ASSEMBLY")[0] != '\0')
+    {
+    }
+
+    ~PeTransaction()
+    {
+        if (keep_) return;
+        remove_temporary_file(staged_);
+        remove_temporary_file(staged_dll_);
+        for (const auto& path : paths_) remove_temporary_file(path);
+    }
+
+    void track(const std::filesystem::path& path)
+    {
+        paths_.push_back(path);
+    }
+
+    const std::filesystem::path& staged() const { return staged_; }
+    const std::filesystem::path& staged_dll() const { return staged_dll_; }
+
+    bool publish(bool has_dll, std::string& error)
+    {
+        std::error_code filesystem_error;
+        std::filesystem::rename(staged_, output_, filesystem_error);
+        if (filesystem_error) {
+            error = "cannot publish native PE output: " +
+                filesystem_error.message();
+            return false;
+        }
+        if (has_dll) {
+            const std::filesystem::path output_dll =
+                output_.parent_path() / "SDL3.dll";
+            std::filesystem::rename(
+                staged_dll_, output_dll, filesystem_error);
+            if (filesystem_error) {
+                error = "cannot publish SDL3 runtime beside native PE: " +
+                    filesystem_error.message();
+                std::error_code cleanup_error;
+                std::filesystem::remove(output_, cleanup_error);
+                return false;
+            }
+        }
+        error.clear();
+        return true;
+    }
+
+private:
+    std::filesystem::path output_;
+    std::filesystem::path staged_;
+    std::filesystem::path staged_dll_;
+    std::vector<std::filesystem::path> paths_;
+    bool keep_;
+};
+
 bool is_native_runtime_include_directory(
     const std::filesystem::path& candidate)
 {
@@ -116,6 +181,7 @@ void write_pe_ir(
     const RelinkOptions& options,
     const NativeLoweringIr& ir)
 {
+    PeTransaction transaction(options.output);
     std::filesystem::path selected_sdl_dll;
     std::filesystem::path selected_sdl_directory;
     if (const char* configured =
@@ -148,6 +214,8 @@ void write_pe_ir(
         objects.push_back(std::filesystem::path(
             options.output + ".native-pe." +
             std::to_string(index) + ".obj"));
+        transaction.track(sources.back());
+        transaction.track(objects.back());
     }
     for (std::size_t index = 0; index < sources.size(); ++index) {
         std::ofstream source_output(sources[index], std::ios::trunc);
@@ -161,11 +229,14 @@ void write_pe_ir(
     sources.push_back(runtime_include / "diagnostics" / "StructuredLog.cpp");
     objects.push_back(std::filesystem::path(
         options.output + ".native-pe.log.obj"));
+    transaction.track(objects.back());
 
     const std::filesystem::path kernel32_def =
         std::filesystem::path(options.output + ".kernel32.def");
     const std::filesystem::path kernel32_import =
         std::filesystem::path(options.output + ".kernel32.lib");
+    transaction.track(kernel32_def);
+    transaction.track(kernel32_import);
     {
         std::ofstream def_output(kernel32_def, std::ios::trunc);
         if (!def_output) {
@@ -209,6 +280,8 @@ void write_pe_ir(
         std::filesystem::path(options.output + ".sdl3.def");
     const std::filesystem::path sdl3_import =
         std::filesystem::path(options.output + ".sdl3.lib");
+    transaction.track(sdl3_def);
+    transaction.track(sdl3_import);
     {
         std::ofstream def_output(sdl3_def, std::ios::trunc);
         if (!def_output) {
@@ -281,7 +354,7 @@ void write_pe_ir(
         "/ENTRY:" + ir.entry_symbol,
         "/BASE:0x140000000",
         "/TIMESTAMP:0",
-        "/OUT:" + options.output,
+        "/OUT:" + transaction.staged().string(),
     };
     for (const std::filesystem::path& object : objects) {
         posix_link_arguments.push_back(object.string());
@@ -308,12 +381,10 @@ void write_pe_ir(
     bool staged_sdl_dll = false;
     for (const std::filesystem::path& candidate : sdl_dll_candidates) {
         if (!std::filesystem::is_regular_file(candidate)) continue;
-        const std::filesystem::path output_dll =
-            std::filesystem::path(options.output).parent_path() / "SDL3.dll";
         std::error_code copy_error;
         std::filesystem::copy_file(
             candidate,
-            output_dll,
+            transaction.staged_dll(),
             std::filesystem::copy_options::overwrite_existing,
             copy_error);
         if (copy_error) {
@@ -328,6 +399,10 @@ void write_pe_ir(
         !staged_sdl_dll) {
         throw std::runtime_error(
             "configured SDL3 Windows runtime is unavailable");
+    }
+    std::string publish_error;
+    if (!transaction.publish(staged_sdl_dll, publish_error)) {
+        throw std::runtime_error(publish_error);
     }
     const char* keep_environment = std::getenv("ANYPS1_KEEP_ASSEMBLY");
     const std::string keep_value =

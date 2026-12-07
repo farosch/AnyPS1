@@ -92,12 +92,11 @@ void MipsWindowsLowerer::lower(
                     << std::dec << overlay.data.size()
                     << " source=" << overlay.source_path << "\n";
     }
+    const std::uint32_t exit_status =
+        unsupported_count != 0 ? 16 : 17;
+    lowering_ir.exit_status = exit_status;
     std::ostringstream source;
     emit_windows_runtime_source(source, plan, lowering_ir, data, diagnostics.str());
-
-    const std::uint32_t exit_status =
-        unsupported_count != 0 ? 16 :
-        plan.supported_count != 0 ? 17 : 17;
 
     lowering_ir.entry_symbol = "main";
     lowering_ir.chunks.push_back(source.str());
@@ -125,6 +124,8 @@ void MipsWindowsLowerer::lower(
         chunk << "extern uint32_t trace_target_value;\n";
         chunk << "extern uint32_t trace_stack_depth;\n";
         chunk << "extern \"C\" void write_windows_trace(const char*,uint32_t);\n";
+        chunk << "extern int service_instruction_cycle_native(void);\n";
+        chunk << "void native_exit(unsigned int code);\n";
         chunk << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special);\n";
         chunk << "extern \"C\" bool native_chunk_" << chunk_index << "(void){\n";
         chunk << "switch(pc){\n";
@@ -225,6 +226,8 @@ void MipsWindowsLowerer::lower(
                               << std::dec << "u+4u;\n";
                         emit_windows_instruction_ir(
                             chunk, variant.second);
+                        chunk << "if(service_instruction_cycle_native())"
+                              << "native_exit(17u);\n";
                         chunk << "if(delay_remaining==1u)return true;\n";
                         chunk << "return true;}\n";
                     }
@@ -317,6 +320,8 @@ void MipsWindowsLowerer::lower(
                 chunk << "next_pc=0x" << std::hex << block_address
                       << std::dec << "u+4u;\n";
                 emit_windows_instruction_ir(chunk, instruction_ir);
+                chunk << "if(service_instruction_cycle_native())"
+                      << "native_exit(17u);\n";
                 chunk << "if(delay_remaining==1u)return true;\n";
                 if (mips_ends_native_block(instruction_ir)) {
                     chunk << "break;\n";
@@ -330,7 +335,6 @@ void MipsWindowsLowerer::lower(
         lowering_ir.chunks.push_back(chunk.str());
     }
     lowering_ir.diagnostics = diagnostics.str();
-    lowering_ir.exit_status = exit_status;
     write_pe_ir(options, lowering_ir);
 }
 

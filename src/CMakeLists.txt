@@ -93,7 +93,8 @@ add_library(anyps1_relinker
     relinker/Relinker.cpp
 )
 target_compile_definitions(anyps1_relinker PRIVATE
-    ANYPS1_VERSION="${PROJECT_VERSION}")
+    ANYPS1_VERSION="${PROJECT_VERSION}"
+    ANYPS1_BUILD_DIR="${CMAKE_BINARY_DIR}")
 
 foreach(target anyps1_platform anyps1_format anyps1_executable anyps1_lowering anyps1_gpu anyps1_input anyps1_host anyps1_host_media anyps1_memory anyps1_diagnostics anyps1_relinker)
     target_include_directories(${target} PUBLIC ${CMAKE_SOURCE_DIR}/src)

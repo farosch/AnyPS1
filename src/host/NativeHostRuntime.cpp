@@ -950,6 +950,10 @@ bool NativeHostLoopRuntime::open_disc(
     bool mode2,
     std::string& error)
 {
+    if (!mode2) {
+        error = "native host disc access requires raw 2352-byte mode";
+        return false;
+    }
     const std::filesystem::path path(manifest_path);
     const std::string directory = path.parent_path().filename().string();
     bool disc_directory_numbered = directory.length() > 4u &&

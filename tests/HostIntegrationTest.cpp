@@ -1484,7 +1484,7 @@ int main()
                 std::filesystem::current_path() /
                 "game.anyps1" / "disc1" / "manifest.json";
             if (!runtime.open_disc(
-                    package_track.string(), false, host_error)) {
+                    package_track.string(), true, host_error)) {
                 throw std::runtime_error(
                     "native host package reopen failed");
             }
@@ -2638,7 +2638,7 @@ int main()
         }
         anyps1::DiscPackageRuntime package_disc_runtime;
         if (!package_disc_runtime.open_disc(
-                package_manifest.string(), false, host_error)) {
+                package_manifest.string(), true, host_error)) {
             throw std::runtime_error(
                 host_error.empty()
                     ? "raw disc auto-detection open failed"
@@ -2728,6 +2728,28 @@ int main()
                 "file-backed package did not reconstruct the raw sector");
         }
         file_disc_runtime.close_disc();
+#ifndef _WIN32
+        const std::filesystem::path outside_payload =
+            file_package.parent_path() / "outside-package-stream.str";
+        std::filesystem::copy_file(
+            file_package / "STREAM.STR",
+            outside_payload,
+            std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::remove(file_package / "STREAM.STR");
+        std::filesystem::create_symlink(
+            outside_payload, file_package / "STREAM.STR");
+        anyps1::DiscPackageRuntime symlink_disc_runtime;
+        if (symlink_disc_runtime.open_disc(
+                (file_package / "manifest.json").string(),
+                true,
+                host_error) ||
+            host_error.find("outside the package") ==
+                std::string::npos) {
+            throw std::runtime_error(
+                "package source symlink escape was not rejected");
+        }
+        std::filesystem::remove(outside_payload);
+#endif
         std::filesystem::remove_all(file_package, host_error_code);
         const std::filesystem::path cue_sheet =
             std::filesystem::path(__FILE__).parent_path() /
@@ -2758,7 +2780,7 @@ int main()
         }
         anyps1::DiscPackageRuntime legacy_disc_runtime;
         if (legacy_disc_runtime.open_disc(
-                legacy_manifest.string(), false, host_error) ||
+                legacy_manifest.string(), true, host_error) ||
             host_error.find("version") == std::string::npos) {
             throw std::runtime_error(
                 "legacy raw-disc package was not rejected explicitly");

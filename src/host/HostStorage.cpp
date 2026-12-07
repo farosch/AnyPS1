@@ -400,12 +400,15 @@ bool DiscPackageRuntime::open_embedded_disc(
     std::string& error)
 {
     close_disc();
+    if (!mode2) {
+        error = "extracted disc packages require raw 2352-byte mode";
+        return false;
+    }
     if (manifest.find("\"version\": 2") == std::string::npos &&
         manifest.find("\"version\":2") == std::string::npos) {
         error = "unsupported extracted disc package version";
         return false;
     }
-    (void)mode2;
     mode2_ = true;
     const auto parse_u64 =
         [&](const std::string& key, std::size_t object_start,
@@ -462,7 +465,15 @@ bool DiscPackageRuntime::open_embedded_disc(
         return false;
     }
     image_size_ = sector_count * 2352u;
-    const std::filesystem::path root = package_root;
+    std::error_code root_error;
+    const std::filesystem::path root =
+        std::filesystem::canonical(package_root, root_error);
+    if (root_error ||
+        !std::filesystem::is_directory(root, root_error) ||
+        root_error) {
+        error = "disc package root is unavailable";
+        return false;
+    }
     const std::size_t extents_start = manifest.find("\"extents\"");
     if (extents_start == std::string::npos) {
         error = "disc package has no extents";
@@ -548,16 +559,27 @@ bool DiscPackageRuntime::open_embedded_disc(
             return false;
         }
         const auto safe_path = [&](const std::string& relative) {
+            const std::filesystem::path requested(relative);
+            if (requested.is_absolute()) return std::filesystem::path{};
+            std::error_code path_error;
+            const std::filesystem::path unresolved =
+                (root / requested).lexically_normal();
+            const auto status =
+                std::filesystem::symlink_status(unresolved, path_error);
+            if (path_error ||
+                std::filesystem::is_symlink(status)) {
+                return std::filesystem::path{};
+            }
             const std::filesystem::path candidate =
-                (root / std::filesystem::path(relative)).lexically_normal();
+                std::filesystem::canonical(unresolved, path_error);
+            if (path_error) return std::filesystem::path{};
             const std::filesystem::path relative_path =
                 candidate.lexically_relative(root);
-            return !candidate.empty() &&
-                !relative_path.empty() &&
-                relative_path.native()[0] != '.' &&
-                !std::filesystem::path(relative).is_absolute()
-                    ? candidate
-                    : std::filesystem::path{};
+            if (relative_path.empty() ||
+                *relative_path.begin() == "..") {
+                return std::filesystem::path{};
+            }
+            return candidate;
         };
         extent.source = safe_path(source);
         extent.overhead = overhead.empty()

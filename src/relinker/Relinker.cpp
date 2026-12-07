@@ -244,6 +244,23 @@ std::filesystem::path relinker_cache_directory(
     return std::filesystem::temp_directory_path() / "anyps1-cache";
 }
 
+std::filesystem::path runtime_sidecar(
+    const RelinkOptions& options)
+{
+    return std::filesystem::path(options.output).parent_path() /
+        (*options.target == TargetPlatform::Windows
+            ? "SDL3.dll"
+            : "libSDL3.so.0");
+}
+
+std::filesystem::path cache_sidecar_path(
+    const std::filesystem::path& cache_path,
+    TargetPlatform target)
+{
+    return cache_path.string() +
+        (target == TargetPlatform::Windows ? ".SDL3.dll" : ".libSDL3.so.0");
+}
+
 std::string relink_cache_key(
     const RelinkOptions& options,
     const std::vector<unsigned char>& data,
@@ -251,7 +268,7 @@ std::string relink_cache_key(
 {
     std::uint64_t hash = 1469598103934665603ULL;
     for (const unsigned char byte :
-         std::string("anyps1-relink-cache-v1")) {
+         std::string("anyps1-relink-cache-v2")) {
         hash_byte(hash, byte);
     }
     hash_number(hash, static_cast<std::uint64_t>(*options.target));
@@ -265,6 +282,42 @@ std::string relink_cache_key(
             "cannot identify relinker binary for deterministic cache");
     }
     hash_file(hash, executable);
+    const std::filesystem::path build_dir = ANYPS1_BUILD_DIR;
+    for (const std::string& relative : {
+             "src/libanyps1_gte.a",
+             "src/libanyps1_host_media.a",
+             "src/libanyps1_host.a",
+             "src/libanyps1_diagnostics.a",
+             "src/libanyps1_platform.a",
+             "src/libanyps1_input.a",
+             "src/libanyps1_gpu.a",
+         }) {
+        const std::filesystem::path library = build_dir / relative;
+        if (std::filesystem::is_regular_file(library)) {
+            hash_file(hash, library);
+        }
+    }
+    for (const std::filesystem::path& sdl_candidate : {
+             build_dir / "3rdparty" / "SDL" / "libSDL3.so",
+             build_dir / "3rdparty" / "SDL" / "libSDL3.so.0",
+             build_dir / "3rdparty" / "SDL" / "libSDL3.so.0.5.0",
+         }) {
+        if (std::filesystem::is_regular_file(sdl_candidate)) {
+            hash_file(hash, sdl_candidate);
+            break;
+        }
+    }
+    if (const char* configured =
+            std::getenv("ANYPS1_SDL3_DLL")) {
+        const std::filesystem::path dll(configured);
+        if (std::filesystem::is_regular_file(dll)) hash_file(hash, dll);
+    }
+    if (const char* configured =
+            std::getenv("ANYPS1_SDL3_DIRECTORY")) {
+        const std::filesystem::path dll =
+            std::filesystem::path(configured) / "SDL3.dll";
+        if (std::filesystem::is_regular_file(dll)) hash_file(hash, dll);
+    }
     hash_bytes(hash, data);
     for (const MipsExecutableOverlay& overlay : plan.overlays) {
         hash_number(hash, overlay.load_address);
@@ -673,6 +726,24 @@ bool relink_impl(
                     "cannot restore cached native executable: " +
                     cache_error.message());
             }
+            const std::filesystem::path cached_sidecar =
+                cache_sidecar_path(cache_path, *resolved.target);
+            if (std::filesystem::exists(cached_sidecar, cache_error)) {
+                std::filesystem::copy_file(
+                    cached_sidecar,
+                    runtime_sidecar(resolved),
+                    std::filesystem::copy_options::overwrite_existing,
+                    cache_error);
+                if (cache_error) {
+                    throw std::runtime_error(
+                        "cannot restore cached native runtime: " +
+                        cache_error.message());
+                }
+            } else if (cache_error) {
+                throw std::runtime_error(
+                    "cannot inspect cached native runtime: " +
+                    cache_error.message());
+            }
             stage_extraction_package(input_path, resolved.output);
             return true;
         }
@@ -709,6 +780,22 @@ bool relink_impl(
                 cache_error) {
                 throw std::runtime_error(
                     "cannot publish native relinker cache entry");
+            }
+        }
+        const std::filesystem::path sidecar = runtime_sidecar(resolved);
+        const std::filesystem::path cached_sidecar =
+            cache_sidecar_path(cache_path, *resolved.target);
+        if (std::filesystem::is_regular_file(sidecar)) {
+            cache_error.clear();
+            std::filesystem::copy_file(
+                sidecar,
+                cached_sidecar,
+                std::filesystem::copy_options::overwrite_existing,
+                cache_error);
+            if (cache_error) {
+                throw std::runtime_error(
+                    "cannot stage cached native runtime: " +
+                    cache_error.message());
             }
         }
     }

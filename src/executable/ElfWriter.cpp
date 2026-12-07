@@ -22,6 +22,65 @@
 
 namespace anyps1 {
 
+namespace {
+
+class ElfTransaction {
+public:
+    explicit ElfTransaction(std::filesystem::path output)
+        : output_(std::move(output)),
+          staged_(output_.string() + ".tmp." +
+              std::to_string(
+                  std::chrono::steady_clock::now()
+                      .time_since_epoch()
+                      .count())),
+          staged_sdl_(staged_.string() + ".libSDL3.so.0")
+    {
+    }
+
+    ~ElfTransaction()
+    {
+        std::error_code error;
+        std::filesystem::remove(staged_, error);
+        std::filesystem::remove(staged_sdl_, error);
+    }
+
+    const std::filesystem::path& output() const { return output_; }
+    const std::filesystem::path& staged() const { return staged_; }
+    const std::filesystem::path& staged_sdl() const { return staged_sdl_; }
+
+    bool publish(std::string& error)
+    {
+        const std::filesystem::path final_sdl =
+            output_.parent_path() / "libSDL3.so.0";
+        std::error_code filesystem_error;
+        std::filesystem::rename(
+            staged_, output_, filesystem_error);
+        if (filesystem_error) {
+            error = "cannot publish native ELF output: " +
+                filesystem_error.message();
+            return false;
+        }
+        std::filesystem::rename(
+            staged_sdl_, final_sdl, filesystem_error);
+        if (filesystem_error) {
+            error = "cannot publish SDL3 runtime beside ELF executable: " +
+                filesystem_error.message();
+            std::error_code cleanup_error;
+            std::filesystem::remove(output_, cleanup_error);
+            return false;
+        }
+        error.clear();
+        return true;
+    }
+
+private:
+    std::filesystem::path output_;
+    std::filesystem::path staged_;
+    std::filesystem::path staged_sdl_;
+};
+
+}
+
 ElfLinkResult ElfWriter::link(
     const std::filesystem::path& assembly,
     const std::filesystem::path& output)
@@ -33,12 +92,15 @@ ElfLinkResult ElfWriter::link(
     const std::vector<std::filesystem::path>& assemblies,
     const std::filesystem::path& output)
 {
+    ElfTransaction transaction(output);
+    const std::filesystem::path& staged_output =
+        transaction.staged();
     std::vector<std::filesystem::path> objects;
     objects.reserve(assemblies.size());
     for (std::size_t index = 0; index < assemblies.size(); ++index) {
         const std::filesystem::path object =
             std::filesystem::path(
-                output.string() + ".native." +
+                staged_output.string() + ".native." +
                 std::to_string(index) + ".o");
         std::vector<std::string> assembler_args = {
             "-x",
@@ -74,7 +136,7 @@ ElfLinkResult ElfWriter::link(
         objects.push_back(object);
     }
     const std::filesystem::path native_log_object =
-        std::filesystem::path(output.string() + ".native-log.o");
+        std::filesystem::path(staged_output.string() + ".native-log.o");
     const std::filesystem::path native_log_source =
         std::filesystem::path(ANYPS1_SOURCE_DIR) /
         "diagnostics" / "StructuredLog.cpp";
@@ -116,7 +178,7 @@ ElfLinkResult ElfWriter::link(
         "-fuse-ld=lld",
         "-Wl,-e,_start,-z,noexecstack,-z,relro,-z,now,-z,notext,--build-id=none",
         "-o",
-        output.string(),
+        staged_output.string(),
     };
     for (const std::filesystem::path& object : objects) {
         linker_args.push_back(object.string());
@@ -147,7 +209,7 @@ ElfLinkResult ElfWriter::link(
                 "(build 3rdparty/SDL library)"};
     }
     const std::filesystem::path runtime_library =
-        std::filesystem::path(output).parent_path() / "libSDL3.so.0";
+        transaction.staged_sdl();
     std::error_code copy_error;
     std::filesystem::copy_file(
         sdl_library,
@@ -210,6 +272,10 @@ ElfLinkResult ElfWriter::link(
                         native_log_object.string() + ": " +
                         remove_error.message()};
         }
+    }
+    std::string publish_error;
+    if (!transaction.publish(publish_error)) {
+        return {false, -1, publish_error};
     }
     return {false, 0, {}};
 }

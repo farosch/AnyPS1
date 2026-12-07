@@ -278,7 +278,7 @@ std::vector<MipsExecutableOverlay> discover_guest_overlays(
             continue;
         }
         if (size < 16u || size % 4u != 0u ||
-            size > 0x00200000u) {
+            size > 0x00200000u + PSX_HEADER_SIZE) {
             diagnostics.push_back(
                 "overlay_rejected=" + entry.path().string() +
                 " reason=invalid-size");
