@@ -252,6 +252,28 @@ struct Ps1GpuRenderer {
         return (x - ax) * (by - ay) - (y - ay) * (bx - ax);
     }
 
+    static unsigned interpolate_color(
+        const unsigned color[3],
+        int w0,
+        int w1,
+        int w2,
+        int denominator)
+    {
+        const auto component = [=](unsigned shift) {
+            return static_cast<unsigned>(
+                (static_cast<long long>(w0) *
+                     ((color[0] >> shift) & 255u) +
+                 static_cast<long long>(w1) *
+                     ((color[1] >> shift) & 255u) +
+                 static_cast<long long>(w2) *
+                     ((color[2] >> shift) & 255u)) /
+                denominator);
+        };
+        return component(0u) |
+            (component(8u) << 8u) |
+            (component(16u) << 16u);
+    }
+
     static bool edge_contains(
         int edge_value,
         int ax,
@@ -483,15 +505,7 @@ struct Ps1GpuRenderer {
                 unsigned pixel_color = color[0];
                 if (!textured) {
                     const unsigned interpolated =
-                        interpolate(color[0] & 255u,
-                                    color[1] & 255u,
-                                    color[2] & 255u) |
-                        (interpolate((color[0] >> 8) & 255u,
-                                     (color[1] >> 8) & 255u,
-                                     (color[2] >> 8) & 255u) << 8) |
-                        (interpolate((color[0] >> 16) & 255u,
-                                     (color[1] >> 16) & 255u,
-                                     (color[2] >> 16) & 255u) << 16);
+                        interpolate_color(color, w0, w1, w2, denominator);
                     pixel_color = dithering
                         ? dither_color_24_to_15(interpolated, px, py)
                         : color_24_to_15(interpolated);
@@ -502,9 +516,10 @@ struct Ps1GpuRenderer {
                     const unsigned texel =
                         texture_texel(tex_u, tex_v, clut, zero);
                     if (zero) continue;
-                    pixel_color = textured_color(
-                        texel, interpolate(color[0], color[1], color[2]),
-                        raw_texture);
+                    const unsigned modulation =
+                        interpolate_color(color, w0, w1, w2, denominator);
+                    pixel_color =
+                        textured_color(texel, modulation, raw_texture);
                     pixel_color |= texel & 0x8000u;
                 }
                 const bool blend_pixel =

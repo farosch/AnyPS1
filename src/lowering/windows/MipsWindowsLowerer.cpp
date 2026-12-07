@@ -125,6 +125,7 @@ void MipsWindowsLowerer::lower(
         chunk << "extern uint32_t trace_stack_depth;\n";
         chunk << "extern \"C\" void write_windows_trace(const char*,uint32_t);\n";
         chunk << "extern int service_instruction_cycle_native(void);\n";
+        chunk << "extern int host_gpu_gp0_write(uint32_t);\n";
         chunk << "void native_exit(unsigned int code);\n";
         chunk << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special);\n";
         chunk << "extern \"C\" bool native_chunk_" << chunk_index << "(void){\n";

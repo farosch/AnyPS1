@@ -13,12 +13,17 @@ static uint32_t irq_saved_pc[8];
 static uint32_t irq_saved_regs[8][32], irq_saved_hi[8], irq_saved_lo[8], irq_saved_status[8];
 static const unsigned jump_regs[]={31,29,30,16,17,18,19,20,21,22,23,28};
 static const uint32_t bios_event_callback_return=0xfffffffc;
-static uint32_t bios_event_callback_resume_pc;
-static uint32_t bios_event_callback_saved_regs[32];
+static uint32_t bios_event_callback_resume_pc[8];
+static uint32_t bios_event_callback_saved_regs[8][32];
+static uint32_t bios_event_callback_depth;
 static bool begin_bios_event_callback(uint32_t callback,uint32_t resume){
     if(!callback)return false;
-    bios_event_callback_resume_pc=resume;
-    memcpy(bios_event_callback_saved_regs,regs,sizeof(regs));
+    if(bios_event_callback_depth>=8u)native_exit(17u);
+    bios_event_callback_resume_pc[bios_event_callback_depth]=resume;
+    memcpy(
+        bios_event_callback_saved_regs[bios_event_callback_depth],
+        regs,sizeof(regs));
+    ++bios_event_callback_depth;
     regs[31]=bios_event_callback_return;
     pc=callback;next_pc=callback+4u;pending_target=0u;delay_remaining=0u;
     return true;
@@ -31,8 +36,10 @@ static bool continue_pending_bios_event_callback(){
     return true;
 }
 static void restore_bios_event_callback_context(){
-    const uint32_t resume=bios_event_callback_resume_pc;
-    memcpy(regs,bios_event_callback_saved_regs,sizeof(regs));
+    if(!bios_event_callback_depth)native_exit(17u);
+    const uint32_t depth=--bios_event_callback_depth;
+    const uint32_t resume=bios_event_callback_resume_pc[depth];
+    memcpy(regs,bios_event_callback_saved_regs[depth],sizeof(regs));
     pc=resume;next_pc=resume+4u;pending_target=0u;delay_remaining=0u;
 }
 static bool is_bios_target(uint32_t target){

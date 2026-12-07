@@ -119,6 +119,9 @@ static void flush_memory_cards_native(){
     source << "static int host_mmio_write(uint32_t address,uint32_t value);\n";
     source << "static int service_gpu_dma_native();\n";
     source << "#include \"host/GpuDma.h\"\n";
+    source << "int host_gpu_gp0_write(uint32_t value){\n";
+    source << "if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp0_pc=\",pc);write_windows_trace(\"runtime_gpu_gp0=\",value);}\n";
+    source << "++gpu_counter_native;const uint32_t prior_transfer_count=gpu_renderer.gp0_transfer_count;const uint32_t prior_upload_remaining=gpu_renderer.upload_remaining;int status=gpu_renderer.write_gp0(gpu_vram_native,value);if(status){write_windows_trace(\"runtime_gpu_write_error_word=\",value);write_windows_trace(\"runtime_gpu_write_error_status=\",(uint32_t)status);}if(status==0)native_frame_dirty=1u;gpu_vram_write_count_native=gpu_renderer.write_count;if(prior_upload_remaining&&gpu_renderer.upload_remaining==0u&&!headless_native){gpu_renderer.vram=gpu_vram_native;gpu_renderer.render_scanout(gpu_vram_native,gpu_frame_native,640u,480u);gpu_snapshot_ready_native=1u;}if(gpu_renderer.irq_pending)mmio_state[0x70u>>2u]|=2u;if(gpu_renderer.gp0_transfer_count!=prior_transfer_count&&gpu_renderer.upload_remaining){write_windows_trace(\"runtime_gpu_upload_x=\",gpu_renderer.upload_x);write_windows_trace(\"runtime_gpu_upload_y=\",gpu_renderer.upload_y);write_windows_trace(\"runtime_gpu_upload_width=\",gpu_renderer.upload_width);write_windows_trace(\"runtime_gpu_upload_pixels=\",gpu_renderer.upload_remaining);}return status;}\n";
     source << "static int host_mmio_write_impl(uint32_t address,uint32_t value){\n";
     source << "const auto device=anyps1::classify_native_mmio(address);\n";
     source << "if(address==0x1FFE0130u){cache_control_native=value;return 0;}\n";
@@ -128,7 +131,7 @@ static void flush_memory_cards_native(){
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(device==anyps1::NativeMmioDevice::Timer)return timer_runtime.write(address,value);\n";
     source << "if(address==0x1F801814u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp1_pc=\",pc);write_windows_trace(\"runtime_gpu_gp1=\",value);}int status=gpu_renderer.write_gp1(value);if(status==0)native_frame_dirty=1u;if(status==0&&((value>>24u)==0u||(value>>24u)==1u)&&dma_runtime.gpu_dma_transfer.active)dma_runtime.cancel(2u);gpu_display_x_native=gpu_renderer.display_x;gpu_display_y_native=gpu_renderer.display_y;gpu_display_width_native=gpu_renderer.display_width;gpu_display_height_native=gpu_renderer.display_height;if(status==0&&trace_gpu_native)write_windows_trace(\"runtime_gpu_milestone_gp1=\",value);return status;}\n";
-    source << "if(address==0x1F801810u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp0_pc=\",pc);write_windows_trace(\"runtime_gpu_gp0=\",value);}++gpu_counter_native;const uint32_t prior_transfer_count=gpu_renderer.gp0_transfer_count;int status=gpu_renderer.write_gp0(gpu_vram_native,value);if(status==0)native_frame_dirty=1u;gpu_vram_write_count_native=gpu_renderer.write_count;if(gpu_renderer.irq_pending)mmio_state[0x70u>>2u]|=2u;if(gpu_renderer.gp0_transfer_count!=prior_transfer_count&&gpu_renderer.upload_remaining){write_windows_trace(\"runtime_gpu_upload_x=\",gpu_renderer.upload_x);write_windows_trace(\"runtime_gpu_upload_y=\",gpu_renderer.upload_y);write_windows_trace(\"runtime_gpu_upload_width=\",gpu_renderer.upload_width);write_windows_trace(\"runtime_gpu_upload_pixels=\",gpu_renderer.upload_remaining);}return status;}\n";
+    source << "if(address==0x1F801810u)return host_gpu_gp0_write(value);\n";
     source << R"(if(device==anyps1::NativeMmioDevice::Cd){
         ++cd_counter_native;
         cd_last_write_address_native=address;
@@ -360,6 +363,7 @@ static void flush_memory_cards_native(){
         uint32_t offset=address-0x1F801000u;
         uint32_t before=offset<4096u?mmio_state[offset>>2u]:0u;
         int status=host_mmio_write_impl(address,value);
+        if(!trace_mmio_native)return status;
         uint32_t after=offset<4096u?mmio_state[offset>>2u]:0u;
         const uint32_t slot=anyps1::record_native_trace_ring(
             trace_mmio_index_native,trace_mmio_count_native,16u);
@@ -454,7 +458,10 @@ int service_instruction_cycle_native(){
     const int cd_status=anyps1::advance_cd_runtime(
         cd_port,bios_events,mmio_state[0x70u>>2u],cycles,
         native_locator_audio(cd_port.next_lba),true,read_cd_sector);
-    if(cd_status)return cd_status;
+    if(cd_status){
+        write_windows_trace("runtime_cd_service_error=",(uint32_t)cd_status);
+        return cd_status;
+    }
     if(scripted_cross_native){
         const uint32_t previous_controller_state=controller_state_native;
         ++scripted_controller_frames_native;
@@ -463,7 +470,11 @@ int service_instruction_cycle_native(){
         if(controller_state_native!=previous_controller_state)
             bios_events.deliver_event(0xf0000009u,0x20u);
     }
-    return service_gpu_timing_native(cycles,video_cycles);
+    const int device_status=service_gpu_timing_native(cycles,video_cycles);
+    if(device_status)
+        write_windows_trace(
+            "runtime_gpu_service_error=",(uint32_t)device_status);
+    return device_status;
 }
 )";
 }

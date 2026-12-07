@@ -119,6 +119,7 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "uint32_t cd_last_write_value_native;\n";
     source << "uint32_t cd_last_write_pc_native;\n";
     source << "uint32_t native_frame_dirty;\n";
+    source << "uint32_t gpu_snapshot_ready_native;\n";
     source << "uint32_t spu_counter_native;\n";
     source << "uint32_t force_cd_audio_native;\n";
     source << "uint32_t cd_last_file_native;\n";
@@ -159,6 +160,7 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "uint32_t trace_jumps_native;\n";
     source << "uint32_t trace_cd_native;\n";
     source << "uint32_t trace_gpu_native;\n";
+    source << "uint32_t trace_mmio_native;\n";
     source << "uint32_t trace_irq_native;\n";
     source << "uint32_t trace_timer_native;\n";
     source << "uint32_t trace_spu_native;\n";

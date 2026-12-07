@@ -40,6 +40,7 @@ bool is_shared_runtime_symbol(const std::string& line)
         "bios_dispatch_function:", "bios_dispatch_vector:",
         "bios_event_callback_resume_pc:",
         "bios_event_callback_saved_regs:",
+        "bios_event_callback_depth:",
         "current_guest_pc:",
         "trace_source_pc:", "trace_target_register:",
         "trace_target_value:", "trace_stack_depth:",

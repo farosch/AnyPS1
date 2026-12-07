@@ -5,7 +5,7 @@
 
 namespace anyps1 {
 
-static constexpr unsigned gpu_dma_words_per_slice = 64u;
+static constexpr unsigned gpu_dma_words_per_slice = 4096u;
 static constexpr unsigned gpu_dma_nodes_per_slice = 64u;
 
 struct GpuDmaTransfer {

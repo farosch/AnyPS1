@@ -129,6 +129,68 @@ void test_polyline_and_masking()
             "mask write did not preserve or check pixel state");
 }
 
+void test_texture_sampling()
+{
+    std::array<std::uint16_t, 1024u * 512u> vram{};
+    anyps1::Ps1GpuRenderer renderer;
+    renderer.vram = vram.data();
+    renderer.texture_page_x = 64u;
+    renderer.texture_page_y = 32u;
+    renderer.texture_depth = 0u;
+    vram[(32u * 1024u) + 64u] = 0xA981u;
+    constexpr unsigned clut = (16u << 6u) | 2u;
+    vram[(16u * 1024u) + 32u + 1u] = 0x1234u;
+    bool transparent = false;
+    require(renderer.texture_texel(
+                0u, 0u, clut, transparent) == 0x1234u &&
+                !transparent,
+            "4-bit texture sampling did not address its CLUT");
+
+    renderer.texture_depth = 1u;
+    vram[(32u * 1024u) + 64u] = 0xBBAAu;
+    vram[(16u * 1024u) + 32u + 0xAAu] = 0x5678u;
+    require(renderer.texture_texel(
+                0u, 0u, clut, transparent) == 0x5678u &&
+                !transparent,
+            "8-bit texture sampling did not address its CLUT");
+
+    std::fill(vram.begin(), vram.end(), 0u);
+    constexpr unsigned command_clut = clut;
+    vram[(256u * 1024u) + 64u] = 0xA981u;
+    vram[(16u * 1024u) + 32u + 1u] = 0x1234u;
+    vram[(16u * 1024u) + 32u + 9u] = 0x1234u;
+    require(gpu_words(
+                renderer, vram.data(),
+                {0x25808080u,
+                 0u,
+                 static_cast<std::uint32_t>(command_clut << 16u),
+                 0x00080008u,
+                 0x00110001u,
+                 0x00080000u,
+                 0x00000000u}) == 0,
+            "textured polygon command failed");
+    bool textured_pixel_drawn = false;
+    for (unsigned y = 0u; y <= 8u && !textured_pixel_drawn; ++y) {
+        for (unsigned x = 0u; x <= 8u; ++x) {
+            if (vram[y * 1024u + x] == 0x1234u) {
+                textured_pixel_drawn = true;
+                break;
+            }
+        }
+    }
+    require(textured_pixel_drawn,
+            "textured polygon did not preserve texture page and CLUT state");
+
+    const unsigned gouraud_colors[3] = {
+        0x00808080u, 0x0000FF00u, 0x00FF0000u
+    };
+    const unsigned interpolated_gouraud =
+        anyps1::Ps1GpuRenderer::interpolate_color(
+            gouraud_colors, -8, -8, -48, -64);
+    require(interpolated_gouraud == 0x00CF2F10u,
+            "packed Gouraud RGB interpolation corrupted texture channels");
+}
+
 void test_draw_callback()
 {
     anyps1::Ps1GpuRenderer renderer;
@@ -418,6 +480,7 @@ int main()
 {
     try {
         test_status_and_timing();
+        test_texture_sampling();
         test_polyline_and_masking();
         test_draw_callback();
         test_transfer_semantics();
