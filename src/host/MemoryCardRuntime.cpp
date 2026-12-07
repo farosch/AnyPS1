@@ -211,14 +211,16 @@ void MemoryCardRuntime::set_writable(int slot, bool writable)
     }
 }
 
-void MemoryCardRuntime::close_slot(int slot)
+bool MemoryCardRuntime::close_slot(int slot, std::string& error)
 {
-    if (slot >= 0 && slot < 2) {
-        std::string ignored;
-        (void)flush_slot(slot, ignored);
-        slot_paths_[slot].clear();
-        states_[slot].close();
+    if (slot < 0 || slot >= 2) {
+        error = "memory card slot is out of range";
+        return false;
     }
+    if (!flush_slot(slot, error)) return false;
+    slot_paths_[slot].clear();
+    states_[slot].close();
+    return true;
 }
 
 }

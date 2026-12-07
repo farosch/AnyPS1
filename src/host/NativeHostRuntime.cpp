@@ -637,11 +637,15 @@ bool NativeHostLoopRuntime::write_memory_card(
     return impl_->memory_card.write_block(slot, block, data, size, error);
 }
 
-void NativeHostLoopRuntime::close_memory_card(int slot)
+bool NativeHostLoopRuntime::close_memory_card(int slot, std::string& error)
 {
+    if (!impl_->memory_card.close_slot(slot, error)) {
+        return false;
+    }
     impl_->devices.joy_port.attach_card(
         static_cast<unsigned>(slot), nullptr, false);
-    impl_->memory_card.close_slot(slot);
+    error.clear();
+    return true;
 }
 
 int NativeHostLoopRuntime::memory_card_bios(

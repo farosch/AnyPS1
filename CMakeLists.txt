@@ -120,11 +120,11 @@ if(BUILD_TESTING)
 endif()
 
 if(ANYPS1_BUILD_RELEASE_ARTIFACTS)
-    include(CPack)
     set(CPACK_PACKAGE_NAME "AnyPS1")
     set(CPACK_PACKAGE_VENDOR "AnyPS1")
     set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
     set(CPACK_GENERATOR "TGZ")
+    include(CPack)
 endif()
 
 install(TARGETS anyps1

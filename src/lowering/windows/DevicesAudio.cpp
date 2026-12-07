@@ -12,8 +12,12 @@ static bool save_memory_card_native(uint32_t slot){
     if(memory_card_states_native[slot].save_action()==anyps1::MemoryCardSaveAction::None)return true;
     char temporary[1028];
     uint32_t index=0;
-    while(memory_card_paths_native[slot][index]&&index<1022u){
+    while(memory_card_paths_native[slot][index]&&index<sizeof(memory_card_paths_native[slot])){
         temporary[index]=memory_card_paths_native[slot][index];++index;
+    }
+    if(index+5u>sizeof(temporary)){
+        write_windows_trace("memory_card_path_too_long_slot=",slot);
+        return false;
     }
     temporary[index++]='.';temporary[index++]='t';temporary[index++]='m';temporary[index++]='p';temporary[index]=0;
     void* file=CreateFileA(temporary,0x40000000u,0,0,2u,0x80,0);

@@ -249,7 +249,9 @@ tools/build.sh linux Release
 ```
 
 Tests use generated executables materialized from JSON fixtures under
-`tests/fixtures/json/`. Generated binaries remain build artifacts.
+`tests/fixtures/json/`. Generated binaries remain build artifacts. Small
+external-format samples under `tests/fixtures/cue/` are checked-in,
+non-copyrighted test data used by extraction and format tests.
 
 The `native_playable_milestone` test is the minimum end-to-end acceptance
 milestone: relink, execute guest GPU writes, present a nonempty deterministic

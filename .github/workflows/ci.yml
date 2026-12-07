@@ -118,6 +118,12 @@ jobs:
           Invoke-WebRequest `
             -Uri "https://github.com/libsdl-org/SDL/releases/download/release-$sdlVersion/SDL3-devel-$sdlVersion-VC.zip" `
             -OutFile $archive
+          $lock = Get-Content tools/toolchain.lock.json -Raw | ConvertFrom-Json
+          $expected = $lock.downloads.'SDL3-windows'.sha256
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash
+          if ($actual.ToLowerInvariant() -ne $expected) {
+            throw "SDL3 archive digest mismatch: expected $expected, got $actual"
+          }
           Expand-Archive -Path $archive -DestinationPath $extract -Force
           $sdlDll = Get-ChildItem -Path $extract -Filter SDL3.dll -Recurse |
             Where-Object { $_.FullName -match '[\\/](x64|Win64)[\\/]' } |

@@ -60,6 +60,35 @@ void MipsLinuxLowerer::lower(
 
     std::set<std::uint32_t> emitted_addresses;
     std::uint32_t emitted_instruction_serial = 0;
+    std::uint32_t emitted_cycle_serial = 0;
+    auto emit_cycle_service = [&](std::uint32_t address) {
+        if (!native_host_loop_required) return;
+        const std::string serial =
+            std::to_string(emitted_cycle_serial++);
+        source << "incl host_frame_counter(%rip)\n";
+        source << "cmpl $" << NativeRuntimeCadence::host_slice_cycles
+               << ", host_frame_counter(%rip)\n";
+        source << "jb host_cycle_tick_done_" << serial << "\n";
+        source << "movl $0, host_frame_counter(%rip)\n";
+        source << "movl $" << NativeRuntimeCadence::host_slice_cycles
+               << ", %edi\n";
+        source << "call anyps1_host_loop_tick\n";
+        source << "testl %eax, %eax\n";
+        source << "jne host_runtime_exit\n";
+        source << "leaq ram(%rip), %rdi\n";
+        source << "call anyps1_host_loop_pad_update\n";
+        source << "testl %eax, %eax\n";
+        source << "jne host_runtime_exit\n";
+        source << "movl $" << address << ", %edi\n";
+        source << "leaq regs(%rip), %rsi\n";
+        source << "call anyps1_host_loop_trace_guest_pc\n";
+        source << "call anyps1_host_loop_trace_dma_state\n";
+        source << "call anyps1_host_loop_trace_audio_state\n";
+        source << "call anyps1_host_loop_trace_gpu_state\n";
+        source << "movl $" << address << ", irq_dispatch_pc(%rip)\n";
+        source << "call dispatch_pending_irq\n";
+        source << "host_cycle_tick_done_" << serial << ":\n";
+    };
     auto emit_normal = [&](std::uint32_t address, std::uint32_t instruction) {
         const int written_register =
             mips_written_register(
@@ -90,6 +119,7 @@ void MipsLinuxLowerer::lower(
         source << "movl %edx, (%r12,%rax)\n";
         source << no_commit << ":\n";
         source << "movl $0, 0(%r12)\n";
+        emit_cycle_service(address);
     };
     auto emit_delay_slot =
         [&](std::uint32_t address, std::uint32_t instruction) {
@@ -108,6 +138,7 @@ void MipsLinuxLowerer::lower(
                 source, plan, lowering_ir, address, instruction,
                 trace_ram_ranges);
             source << "movl $0, 0(%r12)\n";
+            emit_cycle_service(address);
         };
     std::set<std::uint32_t> emitted_delay_slots;
     bool emitted_dynamic_bios_labels = false;
@@ -170,31 +201,6 @@ void MipsLinuxLowerer::lower(
         const std::uint32_t immediate = instruction & 0xFFFFu;
         source << "p" << std::hex << address << std::dec << ":\n";
         source << "movl $" << address << ", current_guest_pc(%rip)\n";
-        if (native_host_loop_required) {
-            source << "incl host_frame_counter(%rip)\n";
-            source << "cmpl $" << NativeRuntimeCadence::host_slice_cycles
-                   << ", host_frame_counter(%rip)\n";
-            source << "jb host_frame_tick_done_" << std::hex << address << std::dec << "\n";
-            source << "movl $0, host_frame_counter(%rip)\n";
-            source << "movl $" << NativeRuntimeCadence::host_slice_cycles
-                   << ", %edi\n";
-            source << "call anyps1_host_loop_tick\n";
-            source << "testl %eax, %eax\n";
-            source << "jne host_shutdown_exit\n";
-            source << "leaq ram(%rip), %rdi\n";
-            source << "call anyps1_host_loop_pad_update\n";
-            source << "testl %eax, %eax\n";
-            source << "jne host_runtime_exit\n";
-            source << "movl $" << address << ", %edi\n";
-            source << "leaq regs(%rip), %rsi\n";
-            source << "call anyps1_host_loop_trace_guest_pc\n";
-            source << "call anyps1_host_loop_trace_dma_state\n";
-            source << "call anyps1_host_loop_trace_audio_state\n";
-            source << "call anyps1_host_loop_trace_gpu_state\n";
-            source << "movl $" << address << ", irq_dispatch_pc(%rip)\n";
-            source << "call dispatch_pending_irq\n";
-            source << "host_frame_tick_done_" << std::hex << address << std::dec << ":\n";
-        }
         if (delay_slots.find(address) != delay_slots.end() &&
             emitted_delay_slots.find(address) == emitted_delay_slots.end()) {
             const MipsInstructionIr ir =
@@ -217,6 +223,9 @@ void MipsLinuxLowerer::lower(
         const bool jump = ir.kind == MipsInstructionKind::Jump;
         const bool jr = ir.kind == MipsInstructionKind::Jr;
         const bool jalr = ir.kind == MipsInstructionKind::Jalr;
+        if (branch || jump || jr || jalr) {
+            emit_cycle_service(address);
+        }
         if (branch) {
             const char* condition;
             if (opcode >= 0x10 && opcode <= 0x12) {

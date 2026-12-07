@@ -40,7 +40,7 @@ public:
     bool dirty(int slot) const;
     void mark_dirty(int slot);
     void set_writable(int slot, bool writable);
-    void close_slot(int slot);
+    bool close_slot(int slot, std::string& error);
 
 private:
     std::string slot_paths_[2];

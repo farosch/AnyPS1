@@ -1,6 +1,6 @@
 add_test(NAME layout COMMAND "${PYTHON_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/tests/check_layout.py)
-add_test(NAME psx_exe_header COMMAND "${PYTHON_EXECUTABLE}" -m unittest discover -s ${CMAKE_SOURCE_DIR}/tests -p "test_*.py")
-set_tests_properties(psx_exe_header PROPERTIES ENVIRONMENT
+add_test(NAME python_validation COMMAND "${PYTHON_EXECUTABLE}" -m unittest discover -s ${CMAKE_SOURCE_DIR}/tests -p "test_*.py")
+set_tests_properties(python_validation PROPERTIES ENVIRONMENT
     "ANYPS1_BUILD_DIR=${CMAKE_BINARY_DIR}")
 add_executable(anyps1_psx_exe_test PsExeTest.cpp)
 target_include_directories(anyps1_psx_exe_test PRIVATE ${CMAKE_SOURCE_DIR}/src)

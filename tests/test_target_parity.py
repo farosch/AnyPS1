@@ -163,6 +163,17 @@ class LoweringInventoryTest(unittest.TestCase):
             ).read_text(encoding="utf-8"),
             "C++ lowering must use shared control-flow classification",
         )
+        linux_lowerer = (
+            ROOT / "src" / "lowering" / "linux" /
+            "MipsLinuxLowerer.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "if (branch || jump || jr || jalr) {\n"
+            "            emit_cycle_service(address);\n"
+            "        }",
+            linux_lowerer,
+            "Linux must service control-transfer instructions like Windows",
+        )
         for diagnostic in (
             "unsupported_cop0_word=",
             "unsupported_cop2_word=",

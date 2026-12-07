@@ -59,6 +59,28 @@ int main()
                 std::filesystem::temp_directory_path() /
                 "anyps1-memory-card-protocol.mcd";
             std::filesystem::remove(card_path);
+            anyps1::MemoryCardRuntime failed_close;
+            if (!failed_close.open_slot(
+                    0, card_path.string(), host_error)) {
+                throw std::runtime_error(host_error);
+            }
+            std::array<std::uint8_t, 128u> dirty_block{};
+            dirty_block[0] = 0x5au;
+            if (!failed_close.write_block(
+                    0, 2u, dirty_block.data(), dirty_block.size(),
+                    host_error)) {
+                throw std::runtime_error(host_error);
+            }
+            std::filesystem::remove(card_path);
+            std::filesystem::create_directory(card_path);
+            if (failed_close.close_slot(0, host_error) ||
+                !failed_close.dirty(0) ||
+                failed_close.data(0) == nullptr ||
+                host_error.find("atomic save") == std::string::npos) {
+                throw std::runtime_error(
+                    "failed memory-card close discarded dirty state");
+            }
+            std::filesystem::remove_all(card_path);
             std::string card_error;
             if (!cards.open_slot(0, card_path.string(), card_error) ||
                 cards.data(0) == nullptr ||
@@ -207,7 +229,9 @@ int main()
                     "valid memory card checksum did not commit sector");
             }
             cards.mark_dirty(0);
-            cards.close_slot(0);
+            if (!cards.close_slot(0, host_error)) {
+                throw std::runtime_error(host_error);
+            }
             std::ifstream persisted(
                 card_path, std::ios::binary | std::ios::ate);
             if (!persisted ||
@@ -295,7 +319,9 @@ int main()
             block[0] != 'm') {
             throw std::runtime_error("memory card runtime read/write failed");
         }
-        memory_card.close_slot(0);
+        if (!memory_card.close_slot(0, host_error)) {
+            throw std::runtime_error(host_error);
+        }
         if (!memory_card.open_slot(0, card_path.string(), host_error) ||
             !memory_card.read_block(
                 0, 0, block, 128, host_error) ||
@@ -303,7 +329,9 @@ int main()
             throw std::runtime_error(
                 "memory card persistence did not survive reopen");
         }
-        memory_card.close_slot(0);
+        if (!memory_card.close_slot(0, host_error)) {
+            throw std::runtime_error(host_error);
+        }
         std::filesystem::remove(card_path);
         std::ofstream malformed_card(
             card_path, std::ios::binary | std::ios::trunc);
@@ -437,6 +465,21 @@ int main()
             throw std::runtime_error(
                 "file-backed package did not reconstruct the raw sector");
         }
+        std::ifstream file_manifest(
+            file_package / "manifest.json");
+        std::ostringstream file_manifest_text;
+        file_manifest_text << file_manifest.rdbuf();
+        anyps1::DiscPackageRuntime whitespace_runtime;
+        if (!whitespace_runtime.open_embedded_disc(
+                file_package,
+                " \n\t" + file_manifest_text.str(),
+                true,
+                host_error)) {
+            throw std::runtime_error(
+                "disc locator rejected legal leading JSON whitespace: " +
+                host_error);
+        }
+        whitespace_runtime.close_disc();
         const std::string invalid_stride_manifest =
             "{\"format\":\"AnyPS1 extracted disc\",\"version\":2,"
             "\"sectorCount\":1,\"tracks\":[],\"extents\":[{"
@@ -453,6 +496,23 @@ int main()
                 host_error)) {
             throw std::runtime_error(
                 "file-backed package accepted invalid overhead stride");
+        }
+        const std::string overflow_manifest =
+            "{\"format\":\"AnyPS1 extracted disc\",\"version\":2,"
+            "\"sectorCount\":1,\"tracks\":[],\"extents\":[{"
+            "\"startLba\":0,\"sectorCount\":"
+            "18446744073709551616,\"kind\":\"raw\","
+            "\"source\":\"STREAM.STR\",\"sourceOffset\":"
+            "18446744073709551615,\"payloadOffset\":0,"
+            "\"payloadSize\":2352,\"overheadStride\":0}]}";
+        anyps1::DiscPackageRuntime overflow_runtime;
+        if (overflow_runtime.open_embedded_disc(
+                file_package,
+                overflow_manifest,
+                true,
+                host_error)) {
+            throw std::runtime_error(
+                "disc locator accepted overflowing numeric input");
         }
         file_disc_runtime.close_disc();
 #ifndef _WIN32

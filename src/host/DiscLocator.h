@@ -34,6 +34,114 @@ inline bool match(
     return true;
 }
 
+inline int json_hex(char value)
+{
+    if (value >= '0' && value <= '9') return value - '0';
+    if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+    if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+    return -1;
+}
+
+inline bool valid_json(const char* text, size_t size)
+{
+    char stack[64];
+    size_t depth = 0u;
+    bool in_string = false;
+    bool escaped = false;
+    for (size_t index = 0u; index < size; ++index) {
+        const unsigned char value =
+            static_cast<unsigned char>(text[index]);
+        if (in_string) {
+            if (escaped) {
+                if (text[index] == 'u') {
+                    if (index + 4u >= size) return false;
+                    for (size_t digit = 1u; digit <= 4u; ++digit) {
+                        if (json_hex(text[index + digit]) < 0) return false;
+                    }
+                    index += 4u;
+                } else if (text[index] != '"' &&
+                           text[index] != '\\' &&
+                           text[index] != '/' &&
+                           text[index] != 'b' &&
+                           text[index] != 'f' &&
+                           text[index] != 'n' &&
+                           text[index] != 'r' &&
+                           text[index] != 't') {
+                    return false;
+                }
+                escaped = false;
+            } else if (value == '\\') {
+                escaped = true;
+            } else if (value == '"') {
+                in_string = false;
+            } else if (value < 0x20u) {
+                return false;
+            }
+            continue;
+        }
+        if (value == '"') {
+            in_string = true;
+        } else if (value == '{' || value == '[') {
+            if (depth >= sizeof(stack)) return false;
+            stack[depth++] = static_cast<char>(value);
+        } else if (value == '}' || value == ']') {
+            if (depth == 0u ||
+                stack[--depth] != (value == '}' ? '{' : '[')) {
+                return false;
+            }
+        }
+    }
+    return !in_string && !escaped && depth == 0u;
+}
+
+inline size_t key_at_depth(
+    const char* text,
+    size_t start,
+    size_t end,
+    const char* key)
+{
+    size_t token = start;
+    while (token < end &&
+           (text[token] == ' ' || text[token] == '\t' ||
+            text[token] == '\r' || text[token] == '\n')) {
+        ++token;
+    }
+    const bool direct_object = token < end && text[token] == '{';
+    size_t object_depth = 0u;
+    bool in_string = false;
+    bool escaped = false;
+    for (size_t position = start; position < end; ++position) {
+        const char value = text[position];
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (value == '\\') {
+                escaped = true;
+            } else if (value == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (value == '"') {
+            if (object_depth == 1u &&
+                direct_object &&
+                match(text, end, position, key)) {
+                return position;
+            }
+            if (object_depth == 0u &&
+                !direct_object &&
+                match(text, end, position, key)) {
+                return position;
+            }
+            in_string = true;
+            continue;
+        }
+        if (value == '{') ++object_depth;
+        if (value == '}' && object_depth != 0u) --object_depth;
+    }
+    return end;
+}
+
 inline bool find_u64(
     const char* text,
     size_t size,
@@ -42,38 +150,36 @@ inline bool find_u64(
     size_t end,
     uint64_t& output)
 {
-    size_t key_length = 0u;
-    while (key[key_length]) ++key_length;
-    for (size_t position = start;
-         position + key_length <= end && position + key_length <= size;
-         ++position) {
-        if (!match(text, size, position, key)) continue;
-        position += key_length;
-        while (position < end && position < size &&
-               (text[position] == ' ' || text[position] == '\t' ||
-                text[position] == '\r' || text[position] == '\n')) {
-            ++position;
-        }
-        if (position >= end || text[position++] != ':') continue;
-        while (position < end &&
-               (text[position] == ' ' || text[position] == '\t')) {
-            ++position;
-        }
-        uint64_t parsed = 0u;
-        bool digits = false;
-        while (position < end && text[position] >= '0' &&
-               text[position] <= '9') {
-            parsed = parsed * 10u +
-                static_cast<uint64_t>(text[position] - '0');
-            ++position;
-            digits = true;
-        }
-        if (digits) {
-            output = parsed;
-            return true;
-        }
+    const size_t key_position =
+        key_at_depth(text, start, end < size ? end : size, key);
+    if (key_position == end) return false;
+    size_t position = key_position;
+    while (key[position - key_position]) ++position;
+    while (position < end &&
+           (text[position] == ' ' || text[position] == '\t' ||
+            text[position] == '\r' || text[position] == '\n')) {
+        ++position;
     }
-    return false;
+    if (position >= end || text[position++] != ':') return false;
+    while (position < end &&
+           (text[position] == ' ' || text[position] == '\t' ||
+            text[position] == '\r' || text[position] == '\n')) {
+        ++position;
+    }
+    uint64_t parsed = 0u;
+    bool digits = false;
+    while (position < end && text[position] >= '0' &&
+           text[position] <= '9') {
+        const uint64_t digit =
+            static_cast<uint64_t>(text[position] - '0');
+        if (parsed > (UINT64_MAX - digit) / 10u) return false;
+        parsed = parsed * 10u + digit;
+        ++position;
+        digits = true;
+    }
+    if (!digits) return false;
+    output = parsed;
+    return true;
 }
 
 inline bool find_string(
@@ -85,29 +191,83 @@ inline bool find_string(
     char* output,
     size_t capacity)
 {
-    size_t key_length = 0u;
-    while (key[key_length]) ++key_length;
-    for (size_t position = start;
-         position + key_length <= end && position + key_length <= size;
-         ++position) {
-        if (!match(text, size, position, key)) continue;
-        position += key_length;
-        while (position < end &&
-               (text[position] == ' ' || text[position] == '\t' ||
-                text[position] == '\r' || text[position] == '\n' ||
-                text[position] == ':')) {
-            ++position;
-        }
-        if (position >= end || text[position] != '"') continue;
+    const size_t key_position =
+        key_at_depth(text, start, end < size ? end : size, key);
+    if (key_position == end) return false;
+    size_t position = key_position;
+    while (key[position - key_position]) ++position;
+    while (position < end &&
+           (text[position] == ' ' || text[position] == '\t' ||
+            text[position] == '\r' || text[position] == '\n')) {
         ++position;
-        size_t length = 0u;
-        while (position < end && text[position] != '"') {
-            if (length + 1u >= capacity) return false;
-            output[length++] = text[position++];
+    }
+    if (position >= end || text[position++] != ':' ) return false;
+    while (position < end &&
+           (text[position] == ' ' || text[position] == '\t' ||
+            text[position] == '\r' || text[position] == '\n')) {
+        ++position;
+    }
+    if (position >= end || text[position++] != '"') return false;
+    size_t length = 0u;
+    while (position < end) {
+        const char value = text[position++];
+        if (value == '"') {
+            output[length] = 0;
+            return true;
         }
-        if (position >= end || text[position] != '"') return false;
-        output[length] = 0;
-        return true;
+        if (value == '\\') {
+            if (position >= end || length + 1u >= capacity) return false;
+            const char escape = text[position++];
+            if (escape == '"' || escape == '\\' || escape == '/') {
+                output[length++] = escape;
+            } else if (escape == 'b') {
+                output[length++] = '\b';
+            } else if (escape == 'f') {
+                output[length++] = '\f';
+            } else if (escape == 'n') {
+                output[length++] = '\n';
+            } else if (escape == 'r') {
+                output[length++] = '\r';
+            } else if (escape == 't') {
+                output[length++] = '\t';
+            } else if (escape == 'u') {
+                if (position + 4u > end) return false;
+                uint32_t codepoint = 0u;
+                for (size_t digit = 0u; digit < 4u; ++digit) {
+                    const int hex = json_hex(text[position++]);
+                    if (hex < 0) return false;
+                    codepoint = (codepoint << 4u) |
+                        static_cast<uint32_t>(hex);
+                }
+                if (codepoint >= 0xD800u && codepoint <= 0xDFFFu) {
+                    return false;
+                }
+                if (codepoint <= 0x7Fu) {
+                    if (length + 1u >= capacity) return false;
+                    output[length++] = static_cast<char>(codepoint);
+                } else if (codepoint <= 0x7FFu) {
+                    if (length + 2u >= capacity) return false;
+                    output[length++] =
+                        static_cast<char>(0xC0u | (codepoint >> 6u));
+                    output[length++] =
+                        static_cast<char>(0x80u | (codepoint & 0x3Fu));
+                } else {
+                    if (length + 3u >= capacity) return false;
+                    output[length++] =
+                        static_cast<char>(0xE0u | (codepoint >> 12u));
+                    output[length++] =
+                        static_cast<char>(
+                            0x80u | ((codepoint >> 6u) & 0x3Fu));
+                    output[length++] =
+                        static_cast<char>(0x80u | (codepoint & 0x3Fu));
+                }
+            } else {
+                return false;
+            }
+            continue;
+        }
+        if (length + 1u >= capacity) return false;
+        output[length++] = value;
     }
     return false;
 }
@@ -135,6 +295,11 @@ bool parse_disc_locator(
     char* error,
     size_t error_capacity)
 {
+    if (!disc_locator_detail::valid_json(text, size)) {
+        disc_locator_detail::set_error(
+            error, error_capacity, "disc locator JSON is malformed");
+        return false;
+    }
     uint64_t version = 0u;
     if (!disc_locator_detail::find_u64(
             text, size, "\"version\"", 0u, size, version) ||
@@ -153,27 +318,43 @@ bool parse_disc_locator(
         return false;
     }
     const char* extents_key = "\"extents\"";
-    size_t marker_length = 0u;
-    while (extents_key[marker_length]) ++marker_length;
-    size_t position = 0u;
-    while (position + marker_length <= size &&
-           !disc_locator_detail::match(
-               text, size, position, extents_key)) {
-        ++position;
-    }
-    if (position + marker_length > size) {
+    const size_t key_position =
+        disc_locator_detail::key_at_depth(
+            text, 0u, size, extents_key);
+    if (key_position == size) {
         disc_locator_detail::set_error(
             error, error_capacity, "disc package has no extents");
         return false;
     }
-    position += marker_length;
-    const size_t extents_end =
-        [&]() {
-            for (size_t index = position; index < size; ++index) {
-                if (text[index] == ']') return index;
-            }
-            return size;
-        }();
+    size_t position = key_position;
+    while (extents_key[position - key_position]) ++position;
+    while (position < size && text[position] != '[') ++position;
+    if (position >= size) {
+        disc_locator_detail::set_error(
+            error, error_capacity, "disc package has no extents");
+        return false;
+    }
+    ++position;
+    size_t extents_end = position;
+    size_t array_depth = 1u;
+    bool in_string = false;
+    bool escaped = false;
+    for (; extents_end < size; ++extents_end) {
+        const char value = text[extents_end];
+        if (in_string) {
+            if (escaped) escaped = false;
+            else if (value == '\\') escaped = true;
+            else if (value == '"') in_string = false;
+            continue;
+        }
+        if (value == '"') {
+            in_string = true;
+        } else if (value == '[') {
+            ++array_depth;
+        } else if (value == ']' && --array_depth == 0u) {
+            break;
+        }
+    }
     if (extents_end == size) {
         disc_locator_detail::set_error(
             error, error_capacity,
@@ -244,15 +425,17 @@ bool parse_disc_locator(
         extent.file_backed = kind[0] == 'f';
         extent.audio = kind[0] == 'a';
         if (start_lba != expected || extent_sectors == 0u ||
-            start_lba + extent_sectors > sector_count ||
+            start_lba > sector_count ||
+            extent_sectors > sector_count - start_lba ||
             payload_size == 0u || payload_size > 2352u ||
             payload_offset > UINT32_MAX ||
             overhead_stride > UINT32_MAX ||
             (extent.file_backed &&
              (extent.overhead[0] == 0 ||
               overhead_stride == 0u ||
-             payload_offset + payload_size > 2352u ||
-             overhead_stride + payload_size != 2352u)) ||
+             payload_offset > 2352u ||
+             payload_size > 2352u - payload_offset ||
+             overhead_stride != 2352u - payload_size)) ||
             (!extent.file_backed && payload_size != 2352u)) {
             disc_locator_detail::set_error(
                 error, error_capacity,

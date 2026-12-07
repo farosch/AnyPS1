@@ -161,7 +161,7 @@ int anyps1_host_loop_disc_open(const char* path, int mode2);
 std::uint32_t anyps1_host_loop_disc_read(
     std::uint32_t lba, std::uint32_t offset);
 void anyps1_host_loop_disc_close();
-void anyps1_host_loop_memory_card_close(int slot);
+int anyps1_host_loop_memory_card_close(int slot);
 int anyps1_host_loop_memory_card_bios(
     std::uint32_t function,
     const std::uint32_t* registers,

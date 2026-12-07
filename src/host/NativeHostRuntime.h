@@ -76,7 +76,7 @@ public:
         const std::uint8_t* data,
         std::size_t size,
         std::string& error);
-    void close_memory_card(int slot);
+    bool close_memory_card(int slot, std::string& error);
     int memory_card_bios(
         std::uint32_t function,
         const std::uint32_t* registers,

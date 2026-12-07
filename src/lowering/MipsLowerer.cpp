@@ -659,8 +659,11 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
         throw std::runtime_error(
             "unsupported native lowering: executable size is not a MIPS word sequence");
     }
+    const std::uint64_t payload_end =
+        static_cast<std::uint64_t>(plan.load_address) +
+        plan.file_size;
     if (plan.initial_pc < plan.load_address ||
-        plan.initial_pc >= plan.load_address + plan.file_size) {
+        static_cast<std::uint64_t>(plan.initial_pc) >= payload_end) {
         throw std::runtime_error(
             "unsupported native lowering: entry point outside executable payload");
     }

@@ -384,30 +384,61 @@ std::filesystem::path find_extracted_boot(
     const std::filesystem::path& root,
     bool required = true)
 {
+    std::error_code root_error;
+    const std::filesystem::path canonical_root =
+        std::filesystem::canonical(root, root_error);
+    const auto contained_file =
+        [&](const std::filesystem::path& candidate)
+            -> std::filesystem::path {
+        std::error_code error;
+        const std::filesystem::path canonical =
+            std::filesystem::canonical(candidate, error);
+        if (error || canonical.lexically_relative(canonical_root).empty() ||
+            *canonical.lexically_relative(canonical_root).begin() == ".." ||
+            !std::filesystem::is_regular_file(canonical, error) ||
+            error) {
+            return {};
+        }
+        return canonical;
+    };
+    if (root_error) {
+        throw std::runtime_error(
+            "cannot canonicalize extracted package root");
+    }
     std::vector<std::filesystem::path> system_cnf_files;
     if (std::filesystem::is_regular_file(root / "SYSTEM.CNF")) {
-        system_cnf_files.push_back(root / "SYSTEM.CNF");
+        const std::filesystem::path resolved =
+            contained_file(root / "SYSTEM.CNF");
+        if (!resolved.empty()) system_cnf_files.push_back(resolved);
     }
     for (const auto& entry :
          std::filesystem::recursive_directory_iterator(root)) {
         if (entry.is_regular_file() &&
             entry.path().filename() == "SYSTEM.CNF") {
-            system_cnf_files.push_back(entry.path());
+            const std::filesystem::path resolved =
+                contained_file(entry.path());
+            if (!resolved.empty()) system_cnf_files.push_back(resolved);
         }
     }
     for (const auto& system_cnf : system_cnf_files) {
         const std::string boot = system_cnf_boot(system_cnf);
         if (boot.empty()) continue;
         std::filesystem::path candidate = system_cnf.parent_path() / boot;
-        if (std::filesystem::is_regular_file(candidate)) return candidate;
+        const std::filesystem::path direct_resolved =
+            contained_file(candidate);
+        if (!direct_resolved.empty()) return direct_resolved;
         candidate = system_cnf.parent_path() /
             boot.substr(boot.find_last_of("\\/") + 1);
-        if (std::filesystem::is_regular_file(candidate)) return candidate;
+        const std::filesystem::path basename_resolved =
+            contained_file(candidate);
+        if (!basename_resolved.empty()) return basename_resolved;
     }
     for (const auto& entry :
          std::filesystem::recursive_directory_iterator(root)) {
         if (entry.is_regular_file() && is_psx_exe(entry.path())) {
-            return entry.path();
+            const std::filesystem::path resolved =
+                contained_file(entry.path());
+            if (!resolved.empty()) return resolved;
         }
     }
     if (required) {
@@ -666,6 +697,8 @@ bool relink_impl(
     const std::uint32_t load_address = read_psx32(data, 0x18);
     const std::uint32_t file_size = read_psx32(data, 0x1C);
     const std::uint32_t initial_pc = read_psx32(data, 0x10);
+    const std::uint64_t load_end =
+        static_cast<std::uint64_t>(load_address) + file_size;
     const std::uint64_t code_end = static_cast<std::uint64_t>(PSX_HEADER_SIZE) + file_size;
     if (code_end > data.size()) {
         throw RelinkDiagnosticError(
@@ -692,7 +725,7 @@ bool relink_impl(
     }
     if (initial_pc != 0 &&
         (initial_pc < load_address ||
-         initial_pc >= load_address + file_size)) {
+         static_cast<std::uint64_t>(initial_pc) >= load_end)) {
         std::ostringstream address;
         address << "0x" << std::hex << std::uppercase
                 << std::setw(8) << std::setfill('0') << initial_pc;
