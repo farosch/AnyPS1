@@ -139,6 +139,9 @@ install(FILES
     src/host/BiosServices.h
     src/host/BiosEventRuntime.h
     src/host/BiosTableRuntime.h
+    src/host/NativeFileRuntime.h
+    src/host/MemoryCardRuntime.h
+    src/host/DiscPackageRuntime.h
     src/host/CdStatusPort.h
     src/host/CdRuntime.h
     src/host/DmaRuntime.h

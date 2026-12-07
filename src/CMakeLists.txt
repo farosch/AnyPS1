@@ -76,10 +76,15 @@ add_library(anyps1_lowering
     lowering/MipsLowerer.cpp
     lowering/NativeLoweringCommon.cpp
     lowering/LinuxAssemblyOutput.cpp
-    lowering/LinuxRuntimeSource.cpp
-    lowering/MipsLinuxLowerer.cpp
-    lowering/WindowsRuntimeSource.cpp
-    lowering/MipsWindowsLowerer.cpp
+    lowering/linux/LinuxRuntimeSource.cpp
+    lowering/linux/LinuxBiosEmitter.cpp
+    lowering/linux/MipsLinuxLowerer.cpp
+    lowering/windows/WindowsRuntimeSource.cpp
+    lowering/windows/RuntimeMedia.cpp
+    lowering/windows/DevicesAudio.cpp
+    lowering/windows/FileBiosServices.cpp
+    lowering/windows/MainEmitter.cpp
+    lowering/windows/MipsWindowsLowerer.cpp
     lowering/MipsLoweringSupport.cpp
     lowering/UnsupportedInstructions.cpp
     lowering/PayloadRegion.cpp
@@ -103,7 +108,9 @@ add_library(anyps1_input
 
 add_library(anyps1_host
     host/BiosServices.cpp
-    host/HostStorage.cpp
+    host/NativeFileRuntime.cpp
+    host/MemoryCardRuntime.cpp
+    host/DiscPackageRuntime.cpp
     host/HostServices.cpp
     host/NativeHostRuntime.cpp
     host/NativeHostAbi.cpp

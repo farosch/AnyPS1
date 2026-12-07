@@ -17,16 +17,14 @@ class LoweringInventoryTest(unittest.TestCase):
             "\n".join(
                 path.read_text(encoding="utf-8")
                 for path in sorted(
-                    (ROOT / "src" / "lowering").glob("*Linux*.cpp")
+                    (ROOT / "src" / "lowering" / "linux").rglob("*.cpp")
                 )
             )
         )
-        windows = (
-            "\n".join(
-                path.read_text(encoding="utf-8")
-                for path in sorted(
-                    (ROOT / "src" / "lowering").glob("*Windows*.cpp")
-                )
+        windows = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted(
+                (ROOT / "src" / "lowering" / "windows").glob("*.cpp")
             )
         )
 
@@ -152,14 +150,16 @@ class LoweringInventoryTest(unittest.TestCase):
         self.assertIn(
             "mips_is_control_transfer",
             (
-                ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
+                ROOT / "src" / "lowering" / "linux" /
+                "MipsLinuxLowerer.cpp"
             ).read_text(encoding="utf-8"),
             "Assembly lowering must use shared control-flow classification",
         )
         self.assertIn(
             "mips_ends_native_block",
             (
-                ROOT / "src" / "lowering" / "MipsWindowsLowerer.cpp"
+                ROOT / "src" / "lowering" / "windows" /
+                "MipsWindowsLowerer.cpp"
             ).read_text(encoding="utf-8"),
             "C++ lowering must use shared control-flow classification",
         )
@@ -182,7 +182,8 @@ class LoweringInventoryTest(unittest.TestCase):
         self.assertIn(
             "NativeRuntimeCadence::host_slice_cycles",
             (
-                ROOT / "src" / "lowering" / "MipsLinuxLowerer.cpp"
+                ROOT / "src" / "lowering" / "linux" /
+                "MipsLinuxLowerer.cpp"
             ).read_text(encoding="utf-8"),
             "Linux and Windows must share device scheduling cadence",
         )
@@ -413,13 +414,13 @@ class LoweringInventoryTest(unittest.TestCase):
         linux_text = "\n".join(
             path.read_text(encoding="utf-8")
             for path in sorted(
-                (ROOT / "src" / "lowering").glob("*Linux*.cpp")
+                (ROOT / "src" / "lowering" / "linux").glob("*.cpp")
             )
         )
         windows_text = "\n".join(
             path.read_text(encoding="utf-8")
             for path in sorted(
-                (ROOT / "src" / "lowering").glob("*Windows*.cpp")
+                (ROOT / "src" / "lowering" / "windows").glob("*.cpp")
             )
         )
         host_text = "\n".join(
@@ -661,7 +662,8 @@ class LoweringInventoryTest(unittest.TestCase):
         )
         self.assertIn(
             'source << "movb $0, pending_load_valid(%rip)\\n";',
-            (ROOT / "src" / "lowering" / "LinuxRuntimeSource.cpp").read_text(
+            (ROOT / "src" / "lowering" / "linux" /
+             "LinuxRuntimeSource.cpp").read_text(
                 encoding="utf-8"),
             "IRQ entry must not commit an interrupted guest load in its handler",
         )

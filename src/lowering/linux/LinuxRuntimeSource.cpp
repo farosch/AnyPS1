@@ -1,4 +1,4 @@
-#include "lowering/LinuxRuntimeSource.h"
+#include "lowering/linux/LinuxRuntimeSource.h"
 #include "lowering/NativeLoweringCommon.h"
 #include "diagnostics/DiagnosticReport.h"
 #include "host/BiosTableRuntime.h"

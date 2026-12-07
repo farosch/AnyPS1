@@ -704,7 +704,9 @@ bool relink_impl(
     }
 
     const bool cache_disabled =
-        std::getenv("ANYPS1_DISABLE_CACHE") != nullptr;
+        std::getenv("ANYPS1_DISABLE_CACHE") != nullptr ||
+        (std::getenv("ANYPS1_KEEP_ASSEMBLY") != nullptr &&
+         std::getenv("ANYPS1_KEEP_ASSEMBLY")[0] != '\0');
     std::filesystem::path cache_path;
     if (!cache_disabled) {
         stage = RelinkDiagnosticStage::Planning;

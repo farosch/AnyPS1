@@ -1,7 +1,7 @@
 #include "MipsLowerer.h"
 
-#include "MipsLinuxLowerer.h"
-#include "MipsWindowsLowerer.h"
+#include "lowering/linux/MipsLinuxLowerer.h"
+#include "lowering/windows/MipsWindowsLowerer.h"
 #include "relinker/Relinker.h"
 #include "format/PsExe.h"
 #include "lowering/MipsLoweringSupport.h"
@@ -622,9 +622,17 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
     if (std::filesystem::is_directory(package_root / "game.anyps1")) {
         package_root /= "game.anyps1";
     }
-    for (const auto& entry :
-         std::filesystem::directory_iterator(package_root)) {
-        if (!entry.is_directory()) continue;
+    std::error_code package_error;
+    const std::filesystem::directory_iterator package_end;
+    std::filesystem::directory_iterator package_iterator(
+        package_root, package_error);
+    for (; !package_error && package_iterator != package_end;
+         package_iterator.increment(package_error)) {
+        const auto& entry = *package_iterator;
+        if (!entry.is_directory(package_error)) {
+            if (package_error) break;
+            continue;
+        }
         const std::string name = entry.path().filename().string();
         if (name.size() < 5u || name.rfind("disc", 0u) != 0u) continue;
         char* end = nullptr;
