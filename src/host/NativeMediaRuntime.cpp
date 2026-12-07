@@ -373,6 +373,7 @@ int NativeMediaRuntime::tick(std::uint32_t cycles)
         bios_events,
         interrupt_status,
         cycles,
+        cycles,
         presented_vblank_count,
         [this]() { return tick_gpu_dma(); },
         [this](std::uint32_t spec) {

@@ -318,7 +318,6 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             write_windows_trace("unsupported_bios_a1_word=",ram[(regs[5]&0x1fffffffu)>>2]);
         native_exit(17u);
     }
-    write_windows_trace("runtime_pad_milestone_init=",regs[4]);
     if(execution_plan.dispatch>=anyps1::Ps1BiosDispatch::FileOpen&&
        execution_plan.dispatch<=anyps1::Ps1BiosDispatch::FileClose){
         if(!execute_guest_file_service(execution_plan.dispatch,regs[2]))
@@ -481,6 +480,11 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
         hi_value=irq_saved_hi[depth];lo_value=irq_saved_lo[depth];cop0[12]=irq_saved_status[depth];
         if(!irq_active)irq_last_status=0;
         next_pc=irq_saved_pc[depth];delay_remaining=0;return;
+    }else if(vector==0xa0u&&function==0xabu){
+        regs[2]=(uint32_t)joy_port.bios_info(regs[4]);
+    }else if(vector==0xa0u&&function==0xacu){
+        bios_events.deliver_event(0xf4000001u,0x0002u);
+        regs[2]=1u;
     }else if(vector==0xb0u&&(function==0x4au||function==0x4bu||function==0x4cu||function==0x4du||function==0x4eu||function==0x4fu||function==0x50u||function==0x5cu||function==0x5du)){
         if(function==0x4au)regs[2]=joy_port.bios_init(regs[4]);
         else if(function==0x4bu)regs[2]=joy_port.bios_start();

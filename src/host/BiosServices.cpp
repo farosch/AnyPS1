@@ -92,6 +92,10 @@ Ps1BiosExecutionPlan build_ps1_bios_execution_plan_core(
         return {plan.kind, Ps1BiosEffect::InitializeDevice96, 0u};
     case Ps1BiosCallKind::A0InitBu:
         return {plan.kind, Ps1BiosEffect::InitializeBu, 0u};
+    case Ps1BiosCallKind::A0CardInfo:
+        return {plan.kind, Ps1BiosEffect::CardInfo, 0u};
+    case Ps1BiosCallKind::A0CardLoad:
+        return {plan.kind, Ps1BiosEffect::SetV0, 0u};
     case Ps1BiosCallKind::C0SysInitMemory:
         return {plan.kind, Ps1BiosEffect::InitializeMemory, 0u};
     case Ps1BiosCallKind::A0SetMemSize:
@@ -194,6 +198,12 @@ Ps1BiosCallPlan map_ps1_bios_call(
     }
     if (vector_id == 0xA0u && function == 0x70u) {
         return {Ps1BiosCallKind::A0InitBu, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0xABu) {
+        return {Ps1BiosCallKind::A0CardInfo, vector, function};
+    }
+    if (vector_id == 0xA0u && function == 0xACu) {
+        return {Ps1BiosCallKind::A0CardLoad, vector, function};
     }
     if (vector_id == 0xA0u && function == 0x13u) {
         return {Ps1BiosCallKind::A0Setjmp, vector, function};
@@ -384,7 +394,8 @@ bool is_supported_ps1_bios_call(
             function == 0x2Fu || function == 0x30u || function == 0x3Fu ||
             function == 0x43u || function == 0x44u ||
             function == 0x49u || function == 0x70u ||
-            function == 0x71u || function == 0x51u) {
+            function == 0x71u || function == 0x51u ||
+            function == 0xABu || function == 0xACu) {
             return true;
         }
         return false;
@@ -394,6 +405,8 @@ bool is_supported_ps1_bios_call(
     switch (kind) {
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::A0Setjmp:
+    case Ps1BiosCallKind::A0CardInfo:
+    case Ps1BiosCallKind::A0CardLoad:
     case Ps1BiosCallKind::InitHeap:
     case Ps1BiosCallKind::B0Alloc:
     case Ps1BiosCallKind::B0Free:
@@ -530,6 +543,12 @@ Ps1BiosSemanticPlan describe_ps1_bios_call(
     case Ps1BiosCallKind::A0InitBu:
         return {plan.kind, Ps1BiosSemanticState::Implemented,
                 "initialize-bu-device-state"};
+    case Ps1BiosCallKind::A0CardInfo:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "queue-card-info-event"};
+    case Ps1BiosCallKind::A0CardLoad:
+        return {plan.kind, Ps1BiosSemanticState::Implemented,
+                "queue-card-load-event"};
     case Ps1BiosCallKind::A0SetMemSize:
     case Ps1BiosCallKind::InitHeap:
         return {plan.kind, Ps1BiosSemanticState::Implemented,

@@ -17,11 +17,12 @@ inline int advance_device_runtime(
     BiosEventRuntime& events,
     uint32_t& interrupt_status,
     uint32_t cycles,
+    uint32_t video_cycles,
     uint32_t& presented_vblank_count,
     TickDma&& tick_dma,
     CardChanged&& card_changed)
 {
-    const uint32_t vblank_edges = gpu.tick(cycles);
+    const uint32_t vblank_edges = gpu.tick(video_cycles);
     const int dma_status = tick_dma();
     if (dma_status != 0) return dma_status;
     joy.tick(cycles, interrupt_status);

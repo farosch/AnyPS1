@@ -21,5 +21,6 @@ SDL_RenderTexture
 SDL_ResumeAudioStreamDevice
 SDL_SetHint
 SDL_SetLogOutputFunction
+SDL_SetRenderVSync
 SDL_SetWindowTitle
 SDL_UpdateTexture

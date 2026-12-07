@@ -64,6 +64,7 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "#endif\n";
     source << "extern \"C\" void* memcpy(void*,const void*,size_t);\n";
     source << "extern \"C\" void* memset(void*,int,size_t);\n";
+    source << "extern \"C\" int memcmp(const void*,const void*,size_t);\n";
     source << "#ifndef _DLL\n";
     source << "extern \"C\" void* memcpy(void* destination, const void* source, size_t size) {\n";
     source << "unsigned char* dst=(unsigned char*)destination;\n";
@@ -74,6 +75,11 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "unsigned char* dst=(unsigned char*)destination;\n";
     source << "for(size_t i=0;i<size;++i) dst[i]=(unsigned char)value;\n";
     source << "return destination;\n}\n";
+    source << "extern \"C\" int memcmp(const void* left,const void* right,size_t size) {\n";
+    source << "const unsigned char* a=(const unsigned char*)left;\n";
+    source << "const unsigned char* b=(const unsigned char*)right;\n";
+    source << "for(size_t i=0;i<size;++i)if(a[i]!=b[i])return a[i]<b[i]?-1:1;\n";
+    source << "return 0;\n}\n";
     source << "#endif\n";
     source << "#include \"lowering/GteRuntime.cpp\"\n";
     source << "#include \"host/SpuRuntime.h\"\n"
@@ -105,9 +111,14 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "uint32_t gpu_vram_write_count_native;\n";
     source << "uint32_t gpu_dma_block_words_native;\n";
     source << "uint32_t gpu_dma_linked_nodes_native;\n";
+    source << "uint32_t native_presented_vblank;\n";
     source << "uint32_t runtime_vram_nonzero_native;\n";
     source << "uint32_t runtime_vram_checksum_native;\n";
     source << "uint32_t cd_counter_native;\n";
+    source << "uint32_t cd_last_write_address_native;\n";
+    source << "uint32_t cd_last_write_value_native;\n";
+    source << "uint32_t cd_last_write_pc_native;\n";
+    source << "uint32_t native_frame_dirty;\n";
     source << "uint32_t spu_counter_native;\n";
     source << "uint32_t force_cd_audio_native;\n";
     source << "uint32_t cd_last_file_native;\n";
@@ -180,6 +191,8 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "static int native_present_frame(void);\n";
     source << "uint32_t native_changed_frames, native_previous_checksum;\n";
     source << "uint32_t gpu_frame_native[524288];\n";
+    source << "uint32_t gpu_previous_frame_native[524288];\n";
+    source << "uint32_t gpu_previous_frame_valid_native;\n";
     source << "uint16_t gpu_vram_native[524288];\n";
     source << "uint32_t gpu_draw_x1_native;\n";
     source << "uint32_t gpu_draw_y1_native;\n";

@@ -30,6 +30,20 @@ int gpu_words(
 
 void test_status_and_timing()
 {
+    std::uint64_t remainder = 0u;
+    require(anyps1::HostTiming::cpu_cycles_for_milliseconds(
+                1u, remainder) == 33868u &&
+                remainder == 800u &&
+            anyps1::HostTiming::cpu_cycles_for_milliseconds(
+                1u, remainder) == 33869u &&
+                remainder == 600u,
+            "millisecond wall time did not preserve PS1 CPU cycle cadence");
+    remainder = 0u;
+    require(anyps1::HostTiming::video_cycles_for_milliseconds(
+                1u, remainder) == 53857u &&
+                remainder == 140u,
+            "millisecond wall time did not preserve PS1 video cadence");
+
     anyps1::Ps1GpuRenderer renderer;
     require(renderer.status() & 0x04000000u,
             "GPU did not initially report idle");

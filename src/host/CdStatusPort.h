@@ -19,6 +19,7 @@ struct CdStatusPort {
     unsigned parameters = 0;
     unsigned parameter_fifo[16]{};
     unsigned location_frames = 150u;
+    bool setloc_pending = false;
     unsigned mode = 0x20u;
     unsigned last_command = 0;
     unsigned drive_status = 0u;
@@ -32,6 +33,8 @@ struct CdStatusPort {
     unsigned dropped_response_count = 0u;
     unsigned completing_command = 0;
     unsigned command_delay_cycles = 0u;
+    bool command_ack_pending = false;
+    unsigned command_ack_delay_cycles = 0u;
     bool muted = false;
     unsigned cd_volume_left_to_left = 0u;
     unsigned cd_volume_right_to_left = 0u;
@@ -66,6 +69,7 @@ struct CdStatusPort {
     unsigned track_starts[100]{};
     unsigned disc_sector_count = 0;
     unsigned last_error = 0u;
+    unsigned delivered_sector_count = 0u;
 
     static unsigned to_bcd(unsigned value)
     {
@@ -160,13 +164,24 @@ struct CdStatusPort {
         unsigned last = 0u;
         unsigned starts[100]{};
         unsigned sector_count = disc_sector_count;
+        const auto retain_largest_manifest_number =
+            [&](const char* key) {
+                unsigned search_position = 0u;
+                for (;;) {
+                    unsigned number_position = 0u;
+                    unsigned candidate = 0u;
+                    if (!parse_manifest_number(
+                            text, size, key, search_position,
+                            number_position, candidate)) {
+                        break;
+                    }
+                    if (candidate > sector_count) sector_count = candidate;
+                    search_position = number_position;
+                }
+            };
+        retain_largest_manifest_number("\"sector_count\"");
+        retain_largest_manifest_number("\"sectorCount\"");
         unsigned position = 0u;
-        (void)parse_manifest_number(
-            text, size, "\"sector_count\"", 0u,
-            position, sector_count);
-        (void)parse_manifest_number(
-            text, size, "\"sectorCount\"", 0u,
-            position, sector_count);
         const char tracks_key[] = "\"tracks\"";
         unsigned tracks_marker = 0u;
         for (position = 0u; position + 8u <= size; ++position) {
@@ -375,6 +390,9 @@ struct CdStatusPort {
         queued_response_count = 0u;
         drive_status = response = 0;
         completing_command = command_delay_cycles = 0;
+        command_ack_pending = false;
+        command_ack_delay_cycles = 0u;
+        setloc_pending = false;
         xa_file_filter = xa_channel_filter = 0;
         xa_filter_set = false;
         read_stream = false;
@@ -404,8 +422,7 @@ struct CdStatusPort {
     template<class ReadSector>
     int advance_read(unsigned& irq, ReadSector read_sector)
     {
-        if ((!reading && !playing) ||
-            staged_size || sector_size || audio_sector_pending) {
+        if ((!reading && !playing) || audio_sector_pending) {
             return 0;
         }
         if (!media_present || shell_open) {
@@ -475,8 +492,15 @@ struct CdStatusPort {
         audio_sector_xa = false;
         next_sector_audio = false;
         staged_size = size;
+        if (data_requested) {
+            for (unsigned i = 0u; i < size; ++i) fifo[i] = sector[i];
+            sector_size = size;
+            cursor = 0u;
+        }
+        read_delay_cycles = sector_interval_cycles();
         response = drive_status;
         status_response(1u, irq);
+        ++delivered_sector_count;
         return 0;
     }
 
@@ -528,7 +552,18 @@ struct CdStatusPort {
 
     void advance(unsigned& interrupt_status, unsigned cycles = ~0u)
     {
-        if (!completing_command || flags || response_pending) return;
+        if (flags || response_pending) return;
+        if (command_ack_pending) {
+            const unsigned elapsed =
+                cycles < command_ack_delay_cycles
+                    ? cycles : command_ack_delay_cycles;
+            command_ack_delay_cycles -= elapsed;
+            if (command_ack_delay_cycles) return;
+            command_ack_pending = false;
+            status_response(3u, interrupt_status);
+            return;
+        }
+        if (!completing_command) return;
         if (command_delay_cycles) {
             const unsigned elapsed =
                 cycles < command_delay_cycles
@@ -570,7 +605,7 @@ struct CdStatusPort {
                 (parameters < 16 ? 16u : 0u) |
                 (response_pending ? 32u : 0u) |
                 (data_ready() ? 64u : 0u) |
-                (completing_command ? 128u : 0u);
+                (command_ack_pending || completing_command ? 128u : 0u);
         case 1: {
             if (!response_pending ||
                 response_cursor >= response_count) {
@@ -681,7 +716,7 @@ struct CdStatusPort {
         }
 
         last_command = value;
-        if (flags || completing_command) {
+        if (flags || command_ack_pending || completing_command) {
             error_response(0x80u, interrupt_status);
             return 0;
         }
@@ -759,6 +794,7 @@ struct CdStatusPort {
                     (msf[0] * 60u + msf[1]) * 75u + msf[2];
                 next_lba =
                     location_frames >= 150u ? location_frames - 150u : 0u;
+                setloc_pending = true;
             }
         } else if (command == 0x03u) {
             if (parameters == 1u) {
@@ -788,16 +824,17 @@ struct CdStatusPort {
         } else if (command == 0x06u || command == 0x1bu) {
             read_stream = command == 0x1bu;
             if (location_frames >= 150u) {
-                if (!reading) {
+                if (!reading || setloc_pending) {
                     next_lba = location_frames - 150u;
+                    read_delay_cycles = 0u;
+                    staged_size = sector_size = cursor = 0u;
+                    data_requested = false;
+                    audio_sector_pending = false;
                 }
                 reading = true;
                 playing = false;
-                read_delay_cycles = 0u;
-                staged_size = sector_size = cursor = 0u;
-                data_requested = false;
-                audio_sector_pending = false;
                 drive_status = 0x22u;
+                setloc_pending = false;
             } else {
                 error = 0x10u;
             }
@@ -955,7 +992,12 @@ struct CdStatusPort {
             error_response(error, interrupt_status);
             return 0;
         }
-        status_response(3u, interrupt_status);
+        if (command == 0x06u || command == 0x1bu) {
+            command_ack_pending = true;
+            command_ack_delay_cycles = 40000u;
+        } else {
+            status_response(3u, interrupt_status);
+        }
         if (second_response) {
             completing_command = command;
             command_delay_cycles = 30000u;

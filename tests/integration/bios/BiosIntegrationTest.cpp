@@ -112,7 +112,8 @@ int main()
                 };
             if (cd.advance_read_timed(1024u, irq, read_sector) != 0 ||
                 reads != 1u ||
-                cd.read_delay_cycles != 0u ||
+                cd.read_delay_cycles !=
+                    anyps1::CdStatusPort::double_speed_sector_tick_cycles ||
                 cd.staged_size != 2340u) {
                 throw std::runtime_error(
                     "first double-speed CD sector was not scheduled");
@@ -340,6 +341,15 @@ int main()
             anyps1::map_ps1_bios_call(0xB0u, 0x4Bu);
         if (b0_start_card2.kind != anyps1::Ps1BiosCallKind::B0StartCard) {
             throw std::runtime_error("B0 StartCARD BIOS call mapping failed");
+        }
+        if (anyps1::map_ps1_bios_call(0xA0u, 0xABu).kind !=
+            anyps1::Ps1BiosCallKind::A0CardInfo ||
+        anyps1::map_ps1_bios_call(0xA0u, 0xACu).kind !=
+            anyps1::Ps1BiosCallKind::A0CardLoad ||
+        !anyps1::is_supported_ps1_bios_call(0xA0u, 0xABu) ||
+        !anyps1::is_supported_ps1_bios_call(0xA0u, 0xACu)) {
+        throw std::runtime_error(
+            "A0 memory-card info/load BIOS calls were unsupported");
         }
         const anyps1::Ps1BiosCallPlan b0_get_timer =
             anyps1::map_ps1_bios_call(0xB0u, 0x03u);

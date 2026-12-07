@@ -685,6 +685,10 @@ void MipsLinuxLowerer::lower(
                                        ? "je bios_save_regs\n"
                                        : function == 0x72u
                                        ? "jne 1f\n"
+                                       : function == 0xABu
+                                       ? "jne 40f\n"
+                                       : function == 0xACu
+                                       ? "jne 41f\n"
                                        : function == 0x49u
                                        ? "jne 2f\n"
                                        : function == 0x17u
@@ -730,6 +734,24 @@ void MipsLinuxLowerer::lower(
                             output << "call anyps1_host_loop_remove_cd\n";
                             output << "movl $0, 8(%r12)\n";
                             output << "jmp bios_dynamic_return\n1:\n";
+                        } else if (function == 0xABu) {
+                            output << "jne 40f\n";
+                            output << "movl $0x4d, %edi\n";
+                            output << "movq %r12, %rsi\n";
+                            output << "leaq ram(%rip), %rdx\n";
+                            output << "call anyps1_host_loop_memory_card_bios\n";
+                            output << "movl %eax, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n40:\n";
+                        } else if (function == 0xACu) {
+                            output << "jne 41f\n";
+                            output << "movl $7, %edi\n";
+                            output << "movl $0xf4000001, %esi\n";
+                            output << "movl $2, %edx\n";
+                            output << "xorl %ecx, %ecx\n";
+                            output << "xorl %r8d, %r8d\n";
+                            output << "call anyps1_host_loop_bios_event\n";
+                            output << "movl $1, 8(%r12)\n";
+                            output << "jmp bios_dynamic_preserve_return\n41:\n";
                         } else if (function == 0x49u) {
                             output << "movl $0x1F801810, %edi\n";
                             output << "movl 16(%r12), %esi\n";
@@ -1097,6 +1119,26 @@ void MipsLinuxLowerer::lower(
                         output << "call anyps1_host_loop_remove_cd\n";
                         output << "movl $0, 8(%r12)\n";
                         output << "jmp " << return_label << "\n1:\n";
+                    } else if (function == 0xABu) {
+                        output << "jne 40f\n";
+                        output << "movl $0x4d, %edi\n";
+                        output << "movq %r12, %rsi\n";
+                        output << "leaq ram(%rip), %rdx\n";
+                        output << "call anyps1_host_loop_memory_card_bios\n";
+                        output << "movl %eax, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label
+                               << "\n40:\n";
+                    } else if (function == 0xACu) {
+                        output << "jne 41f\n";
+                        output << "movl $7, %edi\n";
+                        output << "movl $0xf4000001, %esi\n";
+                        output << "movl $2, %edx\n";
+                        output << "xorl %ecx, %ecx\n";
+                        output << "xorl %r8d, %r8d\n";
+                        output << "call anyps1_host_loop_bios_event\n";
+                        output << "movl $1, 8(%r12)\n";
+                        output << "jmp " << preserve_return_label
+                               << "\n41:\n";
                     } else if (function == 0x49u) {
                         output << "jne 2f\n";
                         output << "movl $0x1F801810, %edi\n";

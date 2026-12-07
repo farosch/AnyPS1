@@ -656,11 +656,16 @@ int main()
                     "CD GetTD did not accept leadout track zero");
             }
             const char manifest[] =
-                "{\"sectorCount\":60000,"
+                "{\"files\":[{\"sectorCount\":24},{\"sectorCount\":217}],"
+                "\"sectorCount\":60000,"
                 "\"tracks\":[{\"number\":1,\"start_lba\":0},"
                 "{\"number\":2,\"start_lba\":30000}]}";
             port.configure_tracks_from_manifest(
                 manifest, static_cast<unsigned>(sizeof(manifest) - 1u));
+            if (port.disc_sector_count != 60000u) {
+                throw std::runtime_error(
+                    "CD manifest used an extent size as disc geometry");
+            }
             port.write(0, 1, irq);
             port.write(3, 7, irq);
             port.write(0, 0, irq);
@@ -732,6 +737,7 @@ int main()
                 throw std::runtime_error(
                     "CD XA ReadS command did not start streaming");
             }
+            port.advance(irq, 40000u);
             (void)port.read(1);
             port.write(0, 1, irq);
             port.write(3, 7, irq);
@@ -762,21 +768,40 @@ int main()
             };
             port.mode = 0x20u;
             if (port.write(1, 6, irq)) throw std::runtime_error("ReadN failed");
+            port.advance(irq, 40000u);
             acknowledge();
             if (port.advance_read(irq, read_sector) || port.flags != 1u)
                 throw std::runtime_error("first sector was not staged");
             port.write(3, 128, irq);
             (void)port.read(2);
             acknowledge();
-            if (port.advance_read(irq, read_sector) || port.next_lba != 1u ||
-                port.flags != 0u || port.cursor != 1u ||
-                !(port.read(0) & 64u))
+            if (port.write(1, 6, irq) ||
+                port.sector_size != 2340u ||
+                port.cursor != 1u ||
+                port.staged_size != 2340u) {
                 throw std::runtime_error(
-                    "unread FIFO bytes did not block the next sector");
+                    "repeated ReadN discarded an in-flight sector");
+            }
+            port.advance(irq, 40000u);
+            acknowledge();
+            if (port.advance_read_timed(
+                    port.sector_interval_cycles() - 1u,
+                    irq, read_sector) ||
+                port.next_lba != 1u) {
+                throw std::runtime_error(
+                    "CD sector cadence advanced before its interval");
+            }
+            if (port.advance_read_timed(1u, irq, read_sector) ||
+                port.next_lba != 2u || port.flags != 1u ||
+                port.cursor != 0u ||
+                !(port.read(0) & 64u)) {
+                throw std::runtime_error(
+                    "undrained CD FIFO did not receive the next sector");
+            }
+            acknowledge();
             port.write(3, 0, irq);
             port.write(3, 128, irq);
-            if (port.advance_read(irq, read_sector) ||
-                port.next_lba != 1u || port.flags != 0u ||
+            if (port.next_lba != 2u || port.flags != 0u ||
                 port.cursor != 0u || port.sector_size != 2340u ||
                 port.staged_size != 2340u)
                 throw std::runtime_error(
@@ -785,11 +810,9 @@ int main()
                 (void)port.read_data();
             }
             if (port.sector_size || port.staged_size ||
-                port.data_requested ||
-                port.advance_read(irq, read_sector) ||
-                port.next_lba != 2u || port.flags != 1u) {
+                port.data_requested) {
                 throw std::runtime_error(
-                    "drained FIFO did not allow the next sector");
+                    "drained FIFO retained completed sector state");
             }
             acknowledge();
             if (port.write(1, 9, irq) || port.read(1) != 0x22u || port.flags != 3u)
@@ -997,10 +1020,14 @@ int main()
             init.location_frames = 150u;
             if (!init.media_present ||
                 init.write(1, 0x06u, init_irq) ||
-                init.flags != 3u ||
                 !init.reading) {
                 throw std::runtime_error(
                     "CD Remove unexpectedly ejected the inserted disc");
+            }
+            init.advance(init_irq, 40000u);
+            if (init.flags != 3u) {
+                throw std::runtime_error(
+                    "CD ReadN acknowledgement was not delayed");
             }
         }
 

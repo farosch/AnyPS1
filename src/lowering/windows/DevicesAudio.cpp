@@ -127,10 +127,13 @@ static void flush_memory_cards_native(){
     source << "if(device==anyps1::NativeMmioDevice::Joy){int status=joy_port.write(address,value);if(status==0&&joy_port.irq_pending)mmio_state[0x70u>>2u]|=0x80u;return status;}\n";
     source << "uint32_t offset=address-0x1F801000u;\n";
     source << "if(device==anyps1::NativeMmioDevice::Timer)return timer_runtime.write(address,value);\n";
-    source << "if(address==0x1F801814u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp1_pc=\",pc);write_windows_trace(\"runtime_gpu_gp1=\",value);}int status=gpu_renderer.write_gp1(value);if(status==0&&((value>>24u)==0u||(value>>24u)==1u)&&dma_runtime.gpu_dma_transfer.active)dma_runtime.cancel(2u);gpu_display_x_native=gpu_renderer.display_x;gpu_display_y_native=gpu_renderer.display_y;gpu_display_width_native=gpu_renderer.display_width;gpu_display_height_native=gpu_renderer.display_height;if(status==0)write_windows_trace(\"runtime_gpu_milestone_gp1=\",value);return status;}\n";
-    source << "if(address==0x1F801810u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp0_pc=\",pc);write_windows_trace(\"runtime_gpu_gp0=\",value);}++gpu_counter_native;const uint32_t prior_transfer_count=gpu_renderer.gp0_transfer_count;int status=gpu_renderer.write_gp0(gpu_vram_native,value);gpu_vram_write_count_native=gpu_renderer.write_count;if(gpu_renderer.irq_pending)mmio_state[0x70u>>2u]|=2u;if(gpu_renderer.gp0_transfer_count!=prior_transfer_count&&gpu_renderer.upload_remaining){write_windows_trace(\"runtime_gpu_upload_x=\",gpu_renderer.upload_x);write_windows_trace(\"runtime_gpu_upload_y=\",gpu_renderer.upload_y);write_windows_trace(\"runtime_gpu_upload_width=\",gpu_renderer.upload_width);write_windows_trace(\"runtime_gpu_upload_pixels=\",gpu_renderer.upload_remaining);}return status;}\n";
+    source << "if(address==0x1F801814u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp1_pc=\",pc);write_windows_trace(\"runtime_gpu_gp1=\",value);}int status=gpu_renderer.write_gp1(value);if(status==0)native_frame_dirty=1u;if(status==0&&((value>>24u)==0u||(value>>24u)==1u)&&dma_runtime.gpu_dma_transfer.active)dma_runtime.cancel(2u);gpu_display_x_native=gpu_renderer.display_x;gpu_display_y_native=gpu_renderer.display_y;gpu_display_width_native=gpu_renderer.display_width;gpu_display_height_native=gpu_renderer.display_height;if(status==0&&trace_gpu_native)write_windows_trace(\"runtime_gpu_milestone_gp1=\",value);return status;}\n";
+    source << "if(address==0x1F801810u){if(trace_gpu_native){write_windows_trace(\"runtime_gpu_gp0_pc=\",pc);write_windows_trace(\"runtime_gpu_gp0=\",value);}++gpu_counter_native;const uint32_t prior_transfer_count=gpu_renderer.gp0_transfer_count;int status=gpu_renderer.write_gp0(gpu_vram_native,value);if(status==0)native_frame_dirty=1u;gpu_vram_write_count_native=gpu_renderer.write_count;if(gpu_renderer.irq_pending)mmio_state[0x70u>>2u]|=2u;if(gpu_renderer.gp0_transfer_count!=prior_transfer_count&&gpu_renderer.upload_remaining){write_windows_trace(\"runtime_gpu_upload_x=\",gpu_renderer.upload_x);write_windows_trace(\"runtime_gpu_upload_y=\",gpu_renderer.upload_y);write_windows_trace(\"runtime_gpu_upload_width=\",gpu_renderer.upload_width);write_windows_trace(\"runtime_gpu_upload_pixels=\",gpu_renderer.upload_remaining);}return status;}\n";
     source << R"(if(device==anyps1::NativeMmioDevice::Cd){
         ++cd_counter_native;
+        cd_last_write_address_native=address;
+        cd_last_write_value_native=value;
+        cd_last_write_pc_native=pc;
         uint32_t previous_cd_command=cd_port.last_command;
         if(trace_cd_native&&address==0x1F801802u && cd_port.index==1u)
             write_windows_trace("runtime_cd_enable_write=",value);
@@ -161,7 +164,8 @@ static void flush_memory_cards_native(){
         }
         if(previous_cd_sector_size&&cd_port.sector_size==0u)
             write_windows_trace("runtime_cd_sector_complete=",cd_port.next_lba);
-        if(status==0&&address==0x1F801801u&&cd_port.index==0u)
+        if(status==0&&trace_cd_native&&
+           address==0x1F801801u&&cd_port.index==0u)
             write_windows_trace("runtime_cd_milestone_command=",value&0xffu);
         if(status==0&&(cd_port.flags!=previous_cd_flags||(previous_cd_pending==0u&&(cd_port.flags&cd_port.enable)!=0u))&&cd_port.flags)
             bios_events.deliver_cd_interrupt(cd_port.flags);
@@ -401,10 +405,10 @@ static void flush_memory_cards_native(){
         return 0;
     }
 static uint32_t device_vblank_count_native;
-static int service_gpu_timing_native(uint32_t cycles){
+static int service_gpu_timing_native(uint32_t cycles,uint32_t video_cycles){
     return anyps1::advance_device_runtime(
         gpu_renderer,timer_runtime,joy_port,bios_events,
-        mmio_state[0x70u>>2u],cycles,device_vblank_count_native,
+        mmio_state[0x70u>>2u],cycles,video_cycles,device_vblank_count_native,
         service_gpu_dma_native,
         [](uint32_t spec){
             bios_events.deliver_event(0xf0000011u,spec);
@@ -412,12 +416,40 @@ static int service_gpu_timing_native(uint32_t cycles){
         });
 }
 static uint32_t native_device_cycle_debt;
+static uint64_t native_device_wall_milliseconds;
+static uint64_t native_device_wall_remainder;
+static uint64_t native_device_video_wall_remainder;
 int service_instruction_cycle_native(){
     native_device_cycle_debt += 1u;
     if(native_device_cycle_debt <
        anyps1::NativeRuntimeCadence::host_slice_cycles)return 0;
-    const uint32_t cycles=native_device_cycle_debt;
+    uint32_t cycles=native_device_cycle_debt;
     native_device_cycle_debt=0u;
+    if(!headless_native){
+        const uint64_t now=SDL_GetTicks();
+        if(native_device_wall_milliseconds==0u)
+            native_device_wall_milliseconds=now;
+        const uint64_t elapsed=now-native_device_wall_milliseconds;
+        native_device_wall_milliseconds=now;
+        const uint64_t wall_cycles=
+            anyps1::HostTiming::cpu_cycles_for_milliseconds(
+                elapsed,native_device_wall_remainder);
+        cycles=wall_cycles>0xfffffff0ull
+            ? 0xfffffff0u : static_cast<uint32_t>(wall_cycles);
+    }
+    if(!cycles)return 0;
+    uint32_t video_cycles=cycles;
+    if(!headless_native){
+        const uint64_t scaled=
+            (uint64_t)cycles*anyps1::HostTiming::ntsc_video_cycles_per_second+
+            native_device_video_wall_remainder;
+        native_device_video_wall_remainder=
+            scaled%anyps1::HostTiming::ntsc_cpu_cycles_per_second;
+        const uint64_t converted=
+            scaled/anyps1::HostTiming::ntsc_cpu_cycles_per_second;
+        video_cycles=converted>0xffffffffull
+            ? 0xffffffffu : (uint32_t)converted;
+    }
     flush_memory_cards_native();
     const int cd_status=anyps1::advance_cd_runtime(
         cd_port,bios_events,mmio_state[0x70u>>2u],cycles,
@@ -431,7 +463,7 @@ int service_instruction_cycle_native(){
         if(controller_state_native!=previous_controller_state)
             bios_events.deliver_event(0xf0000009u,0x20u);
     }
-    return service_gpu_timing_native(cycles);
+    return service_gpu_timing_native(cycles,video_cycles);
 }
 )";
 }

@@ -31,6 +31,8 @@ enum class Ps1BiosCallKind {
     A0FlushCache,
     A0Init96,
     A0InitBu,
+    A0CardInfo,
+    A0CardLoad,
     A0Unknown,
     B0Alloc,
     B0Free,

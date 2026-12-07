@@ -294,6 +294,10 @@ int main()
             }
             if (runtime.mmio_write(0x1F801801u, 0x06u) != 0)
                 throw std::runtime_error("native host ReadN command failed");
+            if (runtime.tick(40000u) != 0) {
+                throw std::runtime_error(
+                    "native host ReadN acknowledgement tick failed");
+            }
             if (runtime.mmio_read(0x1F801801u) != 0x22u)
                 throw std::runtime_error("native host ReadN acknowledgement failed");
             if (runtime.mmio_write(0x1F801800u, 1u) != 0 ||
