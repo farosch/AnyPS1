@@ -1,6 +1,8 @@
 #ifndef ANYPS1_CD_STATUS_PORT_H
 #define ANYPS1_CD_STATUS_PORT_H
 
+#include "host/DiscLocator.h"
+
 namespace anyps1 {
 
 struct CdStatusPort {
@@ -20,7 +22,7 @@ struct CdStatusPort {
     unsigned parameter_fifo[16]{};
     unsigned location_frames = 150u;
     bool setloc_pending = false;
-    unsigned mode = 0x20u;
+    unsigned mode = 0u;
     unsigned last_command = 0;
     unsigned drive_status = 0u;
     unsigned response = 0;
@@ -35,16 +37,22 @@ struct CdStatusPort {
     unsigned command_delay_cycles = 0u;
     bool command_ack_pending = false;
     unsigned command_ack_delay_cycles = 0u;
+    bool deferred_command_pending = false;
+    unsigned deferred_command = 0u;
+    unsigned deferred_parameters = 0u;
+    unsigned deferred_parameter_fifo[16]{};
     bool muted = false;
-    unsigned cd_volume_left_to_left = 0u;
+    unsigned cd_volume_left_to_left = 0x80u;
     unsigned cd_volume_right_to_left = 0u;
-    unsigned cd_volume_right_to_right = 0u;
+    unsigned cd_volume_right_to_right = 0x80u;
     unsigned cd_volume_left_to_right = 0u;
     unsigned cd_volume_write_mask = 0u;
+    bool adpcm_muted = false;
     bool reading = false;
     bool playing = false;
     bool media_present = true;
     bool shell_open = false;
+    unsigned char disc_region[4] = {'S', 'C', 'E', 'I'};
     unsigned next_lba = 0;
     unsigned xa_file_filter = 0;
     unsigned xa_channel_filter = 0;
@@ -60,6 +68,7 @@ struct CdStatusPort {
     bool data_requested = false;
     bool audio_sector_pending = false;
     bool audio_sector_xa = false;
+    bool audio_sector_cdda = false;
     bool next_sector_audio = false;
     unsigned audio_file = 0u;
     unsigned audio_channel = 0u;
@@ -67,6 +76,8 @@ struct CdStatusPort {
     unsigned first_track = 1;
     unsigned last_track = 1;
     unsigned track_starts[100]{};
+    unsigned play_track = 1;
+    unsigned last_report_frame_nibble = 0xffu;
     unsigned disc_sector_count = 0;
     unsigned last_error = 0u;
     unsigned delivered_sector_count = 0u;
@@ -105,7 +116,10 @@ struct CdStatusPort {
                 slot < start_count ? starts[slot] : 0u;
         }
         media_present = sectors != 0u;
-        if (media_present) shell_open = false;
+        if (media_present) {
+            shell_open = false;
+            drive_status |= 0x02u;
+        }
     }
 
     static bool parse_manifest_number(
@@ -160,6 +174,32 @@ struct CdStatusPort {
     void configure_tracks_from_manifest(const char* text, unsigned size)
     {
         if (!text || size == 0u) return;
+        const auto contains = [&](const char* needle) {
+            unsigned needle_size = 0u;
+            while (needle[needle_size]) ++needle_size;
+            for (unsigned offset = 0u;
+                 offset + needle_size <= size;
+                 ++offset) {
+                bool matched = true;
+                for (unsigned byte = 0u;
+                     byte < needle_size;
+                     ++byte) {
+                    if (text[offset + byte] != needle[byte]) {
+                        matched = false;
+                        break;
+                    }
+                }
+                if (matched) return true;
+            }
+            return false;
+        };
+        if (contains("SLES_") || contains("SCES_")) {
+            disc_region[3] = 'E';
+        } else if (contains("SLUS_") || contains("SCUS_")) {
+            disc_region[3] = 'A';
+        } else if (contains("SLPS_") || contains("SCPS_")) {
+            disc_region[3] = 'I';
+        }
         unsigned first = 0u;
         unsigned last = 0u;
         unsigned starts[100]{};
@@ -358,7 +398,7 @@ struct CdStatusPort {
     {
         const unsigned char values[] = {
             static_cast<unsigned char>(
-                drive_status | (reason == 0x10u ? 1u : 0u)),
+                drive_status | 1u),
             static_cast<unsigned char>(reason),
         };
         parameters = 0u;
@@ -392,12 +432,17 @@ struct CdStatusPort {
         completing_command = command_delay_cycles = 0;
         command_ack_pending = false;
         command_ack_delay_cycles = 0u;
+        deferred_command_pending = false;
+        deferred_command = 0u;
+        deferred_parameters = 0u;
         setloc_pending = false;
+        last_report_frame_nibble = 0xffu;
         xa_file_filter = xa_channel_filter = 0;
         xa_filter_set = false;
         read_stream = false;
         reading = playing = data_requested = false;
         audio_sector_pending = false;
+        audio_sector_cdda = false;
         next_sector_audio = false;
         cached_header_valid = false;
         // BIOS CdRemove detaches the CD driver; it does not eject the disc.
@@ -431,23 +476,48 @@ struct CdStatusPort {
             error_response(shell_open ? 0x08u : 0x80u, irq);
             return 0;
         }
-        const unsigned size = next_sector_audio
+        const bool cdda_audio = next_sector_audio && playing;
+        const unsigned size = cdda_audio
             ? 2352u
             : is_raw_sector_read() ? 2340u : 2048u;
+        const unsigned read_size = 2352u;
         if (next_lba >= disc_sector_count) {
             reading = false;
-            drive_status = 0x02u;
+            playing = false;
+            drive_status = 0u;
             status_response(4u, irq);
             return 0;
         }
-        if (!read_sector(next_lba, sector, size)) {
+        if (playing &&
+            (mode & 0x02u) != 0u &&
+            track_for_lba(next_lba) != play_track) {
+            playing = false;
+            drive_status = 2u;
+            if (next_lba != 0u) --next_lba;
+            location_frames = next_lba + 150u;
+            status_response(4u, irq);
+            return 0;
+        }
+        if (next_sector_audio && reading && (mode & 1u) == 0u) {
+            reading = false;
+            drive_status = 0x02u;
+            error_response(0x40u, irq);
+            return 0;
+        }
+        if (!read_sector(next_lba, sector, read_size)) {
             reading = false;
             error_response(0x80u, irq);
             return 0;
         }
         ++next_lba;
-        if (size >= 8u && is_raw_sector_read() &&
-            !next_sector_audio) {
+        if (read_size == 2352u && sector[0] == 0u &&
+            sector[11] == 0u) {
+            for (unsigned i = 0u; i < 8u; ++i) {
+                cached_header[i] = sector[12u + i];
+            }
+            cached_header_valid = true;
+        } else if (read_size >= 8u && is_raw_sector_read() &&
+                   !next_sector_audio) {
             for (unsigned i = 0u; i < 8u; ++i) {
                 cached_header[i] = sector[i];
             }
@@ -464,19 +534,22 @@ struct CdStatusPort {
             for (unsigned i = 4u; i < 8u; ++i) cached_header[i] = 0u;
             cached_header_valid = true;
         }
+        const unsigned header_offset =
+            read_size == 2352u ? 12u : 0u;
         const bool xa_audio =
-            (mode & 0x40u) != 0u && size == 2340u &&
-            sector[3] == 2u &&
-            (sector[6] & 0x04u) != 0u &&
-            (sector[6] & 0x40u) != 0u;
-        if (xa_audio || next_sector_audio) {
+            (mode & 0x40u) != 0u &&
+            sector[header_offset + 3u] == 2u &&
+            (sector[header_offset + 6u] & 0x04u) != 0u &&
+            (sector[header_offset + 6u] & 0x40u) != 0u;
+        if (xa_audio || cdda_audio) {
             audio_sector_pending = true;
             audio_sector_xa = xa_audio;
-            audio_file = sector[4];
-            audio_channel = sector[5];
-            staged_size = size;
+            audio_sector_cdda = cdda_audio;
+            audio_file = sector[header_offset + 4u];
+            audio_channel = sector[header_offset + 5u];
+            staged_size = read_size;
             next_sector_audio = false;
-            if ((sector[6] & 0x80u) != 0u) {
+            if ((sector[header_offset + 6u] & 0x80u) != 0u) {
                 xa_file_filter = xa_channel_filter = 0u;
                 xa_filter_set = false;
             }
@@ -486,11 +559,89 @@ struct CdStatusPort {
                 staged_size = 0u;
                 read_delay_cycles = sector_interval_cycles();
             }
+            if (cdda_audio && (mode & 0x04u) != 0u) {
+                const unsigned absolute = next_lba - 1u + 150u;
+                const unsigned absolute_frame = absolute % 75u;
+                const unsigned report_nibble = absolute_frame >> 4u;
+                if (report_nibble != last_report_frame_nibble) {
+                    last_report_frame_nibble = report_nibble;
+                    const unsigned track =
+                        track_for_lba(next_lba - 1u);
+                    const unsigned track_start =
+                        track_start_lba(track) + 150u;
+                    const unsigned relative =
+                        absolute >= track_start
+                            ? absolute - track_start
+                            : 0u;
+                    unsigned peak[2]{};
+                    for (unsigned sample = 0u;
+                         sample + 1u < 2352u;
+                         sample += 4u) {
+                        const int left =
+                            static_cast<int16_t>(
+                                sector[sample] |
+                                (sector[sample + 1u] << 8u));
+                        const int right =
+                            static_cast<int16_t>(
+                                sector[sample + 2u] |
+                                (sector[sample + 3u] << 8u));
+                        const unsigned left_level =
+                            left < 0
+                                ? static_cast<unsigned>(-left)
+                                : static_cast<unsigned>(left);
+                        const unsigned right_level =
+                            right < 0
+                                ? static_cast<unsigned>(-right)
+                                : static_cast<unsigned>(right);
+                        if (left_level > peak[0]) peak[0] = left_level;
+                        if (right_level > peak[1]) peak[1] = right_level;
+                    }
+                    const unsigned channel =
+                        ((absolute / 75u) & 1u);
+                    const unsigned reported_peak =
+                        (channel << 15u) | (peak[channel] & 0x7fffu);
+                    const bool use_relative =
+                        (to_bcd(absolute_frame) & 0x10u) != 0u;
+                    const unsigned position =
+                        use_relative ? relative : absolute;
+                    unsigned char values[8]{};
+                    values[0] =
+                        static_cast<unsigned char>(drive_status);
+                    values[1] =
+                        static_cast<unsigned char>(to_bcd(track));
+                    values[2] = 1u;
+                    values[3] =
+                        static_cast<unsigned char>(
+                            to_bcd((position / 75u) / 60u));
+                    values[4] =
+                        static_cast<unsigned char>(
+                            to_bcd((position / 75u) % 60u) |
+                            (use_relative ? 0x80u : 0u));
+                    values[5] =
+                        static_cast<unsigned char>(
+                            to_bcd(position % 75u));
+                    values[6] =
+                        static_cast<unsigned char>(reported_peak);
+                    values[7] =
+                        static_cast<unsigned char>(
+                            reported_peak >> 8u);
+                    enqueue_response(
+                        values, sizeof(values), 1u, irq);
+                }
+            }
             return 0;
         }
         audio_sector_pending = false;
         audio_sector_xa = false;
+        audio_sector_cdda = false;
         next_sector_audio = false;
+        if (read_size != size) {
+            unsigned char visible_sector[2352]{};
+            copy_disc_sector_view(sector, visible_sector, size);
+            for (unsigned i = 0u; i < size; ++i) {
+                sector[i] = visible_sector[i];
+            }
+        }
         staged_size = size;
         if (data_requested) {
             for (unsigned i = 0u; i < size; ++i) fifo[i] = sector[i];
@@ -523,6 +674,7 @@ struct CdStatusPort {
     {
         audio_sector_pending = false;
         audio_sector_xa = false;
+        audio_sector_cdda = false;
         staged_size = 0u;
         sector_size = cursor = 0u;
         read_delay_cycles = sector_interval_cycles();
@@ -574,11 +726,10 @@ struct CdStatusPort {
         const unsigned command = completing_command;
         completing_command = 0u;
         if (command == 0x0au) {
-            mode = 0x20u;
             drive_status = 2u;
         } else if (command == 0x08u) {
             reading = playing = false;
-            drive_status = 2u;
+            drive_status = 0u;
         } else if (command == 0x09u) {
             reading = playing = false;
             drive_status = 2u;
@@ -586,12 +737,17 @@ struct CdStatusPort {
                    command == 0x07u) {
             drive_status = 2u;
         } else if (command == 0x1au) {
+            const unsigned char region = disc_region[3];
             const unsigned char values[] = {
                 static_cast<unsigned char>(drive_status),
                 0x00u,
-                0x20u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+                0x20u, 0x00u, 'S', 'C', 'E', region,
             };
-            enqueue_response(values, 9u, 2u, interrupt_status);
+            enqueue_response(
+                values,
+                sizeof(values),
+                2u,
+                interrupt_status);
             return;
         }
         status_response(2u, interrupt_status);
@@ -602,16 +758,19 @@ struct CdStatusPort {
         switch (port) {
         case 0:
             return index | (parameters == 0 ? 8u : 0u) |
+                (audio_sector_pending ? 4u : 0u) |
                 (parameters < 16 ? 16u : 0u) |
                 (response_pending ? 32u : 0u) |
                 (data_ready() ? 64u : 0u) |
-                (command_ack_pending || completing_command ? 128u : 0u);
+                (command_ack_pending || completing_command ||
+                 deferred_command_pending ? 128u : 0u);
         case 1: {
-            if (!response_pending ||
-                response_cursor >= response_count) {
-                response_pending = false;
-                response_count = response_cursor = 0;
-                return response;
+            if (!response_pending) {
+                const unsigned position = response_cursor % 16u;
+                ++response_cursor;
+                return position < response_count
+                    ? response_fifo[position]
+                    : 0u;
             }
             const unsigned value = response_fifo[response_cursor++];
             response_pending = response_cursor < response_count;
@@ -620,7 +779,8 @@ struct CdStatusPort {
         case 2:
             return read_data();
         case 3:
-            return 0xe0u | (index == 1u ? flags : enable);
+            return 0xe0u |
+                ((index & 1u) != 0u ? flags : enable);
         default:
             return 0u;
         }
@@ -645,6 +805,21 @@ struct CdStatusPort {
         }
         recompute_interrupt(interrupt_status);
         promote_response(interrupt_status);
+        if (flags == 0u &&
+            queued_response_count == 0u &&
+            deferred_command_pending) {
+            const unsigned previous_index = index;
+            const unsigned command = deferred_command;
+            deferred_command_pending = false;
+            parameters = deferred_parameters;
+            for (unsigned i = 0u; i < parameters; ++i) {
+                parameter_fifo[i] = deferred_parameter_fifo[i];
+            }
+            index = 0u;
+            const int status = write(1u, command, interrupt_status);
+            index = previous_index;
+            if (status != 0) last_error = static_cast<unsigned>(status);
+        }
     }
 
     int write(unsigned port, unsigned value, unsigned& interrupt_status)
@@ -671,6 +846,7 @@ struct CdStatusPort {
             return 0;
         }
         if (index == 0u && port == 3) {
+            if ((value & 0x60u) != 0u) return 17;
             data_requested = (value & 0x80u) != 0u;
             if (!data_requested) {
                 sector_size = cursor = 0u;
@@ -684,6 +860,12 @@ struct CdStatusPort {
             return 0;
         }
         if (index == 1u && port == 3) {
+            if ((value & 0x80u) != 0u) {
+                audio_sector_pending = false;
+                audio_sector_xa = false;
+                audio_sector_cdda = false;
+                staged_size = 0u;
+            }
             acknowledge(value, interrupt_status);
             return 0;
         }
@@ -693,22 +875,25 @@ struct CdStatusPort {
             return 0;
         }
         if (index == 2u && port == 3) {
-            cd_volume_right_to_left = value;
+            cd_volume_left_to_right = value;
             cd_volume_write_mask |= 2u;
             return 0;
         }
         if (index == 3u && port == 1) {
-            cd_volume_write_mask |= 0x10u;
-            return 0;
-        }
-        if (index == 3u && port == 2) {
             cd_volume_right_to_right = value;
             cd_volume_write_mask |= 4u;
             return 0;
         }
-        if (index == 3u && port == 3) {
-            cd_volume_left_to_right = value;
+        if (index == 3u && port == 2) {
+            cd_volume_right_to_left = value;
             cd_volume_write_mask |= 8u;
+            return 0;
+        }
+        if (index == 3u && port == 3) {
+            adpcm_muted = (value & 1u) != 0u;
+            if ((value & 0x20u) != 0u) {
+                cd_volume_write_mask |= 0x10u;
+            }
             return 0;
         }
         if (index != 0u || port != 1) {
@@ -717,14 +902,26 @@ struct CdStatusPort {
 
         last_command = value;
         if (flags || command_ack_pending || completing_command) {
-            error_response(0x80u, interrupt_status);
+            if (!deferred_command_pending) {
+                deferred_command_pending = true;
+                deferred_command = value;
+                deferred_parameters = parameters;
+                for (unsigned i = 0u; i < parameters; ++i) {
+                    deferred_parameter_fifo[i] = parameter_fifo[i];
+                }
+                parameters = 0u;
+            } else {
+                error_response(0x80u, interrupt_status);
+            }
             return 0;
         }
         const unsigned command = value;
         unsigned error = 0u;
         unsigned expected = 0u;
         switch (command) {
-        case 0x00u: expected = 0u; break;
+        case 0x00u:
+            error_response(0x40u, interrupt_status);
+            return 0;
         case 0x01u: expected = 0u; break;
         case 0x02u: expected = 3u; break;
         case 0x03u: expected = 0u; break;
@@ -750,8 +947,9 @@ struct CdStatusPort {
         case 0x19u: expected = 1u; break;
         case 0x1au: expected = 0u; break;
         case 0x1bu: expected = 0u; break;
+        case 0x1cu: expected = 0u; break;
         case 0x1du: expected = 2u; break;
-        case 0x1eu: expected = 1u; break;
+        case 0x1eu: expected = 0u; break;
         case 0x1fu: expected = 0u; break;
         default:
             error_response(0x40u, interrupt_status);
@@ -761,7 +959,10 @@ struct CdStatusPort {
             (command == 0x03u && parameters <= 1u) ||
             (command == 0x19u &&
              parameters >= 1u && parameters <= 16u) ||
+            (command == 0x1fu &&
+             parameters >= 6u && parameters <= 16u) ||
             (command != 0x03u && command != 0x19u &&
+             command != 0x1fu &&
              parameters == expected);
         if (!parameter_count_valid) {
             error_response(0x20u, interrupt_status);
@@ -780,6 +981,8 @@ struct CdStatusPort {
         }
 
         bool second_response = false;
+        const bool preserve_parameter_fifo = command == 0x1fu;
+        const unsigned preserved_parameter_count = parameters;
         if (command == 0x02u) {
             unsigned msf[3]{};
             for (unsigned i = 0u; i < 3u; ++i) {
@@ -809,7 +1012,11 @@ struct CdStatusPort {
             }
             reading = false;
             playing = !error;
-            if (!error) drive_status = 0x82u;
+            if (!error) {
+                drive_status = 0x82u;
+                play_track = track_for_lba(next_lba);
+                last_report_frame_nibble = 0xffu;
+            }
         } else if (command == 0x04u || command == 0x05u) {
             const unsigned step =
                 (mode & 0x80u) != 0u ? 150u : 75u;
@@ -821,6 +1028,8 @@ struct CdStatusPort {
             location_frames = next_lba + 150u;
             playing = true;
             drive_status = 0x82u;
+            play_track = track_for_lba(next_lba);
+            last_report_frame_nibble = 0xffu;
         } else if (command == 0x06u || command == 0x1bu) {
             read_stream = command == 0x1bu;
             if (location_frames >= 150u) {
@@ -845,13 +1054,23 @@ struct CdStatusPort {
             reading = playing = false;
             staged_size = sector_size = cursor = 0u;
             data_requested = audio_sector_pending = false;
+            drive_status = 2u;
             second_response = true;
         } else if (command == 0x09u) {
             reading = playing = false;
+            drive_status = 2u;
             second_response = true;
         } else if (command == 0x0au) {
             reading = playing = false;
-            drive_status = 2u;
+            drive_status = media_present ? 2u : 0u;
+            mode = 0u;
+            xa_file_filter = xa_channel_filter = 0u;
+            xa_filter_set = false;
+            staged_size = sector_size = cursor = 0u;
+            data_requested = audio_sector_pending = false;
+            cached_header_valid = false;
+            muted = false;
+            adpcm_muted = false;
             second_response = true;
         } else if (command == 0x0bu || command == 0x0cu) {
             muted = command == 0x0bu;
@@ -860,7 +1079,14 @@ struct CdStatusPort {
             xa_channel_filter = parameter_fifo[1];
             xa_filter_set = true;
         } else if (command == 0x0eu) {
+            const unsigned previous_size = mode & 0x20u;
             mode = parameter_fifo[0];
+            if ((mode & 0x10u) != 0u) {
+                mode = (mode & ~0x20u) | previous_size;
+                drive_status |= 0x08u;
+            } else {
+                drive_status &= ~0x08u;
+            }
         } else if (command == 0x0fu) {
             const unsigned char values[] = {
                 static_cast<unsigned char>(drive_status),
@@ -913,9 +1139,16 @@ struct CdStatusPort {
             command_response(values, 9u, interrupt_status);
             return 0;
         } else if (command == 0x12u) {
-            reading = playing = false;
-            drive_status = 2u;
-            second_response = true;
+            unsigned track = 0u;
+            if (!from_bcd(parameter_fifo[0], track)) {
+                error = 0x10u;
+            } else if (track != 1u) {
+                error = 0x10u;
+            } else {
+                reading = playing = false;
+                drive_status = 2u;
+                second_response = true;
+            }
         } else if (command == 0x13u) {
             unsigned char values[] = {
                 static_cast<unsigned char>(drive_status),
@@ -957,39 +1190,89 @@ struct CdStatusPort {
             drive_status = 0x42u;
             second_response = true;
         } else if (command == 0x19u) {
-            if (parameter_fifo[0] == 0x20u) {
+            if (parameter_fifo[0] == 0x04u) {
                 const unsigned char values[] = {
                     static_cast<unsigned char>(drive_status),
-                    0x95u, 0x05u, 0x16u, 0x00u, 0x00u, 0x00u, 0x00u,
                 };
                 parameters = 0u;
-                command_response(values, 8u, interrupt_status);
+                command_response(
+                    values, sizeof(values), interrupt_status);
+                return 0;
+            } else if (parameter_fifo[0] == 0x05u) {
+                const unsigned char values[] = {
+                    0u, 0u,
+                };
+                parameters = 0u;
+                command_response(
+                    values, sizeof(values), interrupt_status);
+                return 0;
+            } else if (parameter_fifo[0] == 0x20u) {
+                const unsigned char values[] = {
+                    static_cast<unsigned char>(drive_status),
+                    0x95u, 0x05u, 0x16u, 0x00u,
+                };
+                parameters = 0u;
+                command_response(
+                    values, sizeof(values), interrupt_status);
+                return 0;
+            } else if (parameter_fifo[0] == 0x22u) {
+                const char* region = "for U/C";
+                if (disc_region[3] == 'E') {
+                    region = "for Europe";
+                } else if (disc_region[3] == 'I') {
+                    region = "for Japan";
+                }
+                unsigned char values[16]{};
+                values[0] = static_cast<unsigned char>(drive_status);
+                unsigned count = 1u;
+                while (region[count - 1u] &&
+                       count < sizeof(values)) {
+                    values[count] =
+                        static_cast<unsigned char>(region[count - 1u]);
+                    ++count;
+                }
+                parameters = 0u;
+                command_response(
+                    values, count, interrupt_status);
+                return 0;
+            } else if (parameter_fifo[0] == 0x60u) {
+                const unsigned char values[] = {
+                    static_cast<unsigned char>(drive_status),
+                    0u,
+                };
+                parameters = 0u;
+                command_response(
+                    values, sizeof(values), interrupt_status);
                 return 0;
             }
             error = 0x10u;
         } else if (command == 0x1au) {
             drive_status = 2u;
             second_response = true;
-        } else if (command == 0x1du) {
-            const unsigned char values[] = {
-                static_cast<unsigned char>(drive_status),
-                0u,
-            };
-            parameters = 0u;
-            command_response(values, 2u, interrupt_status);
-            return 0;
+        } else if (command == 0x1du || command == 0x1fu) {
+            error = 0x40u;
         } else if (command == 0x1eu) {
             reading = playing = false;
             drive_status = 2u;
             second_response = true;
-        } else if (command == 0x1fu) {
+        } else if (command == 0x1cu) {
             reading = playing = false;
-            drive_status = 2u;
-            second_response = true;
+            drive_status = media_present ? 2u : 0u;
+            mode = 0u;
+            xa_file_filter = xa_channel_filter = 0u;
+            xa_filter_set = false;
+            staged_size = sector_size = cursor = 0u;
+            data_requested = audio_sector_pending = false;
+            cached_header_valid = false;
+            muted = false;
+            adpcm_muted = false;
         }
         parameters = 0u;
         if (error) {
             error_response(error, interrupt_status);
+            if (preserve_parameter_fifo) {
+                parameters = preserved_parameter_count;
+            }
             return 0;
         }
         if (command == 0x06u || command == 0x1bu) {

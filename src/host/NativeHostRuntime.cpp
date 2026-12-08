@@ -295,6 +295,9 @@ static bool open_configured_disc(
     }
     const auto embedded = embedded_manifests.find(disc_number);
     if (embedded != embedded_manifests.end()) {
+        cd_port.configure_tracks_from_manifest(
+            embedded->second.data(),
+            static_cast<unsigned>(embedded->second.size()));
         for (const auto& root : roots) {
             std::vector<std::filesystem::path> package_roots{
                 root / "game.anyps1" / directory,

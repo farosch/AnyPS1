@@ -261,9 +261,7 @@ bool DiscPackageRuntime::read_sector(
             return false;
         }
     }
-    const std::size_t view_offset =
-        disc_sector_view_offset(raw_sector.data(), size);
-    std::memcpy(data, raw_sector.data() + view_offset, size);
+    copy_disc_sector_view(raw_sector.data(), data, size);
     error.clear();
     return true;
 }

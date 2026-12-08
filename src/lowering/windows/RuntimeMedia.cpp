@@ -536,9 +536,7 @@ void emit_windows_runtime_prelude_and_package_media(
             cd_last_file_native=cd_last_channel_native=cd_last_mode_native=
                 cd_last_submode_native=cd_last_coding_native=0u;
         }
-        const uint32_t view_offset=
-            anyps1::disc_sector_view_offset(raw_sector,size);
-        for(uint32_t index=0;index<size;++index)data[index]=raw_sector[view_offset+index];
+        anyps1::copy_disc_sector_view(raw_sector,data,size);
         return true;
     }
     static uint8_t disc_validation_sector[2352];

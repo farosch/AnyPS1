@@ -379,10 +379,10 @@ struct SpuRuntime {
     void set_cd_matrix(
         uint8_t ll, uint8_t lr, uint8_t rr, uint8_t rl)
     {
-        cd_matrix_ll = static_cast<int8_t>(ll);
-        cd_matrix_lr = static_cast<int8_t>(lr);
-        cd_matrix_rr = static_cast<int8_t>(rr);
-        cd_matrix_rl = static_cast<int8_t>(rl);
+        cd_matrix_ll = ll;
+        cd_matrix_lr = lr;
+        cd_matrix_rr = rr;
+        cd_matrix_rl = rl;
         cd_matrix_set = true;
     }
 

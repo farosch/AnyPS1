@@ -90,8 +90,8 @@ int NativeMediaRuntime::write(
         const std::uint32_t previous_flags = cd_port.flags;
         const int status =
             cd_port.write(address & 3u, value, interrupt_status);
-        if (status == 0 && cd_port.index >= 2u &&
-            (cd_port.cd_volume_write_mask & 0x0fu) == 0x0fu) {
+        if (status == 0 &&
+            (cd_port.cd_volume_write_mask & 0x10u) != 0u) {
             set_cd_matrix(
                 static_cast<std::uint8_t>(
                     cd_port.cd_volume_left_to_left),
@@ -101,6 +101,7 @@ int NativeMediaRuntime::write(
                     cd_port.cd_volume_right_to_right),
                 static_cast<std::uint8_t>(
                     cd_port.cd_volume_right_to_left));
+            cd_port.cd_volume_write_mask = 0u;
         }
         if (anyps1_log_enabled("cd", ANYPS1_LOG_TRACE)) {
             anyps1_log_printf("media", ANYPS1_LOG_TRACE, "native_trace","runtime_cd_write_state command=0x%08x status=%d "

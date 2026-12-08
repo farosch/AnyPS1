@@ -70,9 +70,11 @@ inline size_t submit_cd_audio_sector(
             44100u,
             sample_capacity,
             xa_resampler);
-        spu.submit_xa_audio(left, right, frame_count);
+        if (!cd.adpcm_muted) {
+            spu.submit_xa_audio(left, right, frame_count);
+        }
         spu.note_xa_sector();
-    } else if (cd.next_sector_audio && raw_size >= 2352u) {
+    } else if (cd.audio_sector_cdda && raw_size >= 2352u) {
         const size_t stride = (cd.mode & 0x80u) != 0u ? 2u : 1u;
         frame_count = raw_size / 4u / stride;
         if (frame_count > sample_capacity) frame_count = sample_capacity;

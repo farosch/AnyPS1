@@ -103,9 +103,14 @@ inline size_t decode_xa_adpcm_sector_stateful(
         capacity == 0u) {
         return 0u;
     }
-    format = decode_xa_format(sector[19]);
+    const size_t header_offset =
+        sector_size == 2340u ? 0u : 12u;
+    const size_t sound_offset =
+        sector_size == 2340u ? 12u : 24u;
+    format = decode_xa_format(sector[header_offset + 7u]);
     const bool stereo = format.channels == 2u;
-    const bool eight_bit = (sector[19] & 0x10u) != 0u;
+    const bool eight_bit =
+        (sector[header_offset + 7u] & 0x10u) != 0u;
     const uint32_t units =
         eight_bit ? 4u : 8u;
     const uint32_t sample_count = 28u;
@@ -114,9 +119,10 @@ inline size_t decode_xa_adpcm_sector_stateful(
     size_t output = 0u;
     for (size_t group = 0u;
          group < 18u &&
-         24u + group * 128u + 128u <= sector_size;
+         sound_offset + group * 128u + 128u <= sector_size;
          ++group) {
-        const uint8_t* sound = sector + 24u + group * 128u;
+        const uint8_t* sound =
+            sector + sound_offset + group * 128u;
         for (uint32_t pair = 0u;
              pair < (stereo ? units / 2u : units);
              ++pair) {

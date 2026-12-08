@@ -479,4 +479,34 @@ inline uint32_t disc_sector_view_offset(
     return raw[15] == 1u ? 16u : 24u;
 }
 
+inline void copy_disc_sector_view(
+    const uint8_t raw[2352],
+    uint8_t* destination,
+    size_t size)
+{
+    if (size == 2352u) {
+        for (size_t byte = 0u; byte < 2352u; ++byte) {
+            destination[byte] = raw[byte];
+        }
+        return;
+    }
+    if (size == 2340u && raw[15] == 1u) {
+        for (size_t byte = 0u; byte < 4u; ++byte) {
+            destination[byte] = raw[12u + byte];
+        }
+        for (size_t byte = 4u; byte < 8u; ++byte) {
+            destination[byte] = 0u;
+        }
+        for (size_t byte = 8u; byte < 2340u; ++byte) {
+            destination[byte] = raw[8u + byte];
+        }
+        return;
+    }
+    const uint32_t offset =
+        size == 2340u ? 12u : disc_sector_view_offset(raw, size);
+    for (size_t byte = 0u; byte < size; ++byte) {
+        destination[byte] = raw[offset + byte];
+    }
+}
+
 }

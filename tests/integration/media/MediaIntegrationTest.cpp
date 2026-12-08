@@ -5,6 +5,7 @@
 #include "host/GuestFileRuntime.h"
 #include "host/GuestMemoryRuntime.h"
 #include "host/HostTiming.h"
+#include "host/CdRuntime.h"
 #include "host/NativeMediaRuntime.h"
 #include "host/NativeHostAbi.h"
 #include "host/NativeHostRuntime.h"
@@ -38,7 +39,7 @@ int main()
             }
             if (devices.write(0x1F801801u, 0x0eu) ||
                 devices.cd_port.flags != 5u ||
-                devices.read(0x1F801801u) != 0u ||
+            devices.read(0x1F801801u) != 1u ||
                 devices.read(0x1F801801u) != 0x20u ||
                 devices.write(0x1F801800u, 1u) ||
                 devices.write(0x1F801803u, 0x1fu) ||
@@ -362,15 +363,34 @@ int main()
             }
             devices.write(0x1F801800u, 2u);
             devices.write(0x1F801802u, 0x40u);
-            devices.write(0x1F801803u, 0u);
+            devices.write(0x1F801803u, 0x20u);
             devices.write(0x1F801800u, 3u);
-            devices.write(0x1F801802u, 0x40u);
-            devices.write(0x1F801803u, 0u);
+            devices.write(0x1F801801u, 0x10u);
+            devices.write(0x1F801802u, 0x08u);
             if (devices.cd_port.cd_volume_write_mask != 0x0fu ||
-                !devices.cd_matrix_set) {
+                devices.cd_matrix_ll != 0x80 ||
+                devices.cd_matrix_lr != 0 ||
+                devices.cd_matrix_rr != 0x80 ||
+                devices.cd_matrix_rl != 0) {
+                throw std::runtime_error(
+                    "CD indexed audio matrix applied before ADPCTL");
+            }
+            devices.write(0x1F801803u, 0x20u);
+            if (devices.cd_port.cd_volume_write_mask != 0u ||
+                !devices.cd_matrix_set ||
+                devices.cd_matrix_ll != 0x40 ||
+                devices.cd_matrix_lr != 0x20 ||
+                devices.cd_matrix_rr != 0x10 ||
+                devices.cd_matrix_rl != 0x08) {
                 throw std::runtime_error(
                     "CD indexed audio matrix did not reach SPU routing");
             }
+            devices.write(0x1F801803u, 0x01u);
+            if (!devices.cd_port.adpcm_muted) {
+                throw std::runtime_error(
+                    "CD ADPCTL did not apply the XA mute bit");
+            }
+            devices.write(0x1F801803u, 0u);
             devices.write(0x1F801070u, ~4u);
             if (devices.read(0x1F801070u) != 0) {
                 throw std::runtime_error("CD CPU interrupt remained pending after acknowledgement");
@@ -518,6 +538,60 @@ int main()
                     " first=" + std::to_string(xa_left[0]) +
                     " last=" + std::to_string(xa_left[4031]) +
                     " right=" + std::to_string(xa_right[4031]));
+            }
+            std::array<std::uint8_t, 2340u> xa_2340{};
+            std::copy(
+                xa_sector.begin() + 12u,
+                xa_sector.end(),
+                xa_2340.begin());
+            anyps1::XaDecoderState xa_2340_state{};
+            const std::size_t xa_2340_frames =
+                anyps1::decode_xa_adpcm_sector_stateful(
+                    xa_2340.data(),
+                    xa_2340.size(),
+                    xa_left,
+                    xa_right,
+                    4032u,
+                    xa_format,
+                    xa_2340_state);
+            if (xa_2340_frames != xa_frames ||
+                xa_format.channels != 1u ||
+                xa_format.sample_rate != 37800u) {
+                throw std::runtime_error(
+                    "XA-ADPCM 924h view used 2352-byte offsets");
+            }
+            {
+                anyps1::CdStatusPort audio_cd;
+                anyps1::SpuRuntime audio_spu;
+                anyps1::XaResamplerState xa_resampler{};
+                audio_cd.audio_sector_pending = true;
+                audio_cd.audio_sector_cdda = true;
+                std::array<std::uint8_t, 2352u> cdda_sector{};
+                cdda_sector[0] = 0x34u;
+                cdda_sector[1] = 0x12u;
+                cdda_sector[2] = 0x78u;
+                cdda_sector[3] = 0x56u;
+                std::int16_t cdda_left[588]{};
+                std::int16_t cdda_right[588]{};
+                const std::size_t cdda_frames =
+                    anyps1::submit_cd_audio_sector(
+                        audio_cd,
+                        audio_spu,
+                        xa_2340_state,
+                        xa_resampler,
+                        cdda_sector.data(),
+                        cdda_sector.size(),
+                        cdda_left,
+                        cdda_right,
+                        588u);
+                if (cdda_frames != 588u ||
+                    audio_cd.audio_sector_pending ||
+                    audio_spu.cd_audio_count != 588u ||
+                    cdda_left[0] != 0x1234 ||
+                    cdda_right[0] != 0x5678) {
+                    throw std::runtime_error(
+                        "CD-DA sector classification was lost before SPU submission");
+                }
             }
             xa_sector[19] = 4u;
             const std::size_t xa_half_rate_frames =

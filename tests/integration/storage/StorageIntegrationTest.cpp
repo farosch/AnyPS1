@@ -580,12 +580,12 @@ int main()
             unsigned irq = 0;
             port.enable = anyps1::CdStatusPort::executable_entry_enable;
             if (port.write(0, 0, irq) ||
-                port.write(1, 0, irq) ||
+                port.write(1, 1u, irq) ||
                 port.flags != 3u ||
                 !port.response_pending ||
-                port.last_command != 0u) {
+                port.last_command != 1u) {
                 throw std::runtime_error(
-                    "CD Sync command did not acknowledge");
+                    "CD Getstat command did not acknowledge");
             }
             (void)port.read(1);
             port.write(0, 1, irq);
@@ -615,7 +615,7 @@ int main()
             port.configure_tracks(
                 1u, 2u, track_starts, 2u, 45000u);
             if (port.write(1, 0x14u, irq) ||
-                port.read(1) != 0u ||
+                port.read(1) != 2u ||
                 port.read(1) != 0x00u ||
                 port.read(1) != 0x02u ||
                 port.response_pending) {
@@ -627,7 +627,7 @@ int main()
             port.write(0, 0, irq);
             port.write(2, 2, irq);
             if (port.write(1, 0x14u, irq) ||
-                port.read(1) != 0u ||
+                port.read(1) != 2u ||
                 port.read(1) != 0x05u ||
                 port.read(1) != 0x02u) {
                 throw std::runtime_error(
@@ -638,7 +638,7 @@ int main()
             port.write(0, 0, irq);
             port.write(2, 3, irq);
             if (port.write(1, 0x14u, irq) ||
-                port.read(1) != 0u ||
+                port.read(1) != 2u ||
                 port.read(1) != 0x10u ||
                 port.read(1) != 0x02u) {
                 throw std::runtime_error(
@@ -649,29 +649,31 @@ int main()
             port.write(0, 0, irq);
             port.write(2, 0, irq);
             if (port.write(1, 0x14u, irq) ||
-                port.read(1) != 0u ||
+                port.read(1) != 2u ||
                 port.read(1) != 0x10u ||
                 port.read(1) != 0x02u) {
                 throw std::runtime_error(
                     "CD GetTD did not accept leadout track zero");
             }
             const char manifest[] =
-                "{\"files\":[{\"sectorCount\":24},{\"sectorCount\":217}],"
+                "{\"boot_entry\":\"SLES_013.24\","
+                "\"files\":[{\"sectorCount\":24},{\"sectorCount\":217}],"
                 "\"sectorCount\":60000,"
                 "\"tracks\":[{\"number\":1,\"start_lba\":0},"
                 "{\"number\":2,\"start_lba\":30000}]}";
             port.configure_tracks_from_manifest(
                 manifest, static_cast<unsigned>(sizeof(manifest) - 1u));
-            if (port.disc_sector_count != 60000u) {
+            if (port.disc_sector_count != 60000u ||
+                port.disc_region[3] != 'E') {
                 throw std::runtime_error(
-                    "CD manifest used an extent size as disc geometry");
+                    "CD manifest did not configure geometry and disc region");
             }
             port.write(0, 1, irq);
             port.write(3, 7, irq);
             port.write(0, 0, irq);
             port.write(2, 0x02, irq);
             if (port.write(1, 0x14u, irq) ||
-                port.read(1) != 0u ||
+                port.read(1) != 2u ||
                 port.read(1) != 0x06u ||
                 port.read(1) != 0x42u) {
                 throw std::runtime_error(
@@ -718,7 +720,7 @@ int main()
             port.write(3, 7, irq);
             port.write(0, 0, irq);
             if (port.write(1, 0x0Fu, irq) ||
-                port.read(1) != 0u ||
+                port.read(1) != 2u ||
                 port.read(1) != port.mode ||
                 port.read(1) != 0u ||
                 port.read(1) != 3u ||
@@ -763,8 +765,9 @@ int main()
                 "fixtures" / "cue" / "discs" / "Disc1.bin";
             std::ifstream input(track, std::ios::binary);
             const auto read_sector = [&](unsigned lba, unsigned char* dest, unsigned size) {
-                input.seekg(lba * 2352u + 12u);
-                return size == 2340u && bool(input.read(reinterpret_cast<char*>(dest), size));
+                input.seekg(lba * 2352u);
+                return size == 2352u &&
+                    bool(input.read(reinterpret_cast<char*>(dest), size));
             };
             port.mode = 0x20u;
             if (port.write(1, 6, irq)) throw std::runtime_error("ReadN failed");
@@ -815,7 +818,7 @@ int main()
                     "drained FIFO retained completed sector state");
             }
             acknowledge();
-            if (port.write(1, 9, irq) || port.read(1) != 0x22u || port.flags != 3u)
+            if (port.write(1, 9, irq) || port.read(1) != 2u || port.flags != 3u)
                 throw std::runtime_error("Pause did not acknowledge the active read");
             port.advance(irq);
             if (port.flags != 3u) throw std::runtime_error("Pause completed before acknowledgement");
@@ -839,7 +842,7 @@ int main()
             };
             if (port.write(1, 0x7fu, irq) ||
                 port.flags != 5u ||
-                port.read(1) != 0u ||
+                port.read(1) != 1u ||
                 port.read(1) != 0x40u ||
                 !(irq & 4u)) {
                 throw std::runtime_error(
@@ -848,7 +851,7 @@ int main()
             acknowledge(5u);
             if (port.write(1, 0x0eu, irq) ||
                 port.flags != 5u ||
-                port.read(1) != 0u ||
+                port.read(1) != 1u ||
                 port.read(1) != 0x20u) {
                 throw std::runtime_error(
                     "wrong CD parameter count did not raise INT5");
@@ -872,9 +875,11 @@ int main()
                 unsigned char* destination,
                 unsigned size) {
                     for (unsigned byte = 0u; byte < size; ++byte) {
-                        destination[byte] =
-                            static_cast<unsigned char>(sequence + byte);
+                        destination[byte] = 0u;
                     }
+                    destination[12] =
+                        static_cast<unsigned char>(sequence);
+                    destination[15] = 2u;
                     ++sequence;
                     return true;
                 };
@@ -930,7 +935,7 @@ int main()
             }
 
             anyps1::CdStatusPort xa;
-            xa.mode = 0x60u;
+            xa.mode = 0x40u;
             xa.configure_tracks(1u, 1u, &track_start, 1u, 1u);
             xa.reading = true;
             const auto xa_reader = [&](
@@ -940,10 +945,10 @@ int main()
                     for (unsigned byte = 0u; byte < size; ++byte) {
                         destination[byte] = 0u;
                     }
-                    destination[3] = 2u;
-                    destination[4] = 3u;
-                    destination[5] = 5u;
-                    destination[6] = 0x44u;
+                    destination[15] = 2u;
+                    destination[16] = 3u;
+                    destination[17] = 5u;
+                    destination[18] = 0x44u;
                     return true;
                 };
             unsigned xa_irq = 0u;
@@ -966,7 +971,7 @@ int main()
             xa.release_audio_sector();
             if (xa.write(1, 0x10u, xa_irq) ||
                 xa.flags != 3u ||
-                xa.read(1) != 0u ||
+                xa.read(1) != 2u ||
                 xa.read(1) != 0u ||
                 xa.read(1) != 0u ||
                 xa.read(1) != 0u ||
@@ -1028,6 +1033,162 @@ int main()
             if (init.flags != 3u) {
                 throw std::runtime_error(
                     "CD ReadN acknowledgement was not delayed");
+            }
+        }
+        {
+            anyps1::CdStatusPort identity;
+            unsigned irq = 0u;
+            identity.enable = anyps1::CdStatusPort::executable_entry_enable;
+            const char manifest[] =
+                "{\"boot_entry\":\"SLUS_005.00\","
+                "\"sectorCount\":150,\"tracks\":"
+                "[{\"number\":1,\"start_lba\":0}]}";
+            identity.configure_tracks_from_manifest(
+                manifest, static_cast<unsigned>(sizeof(manifest) - 1u));
+            identity.write(2, 0x22u, irq);
+            if (identity.write(1, 0x19u, irq) ||
+                identity.response_count != 8u ||
+                identity.read(1) != 0x02u ||
+                identity.disc_region[3] != 'A') {
+                throw std::runtime_error(
+                    "CD Test region response was not configured from the package");
+            }
+            while (identity.response_pending) (void)identity.read(1);
+            identity.write(0, 1, irq);
+            identity.write(3, 3, irq);
+            identity.write(0, 0, irq);
+            if (identity.write(1, 0x1au, irq) ||
+                identity.flags != 3u) {
+                throw std::runtime_error(
+                    "CD GetID did not produce an acknowledgement");
+            }
+            (void)identity.read(1);
+            identity.write(0, 1, irq);
+            identity.write(3, 3, irq);
+            identity.write(0, 0, irq);
+            identity.advance(irq);
+            if (identity.flags != 2u ||
+                identity.response_count != 8u ||
+                identity.read(1) != 0x02u ||
+                identity.read(1) != 0u ||
+                identity.read(1) != 0x20u ||
+                identity.read(1) != 0u ||
+                identity.read(1) != 'S' ||
+                identity.read(1) != 'C' ||
+                identity.read(1) != 'E' ||
+                identity.read(1) != 'A') {
+                throw std::runtime_error(
+                    "CD GetID response did not contain the disc identity");
+            }
+        }
+        {
+            anyps1::CdStatusPort fifo;
+            fifo.queue_response(0x55u);
+            if (fifo.read(1) != 0x55u) {
+                throw std::runtime_error(
+                    "CD response FIFO did not expose its first byte");
+            }
+            for (unsigned padding = 0u;
+                 padding < 15u;
+                 ++padding) {
+                if (fifo.read(1) != 0u) {
+                    throw std::runtime_error(
+                        "CD response FIFO was not zero-padded to 16 bytes");
+                }
+            }
+            if (fifo.read(1) != 0x55u) {
+                throw std::runtime_error(
+                    "CD response FIFO did not wrap after 16 reads");
+            }
+            fifo.enable = 5u;
+            fifo.flags = 5u;
+            fifo.index = 3u;
+            if (fifo.read(3) != 0xe5u) {
+                throw std::runtime_error(
+                    "CD interrupt flag was routed as bank-3 enable");
+            }
+            anyps1::CdStatusPort queued;
+            unsigned queued_irq = 0u;
+            queued.write(1, 1u, queued_irq);
+            queued.write(2, 0x80u, queued_irq);
+            if (queued.write(1, 0x0eu, queued_irq) ||
+                queued.deferred_command != 0x0eu ||
+                queued.deferred_parameters != 1u ||
+                queued.mode != 0u) {
+                throw std::runtime_error(
+                    "CD command was not held behind the active interrupt");
+            }
+            queued.write(0, 1u, queued_irq);
+            queued.write(3, 7u, queued_irq);
+            if (queued.deferred_command_pending ||
+                queued.mode != 0x80u ||
+                queued.flags != 3u) {
+                throw std::runtime_error(
+                    "deferred CD command did not start after acknowledgement");
+            }
+            anyps1::CdStatusPort cdda;
+            const unsigned cdda_tracks[] = {0u, 75u};
+            cdda.configure_tracks(
+                1u, 2u, cdda_tracks, 2u, 150u);
+            cdda.mode = 0x04u;
+            cdda.playing = true;
+            cdda.play_track = 1u;
+            cdda.next_sector_audio = true;
+            const auto cdda_sector = [&](
+                unsigned,
+                unsigned char* destination,
+                unsigned size) {
+                for (unsigned byte = 0u; byte < size; ++byte) {
+                    destination[byte] = 0u;
+                }
+                destination[0] = 0x9Cu;
+                destination[1] = 0xFFu;
+                return size == 2352u;
+            };
+            unsigned cdda_irq = 0u;
+            if (cdda.advance_read(cdda_irq, cdda_sector) ||
+                !cdda.audio_sector_pending ||
+                cdda.flags != 1u ||
+                cdda.response_count != 8u ||
+                cdda.response_fifo[1] != 0x01u ||
+                cdda.response_fifo[6] != 100u ||
+                cdda.response_fifo[7] != 0u) {
+                throw std::runtime_error(
+                    "CD-DA Play report did not synthesize SubQ and peak");
+            }
+            cdda.release_audio_sector();
+            cdda.write(0, 1u, cdda_irq);
+            cdda.write(3, 7u, cdda_irq);
+            cdda.write(0, 0u, cdda_irq);
+            cdda.next_lba = 75u;
+            cdda.mode = 0x02u;
+            if (cdda.advance_read(cdda_irq, cdda_sector) ||
+                cdda.playing ||
+                cdda.flags != 4u ||
+                cdda.next_lba != 74u) {
+                throw std::runtime_error(
+                    "CD-DA autopause did not stop at the prior track boundary");
+            }
+        }
+        {
+            std::array<std::uint8_t, 2352u> mode1{};
+            mode1[12] = 0x11u;
+            mode1[13] = 0x22u;
+            mode1[14] = 0x33u;
+            mode1[15] = 1u;
+            mode1[16] = 0x44u;
+            mode1[2347] = 0x55u;
+            std::array<std::uint8_t, 2340u> raw_view{};
+            anyps1::copy_disc_sector_view(
+                mode1.data(), raw_view.data(), raw_view.size());
+            if (raw_view[0] != 0x11u ||
+                raw_view[3] != 1u ||
+                raw_view[4] != 0u ||
+                raw_view[7] != 0u ||
+                raw_view[8] != 0x44u ||
+                raw_view[2339] != 0x55u) {
+                throw std::runtime_error(
+                    "Mode 1 924h view did not synthesize a zeroed XA subheader");
             }
         }
 
