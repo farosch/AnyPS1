@@ -100,7 +100,7 @@ static void flush_memory_cards_native(){
     source << "if(device==anyps1::NativeMmioDevice::Timer)return timer_runtime.read(address);\n";
     source << "if(anyps1::DmaRuntime::handles(address))return dma_runtime.read(address);\n";
     source << "if(address==0x1F801814u)return gpu_renderer.status();\n";
-    source << "if(device==anyps1::NativeMmioDevice::Cd){uint32_t value=cd_port.read(address&3u);if(trace_cd_native){write_windows_trace(\"runtime_cd_read_address=\",address);write_windows_trace(\"runtime_cd_read_index=\",cd_port.index);write_windows_trace(\"runtime_cd_read_value=\",value);write_windows_trace(\"runtime_cd_read_flags=\",cd_port.flags);}return value;}\n";
+    source << "if(device==anyps1::NativeMmioDevice::Cd){uint32_t value=cd_port.read(address&3u);if(trace_cd_native){write_windows_trace(\"runtime_cd_read_pc=\",pc);write_windows_trace(\"runtime_cd_read_address=\",address);write_windows_trace(\"runtime_cd_read_index=\",cd_port.index);write_windows_trace(\"runtime_cd_read_value=\",value);write_windows_trace(\"runtime_cd_read_flags=\",cd_port.flags);}return value;}\n";
     source << "if(device==anyps1::NativeMmioDevice::Spu){uint32_t value=spu_runtime.read(address);if(trace_spu_native){write_windows_trace(\"runtime_spu_read_pc=\",pc);write_windows_trace(\"runtime_spu_read_address=\",address);write_windows_trace(\"runtime_spu_read_value=\",value);}return value;}\n";
     source << "if(offset<4096u)return mmio_state[offset>>2u];\n";
     source << "return 0u;}\n";
@@ -194,9 +194,23 @@ static void flush_memory_cards_native(){
             write_windows_trace(
                 "runtime_cd_dma_bcr=",
                 dma_runtime.dma_channel_bcr[3]);
+            const uint32_t cd_dma_address_native=
+                dma_runtime.dma_channel_source[3];
             int status=dma_runtime.write_channel(address,value);
             if(status==0)status=dma_runtime.transfer_cd(
                 3u,ram,scratchpad,cd_port,mmio_state[0x70u>>2u]);
+            if(status==0&&trace_cd_native&&
+               (cd_dma_address_native&0x1fffffffu)<sizeof(ram)){
+                for(uint32_t cd_dma_word_native=0;
+                    cd_dma_word_native<8u&&
+                    cd_dma_word_native<
+                        dma_runtime.dma_channel_words[3];
+                    ++cd_dma_word_native)
+                    write_windows_trace(
+                        "runtime_cd_dma_word=",
+                        ram[((cd_dma_address_native&0x1fffffu)>>2u)+
+                            cd_dma_word_native]);
+            }
             if(status==0&&cd_port.sector_size==0u)
                 write_windows_trace(
                     "runtime_cd_dma_sector_complete=",

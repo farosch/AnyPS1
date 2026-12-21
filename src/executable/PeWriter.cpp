@@ -9,9 +9,11 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <atomic>
 #include <stdexcept>
 #include <string>
 #include <sstream>
+#include <thread>
 #include <vector>
 #include <unistd.h>
 
@@ -391,28 +393,54 @@ void write_pe_ir(
                      ? std::string{}
                      : std::string(": ") + tool_error));
     }
+    std::vector<std::string> compile_errors(sources.size());
+    std::vector<unsigned char> compile_results(sources.size(), 0u);
+    std::atomic<std::size_t> next_source{0u};
+    const unsigned hardware_threads =
+        std::thread::hardware_concurrency();
+    const std::size_t worker_count =
+        std::min<std::size_t>(
+            sources.size(),
+            static_cast<std::size_t>(
+                hardware_threads == 0u ? 4u :
+                hardware_threads > 4u ? 4u : hardware_threads));
+    std::vector<std::thread> workers;
+    workers.reserve(worker_count);
+    for (std::size_t worker = 0; worker < worker_count; ++worker) {
+        workers.emplace_back([&]() {
+            for (;;) {
+                const std::size_t index =
+                    next_source.fetch_add(1u);
+                if (index >= sources.size()) return;
+                compile_results[index] =
+                    run_posix_tool(
+                        "clang++",
+                        {
+                            "--target=x86_64-pc-windows-msvc",
+                            "-std=c++17",
+                            "-fno-builtin",
+                            "-I",
+                            runtime_include.string(),
+                            "-c",
+                            "-O2",
+                            "-o",
+                            objects[index].string(),
+                            sources[index].string(),
+                        },
+                        compile_errors[index])
+                        ? 1u
+                        : 0u;
+            }
+        });
+    }
+    for (std::thread& worker : workers) worker.join();
     for (std::size_t index = 0; index < sources.size(); ++index) {
-        std::string tool_error;
-        if (!run_posix_tool(
-                "clang++",
-                {
-                    "--target=x86_64-pc-windows-msvc",
-                    "-std=c++17",
-                    "-fno-builtin",
-                    "-I",
-                    runtime_include.string(),
-                    "-c",
-                    "-O2",
-                    "-o",
-                    objects[index].string(),
-                    sources[index].string(),
-                },
-                tool_error)) {
+        if (compile_results[index] == 0u) {
             throw std::runtime_error(
                 "native Windows lowering Clang compilation failed" +
-                    (tool_error.empty()
+                    (compile_errors[index].empty()
                          ? std::string{}
-                         : std::string(": ") + tool_error));
+                         : std::string(": ") + compile_errors[index]));
         }
     }
     std::vector<std::string> posix_link_arguments{

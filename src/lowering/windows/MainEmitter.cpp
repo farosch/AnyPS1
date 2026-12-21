@@ -133,7 +133,7 @@ void emit_windows_instruction_and_main_source(
         const bool load=kind==18;
         uint32_t value=regs[rt];
         if(ea==0x1ffe0130u){
-            if(load)regs[rt]=host_mmio_read(ea);
+            if(load)native_schedule_load(rt,host_mmio_read(ea));
             else{
                 if(opcode==0x28u)value&=0xffu;
                 else if(opcode==0x29u)value&=0xffffu;
@@ -141,7 +141,7 @@ void emit_windows_instruction_and_main_source(
             }
             return;
         }
-        if(ea>=0x1fc00000u){if(load)regs[rt]=0;return;}
+        if(ea>=0x1fc00000u){if(load)native_schedule_load(rt,0u);return;}
         if(ea>=0x1f801000u && ea<0x1f802000u){
             if(opcode==0x22u || opcode==0x26u || opcode==0x2au || opcode==0x2eu){
                 write_windows_trace(load?"unsupported_mmio_load_address=":"unsupported_mmio_store_address=",ea);
@@ -172,10 +172,21 @@ void emit_windows_instruction_and_main_source(
                 cell=(uint32_t*)(bios_stub_memory+(ea-0x10000000u));
             else if(ea<0x00900000u)cell=&ram[(ea&0x1fffffu)>>2];
             else if(ea>=0x1f800000u && ea<0x1f800400u)cell=&scratchpad[(ea&1023u)>>2];
-            else{write_windows_trace(load?"invalid_load_address=":"invalid_store_address=",ea);native_exit(17u);return;}
+            else{
+                write_windows_trace(
+                    load?"invalid_load_address=":
+                         "invalid_store_address=",ea);
+                write_windows_trace(
+                    load?"invalid_load_base_register=":
+                         "invalid_store_base_register=",rs);
+                write_windows_trace(
+                    load?"invalid_load_base_value=":
+                         "invalid_store_base_value=",regs[rs]);
+                native_exit(17u);return;
+            }
             const uint32_t shift=(ea&3u)*8u;
-            if(opcode==0x22u){const unsigned n=24u-shift;regs[rt]=(value&~(~0u<<n))|(*cell<<n);return;}
-            if(opcode==0x26u){regs[rt]=(value&~(~0u>>shift))|(*cell>>shift);return;}
+            if(opcode==0x22u){const unsigned n=24u-shift;native_schedule_load(rt,(value&~(~0u<<n))|(*cell<<n));return;}
+            if(opcode==0x26u){native_schedule_load(rt,(value&~(~0u>>shift))|(*cell>>shift));return;}
             if(opcode==0x2au){const unsigned n=24u-shift;*cell=(*cell&~(~0u>>n))|(value>>n);return;}
             if(opcode==0x2eu){*cell=(*cell&~(~0u<<shift))|(value<<shift);return;}
             if(ea&(size_value-1u)){write_windows_trace(load?"unaligned_load_address=":"unaligned_store_address=",ea);native_exit(17u);return;}
@@ -202,7 +213,7 @@ void emit_windows_instruction_and_main_source(
         }
         if(size_value==1)value=opcode==0x20u?(uint32_t)(int8_t)value:(uint8_t)value;
         if(size_value==2)value=opcode==0x21u?(uint32_t)(int16_t)value:(uint16_t)value;
-        regs[rt]=value;
+        native_schedule_load(rt,value);
         return;
     }
 )";
@@ -219,6 +230,7 @@ void emit_windows_instruction_and_main_source(
     source << "default:write_windows_trace(\"unsupported_instruction_pc=\",address);write_windows_trace(\"unsupported_instruction_word=\",word);native_exit(16u);\n";
     source << "}\n}\n";
     source << "extern \"C\" void execute_windows_delay_slot(uint32_t address){\n";
+    source << "native_commit_previous_load_before_delay_slot();\n";
     source << "switch(address){\n";
     std::set<std::uint32_t> emitted_delay_slot_switches;
     const auto emit_delay_slot_switch =
@@ -255,7 +267,13 @@ void emit_windows_instruction_and_main_source(
             return;
         }
         source << "case " << slot.address << "u:\n";
+        source << "native_begin_instruction();\n";
         emit_windows_instruction_ir(source, slot);
+        source << "native_finish_instruction("
+               << (mips_written_register(slot) >= 0
+                       ? static_cast<unsigned>(mips_written_register(slot))
+                       : 0xffffffffu)
+               << "u);\n";
         source << "return;\n";
     };
     for (std::uint32_t offset = 0u;
@@ -334,7 +352,14 @@ void emit_windows_instruction_and_main_source(
             for (const auto& variant : slot_variants) {
                 source << "if(runtime_word==0x" << std::hex
                        << variant.first << std::dec << "u){";
+                source << "native_begin_instruction();\n";
                 emit_windows_instruction_ir(source, variant.second);
+                source << "native_finish_instruction("
+                       << (mips_written_register(variant.second) >= 0
+                               ? static_cast<unsigned>(
+                                     mips_written_register(variant.second))
+                               : 0xffffffffu)
+                       << "u);\n";
                 source << "return;}\n";
             }
             source << "write_windows_trace(\"unsupported_raw_delay_slot=\","
@@ -496,9 +521,10 @@ void emit_windows_instruction_and_main_source(
         source << "ram[" << (initializer.first / 4u) << "]=0x"
                << std::hex << initializer.second << std::dec << "u;\n";
     }
-    source << "if(anyps1_host_loop_init(\"AnyPS1\")!=0)native_exit(18u);\n";
+    source << "int host_init_status_native=anyps1_host_loop_init(\"AnyPS1\");if(host_init_status_native){write_windows_trace(\"runtime_host_init_error=\",(uint32_t)host_init_status_native);native_exit(18u);}\n";
     source << "load_embedded_cd_manifest_toc();\n";
-    source << "if(!read_cd_sector(0u,disc_validation_sector,sizeof(disc_validation_sector)))native_exit(18u);\n";
+    source << "write_windows_trace(\"runtime_cd_locator_count=\",cd_locator_count_native);\n";
+    source << "if(!read_cd_sector(0u,disc_validation_sector,sizeof(disc_validation_sector))){write_windows_trace(\"runtime_disc_validation_error=\",1u);native_exit(18u);}\n";
     source << "write_windows_trace(\"runtime_cd_toc_sectors=\",cd_port.disc_sector_count);\n";
 #ifdef ANYPS1_DEBUG_BUILD
     source << "char force_audio_env[2];force_cd_audio_native=GetEnvironmentVariableA(\"ANYPS1_FORCE_CD_AUDIO\",force_audio_env,sizeof(force_audio_env))!=0;\n";
@@ -519,7 +545,7 @@ void emit_windows_instruction_and_main_source(
     source << "headless_native=0;host_fast_headless_native=0;\n";
 #endif
     source << "cd_port.enable=anyps1::CdStatusPort::executable_entry_enable;\n";
-    source << "if(!load_memory_cards_native())native_exit(18u);\n";
+    source << "if(!load_memory_cards_native()){write_windows_trace(\"runtime_memory_card_init_error=\",1u);native_exit(18u);}\n";
     source << "if(trace_cd_native)write_windows_trace(\"runtime_cd_enable_init=\",cd_port.enable);\n";
     source << "cop0[12]|=0x401u;\n";
     source << "pc=0x" << std::hex << initial_pc << std::dec << "u;\n";

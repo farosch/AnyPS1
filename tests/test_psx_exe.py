@@ -23,6 +23,7 @@ from extract_psx_game import (
     build_game_manifest,
     parse_cue,
     prepare_extraction_output,
+    read_external_entry,
     safe_output_path,
     write_compact_sector_chunks,
 )
@@ -172,6 +173,23 @@ class GameExtractionTest(unittest.TestCase):
         self.assertEqual([track.number for track in tracks], [1, 2, 3])
         self.assertEqual(tracks[1].file_start_lba, 10)
         self.assertEqual(tracks[2].file_start_lba, 15)
+
+    def test_external_audio_entry_preserves_raw_sector_stride(self):
+        root = FIXTURES / "cue" / "separate"
+        tracks = parse_cue(root / "Game.cue")
+
+        data = read_external_entry(
+            root / "Game.cue",
+            tracks,
+            tracks[1].start_lba,
+            2 * 2048,
+        )
+
+        self.assertEqual(len(data), 2 * 2352)
+        self.assertEqual(
+            data[:2352],
+            (root / tracks[1].bin_file).read_bytes()[:2352],
+        )
 
     def test_rejects_parent_traversal_path(self):
         root = FIXTURES / "cue" / "separate"

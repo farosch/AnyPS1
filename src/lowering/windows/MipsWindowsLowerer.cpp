@@ -126,6 +126,8 @@ void MipsWindowsLowerer::lower(
         chunk << "extern \"C\" void write_windows_trace(const char*,uint32_t);\n";
         chunk << "extern int service_instruction_cycle_native(void);\n";
         chunk << "extern int host_gpu_gp0_write(uint32_t);\n";
+        chunk << "void native_begin_instruction(void);\n";
+        chunk << "void native_finish_instruction(uint32_t);\n";
         chunk << "void native_exit(unsigned int code);\n";
         chunk << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special);\n";
         chunk << "extern \"C\" bool native_chunk_" << chunk_index << "(void){\n";
@@ -138,47 +140,6 @@ void MipsWindowsLowerer::lower(
             const auto next_leader = plan.leaders.upper_bound(address);
             if (next_leader != plan.leaders.end()) {
                 block_end = *next_leader;
-            }
-            std::uint32_t increment_word = 0u;
-            std::uint32_t compare_word = 0u;
-            std::uint32_t branch_word = 0u;
-            if (read_mips_planned_word(
-                    plan, data, address, increment_word) &&
-                read_mips_planned_word(
-                    plan, data, address + 4u, compare_word) &&
-                read_mips_planned_word(
-                    plan, data, address + 8u, branch_word)) {
-                const std::uint32_t increment_opcode = increment_word >> 26;
-                const std::uint32_t increment_rt = (increment_word >> 16) & 31u;
-                const std::uint32_t increment_rs = (increment_word >> 21) & 31u;
-                const std::uint32_t increment_immediate =
-                    increment_word & 0xFFFFu;
-                const std::uint32_t compare_opcode = compare_word >> 26;
-                const std::uint32_t compare_rd = (compare_word >> 11) & 31u;
-                const std::uint32_t compare_rt = (compare_word >> 16) & 31u;
-                const std::uint32_t branch_opcode = branch_word >> 26;
-                const std::uint32_t branch_rs = (branch_word >> 21) & 31u;
-                const std::uint32_t branch_rt = (branch_word >> 16) & 31u;
-                if (increment_opcode == 0x09u &&
-                    increment_rt == increment_rs &&
-                    increment_immediate == 4u &&
-                    compare_opcode == 0u &&
-                    compare_word == 0x0043082Bu &&
-                    branch_opcode == 0x05u &&
-                    branch_rs == compare_rd &&
-                    branch_rt == 0u) {
-                    chunk << "{uint32_t ea=regs[" << increment_rs
-                          << "]&0x1FFFFFFFu;uint32_t end=regs["
-                          << compare_rt << "]&0x1FFFFFFFu;"
-                          << "while(ea<end&&ea<0x00200000u){ea+=4u;}"
-                          << "regs[" << increment_rs << "]=(regs["
-                          << increment_rs << "]&0xF0000000u)|end;"
-                          << "regs[" << compare_rd << "] = 0u;"
-                          << "next_pc=0x" << std::hex
-                          << (address + 16u) << std::dec << "u;"
-                          << "return true;}\n";
-                    continue;
-                }
             }
             for (std::uint32_t block_address = address;
                  block_address < block_end;
@@ -223,10 +184,18 @@ void MipsWindowsLowerer::lower(
                     for (const auto& variant : raw_variants) {
                         chunk << "if(runtime_word==0x" << std::hex
                               << variant.first << std::dec << "u){\n";
+                        chunk << "native_begin_instruction();\n";
                         chunk << "next_pc=0x" << std::hex << block_address
                               << std::dec << "u+4u;\n";
                         emit_windows_instruction_ir(
                             chunk, variant.second);
+                        chunk << "native_finish_instruction("
+                              << (mips_written_register(variant.second) >= 0
+                                      ? static_cast<unsigned>(
+                                            mips_written_register(
+                                                variant.second))
+                                      : 0xffffffffu)
+                              << "u);\n";
                         chunk << "if(service_instruction_cycle_native())"
                               << "native_exit(17u);\n";
                         chunk << "if(delay_remaining==1u)return true;\n";
@@ -256,47 +225,6 @@ void MipsWindowsLowerer::lower(
                           << std::setw(8) << block_address << std::dec
                           << "u:\n";
                 }
-                std::uint32_t prior_compare_word = 0u;
-                std::uint32_t prior_branch_word = 0u;
-                if (read_mips_planned_word(
-                        plan, data, block_address - 8u, prior_compare_word) &&
-                    read_mips_planned_word(
-                        plan, data, block_address - 4u, prior_branch_word)) {
-                    const std::uint32_t compare_opcode =
-                        prior_compare_word >> 26;
-                    const std::uint32_t compare_rd =
-                        (prior_compare_word >> 11) & 31u;
-                    const std::uint32_t branch_opcode =
-                        prior_branch_word >> 26;
-                    const std::uint32_t branch_rs =
-                        (prior_branch_word >> 21) & 31u;
-                    const std::uint32_t branch_rt =
-                        (prior_branch_word >> 16) & 31u;
-                    const std::uint32_t branch_imm =
-                        prior_branch_word & 0xFFFFu;
-                    if (word == 0u &&
-                        compare_opcode == 0u &&
-                        prior_compare_word == 0x0043082Bu &&
-                        branch_opcode == 0x05u &&
-                        branch_rs == compare_rd &&
-                        branch_rt == 0u) {
-                        const std::int32_t signed_imm =
-                            static_cast<std::int32_t>(
-                                static_cast<std::int16_t>(branch_imm));
-                        const std::uint32_t target =
-                            static_cast<std::uint32_t>(
-                                static_cast<std::int64_t>(
-                                    block_address - 4u) + 4 +
-                                static_cast<std::int64_t>(signed_imm) * 4);
-                        chunk << "{if(regs[" << compare_rd
-                              << "]!=0u)next_pc=0x" << std::hex
-                              << target << std::dec << "u;"
-                              << "else next_pc=0x" << std::hex
-                              << (block_address + 4u) << std::dec
-                              << "u;return true;}\n";
-                        continue;
-                    }
-                }
                 if (!instruction_ir.supported) {
                     chunk << "write_windows_trace("
                           << "\"unsupported_chunk_pc=\",0x"
@@ -320,7 +248,14 @@ void MipsWindowsLowerer::lower(
                 }
                 chunk << "next_pc=0x" << std::hex << block_address
                       << std::dec << "u+4u;\n";
+                chunk << "native_begin_instruction();\n";
                 emit_windows_instruction_ir(chunk, instruction_ir);
+                chunk << "native_finish_instruction("
+                      << (mips_written_register(instruction_ir) >= 0
+                              ? static_cast<unsigned>(
+                                    mips_written_register(instruction_ir))
+                              : 0xffffffffu)
+                      << "u);\n";
                 chunk << "if(service_instruction_cycle_native())"
                       << "native_exit(17u);\n";
                 chunk << "if(delay_remaining==1u)return true;\n";

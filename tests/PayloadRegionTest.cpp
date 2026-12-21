@@ -137,6 +137,20 @@ int main()
             throw std::runtime_error(
                 "COP3 64-bit store fixture was not classified as unsupported code");
         }
+        if (anyps1::classify_payload_region(
+                0x80010030u,
+                0xB1FF0012u,
+                true) != anyps1::PayloadRegionKind::Unknown) {
+            throw std::runtime_error(
+                "reserved opcode 0x2C table word was classified as code");
+        }
+        if (anyps1::classify_payload_region(
+                0x80010034u,
+                0x4FEE0012u,
+                true) != anyps1::PayloadRegionKind::Unknown) {
+            throw std::runtime_error(
+                "invalid COP3 table word was classified as code");
+        }
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Payload region test failed: " << error.what() << "\n";

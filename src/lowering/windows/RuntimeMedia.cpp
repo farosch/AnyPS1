@@ -104,6 +104,16 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "uint8_t bios_stub_memory[0x10000];\n";
     source << "uint32_t scratchpad[256];\n";
     source << "uint32_t mmio_state[1024];\n";
+    source << "uint32_t native_pending_load_valid;\n";
+    source << "uint32_t native_pending_load_register;\n";
+    source << "uint32_t native_pending_load_value;\n";
+    source << "static uint32_t native_previous_load_valid;\n";
+    source << "static uint32_t native_previous_load_register;\n";
+    source << "static uint32_t native_previous_load_value;\n";
+    source << "void native_begin_instruction(void){native_previous_load_valid=native_pending_load_valid;native_previous_load_register=native_pending_load_register;native_previous_load_value=native_pending_load_value;native_pending_load_valid=0u;}\n";
+    source << "void native_schedule_load(uint32_t reg,uint32_t value){if(!reg)return;native_pending_load_valid=1u;native_pending_load_register=reg;native_pending_load_value=value;}\n";
+    source << "void native_finish_instruction(uint32_t written_register){if(native_previous_load_valid&&native_previous_load_register!=written_register&&native_previous_load_register<32u)regs[native_previous_load_register]=native_previous_load_value;native_previous_load_valid=0u;regs[0]=0u;}\n";
+    source << "void native_commit_previous_load_before_delay_slot(void){if(native_previous_load_valid&&native_previous_load_register<32u)regs[native_previous_load_register]=native_previous_load_value;native_previous_load_valid=0u;}\n";
     source << "uint32_t controller_state_native=0xFFFFFFFFu;\n";
     source << "uint32_t scripted_controller_frames_native;\n";
     source << "uint32_t scripted_cross_native;\n";
@@ -284,7 +294,13 @@ void emit_windows_runtime_prelude_and_package_media(
         if(native_contains(prefix,"pad")||native_contains(prefix,"input"))return "pad";
         if(native_contains(prefix,"file"))return "file";
         if(native_contains(prefix,"ram")||native_contains(prefix,"memory"))return "ram";
-        if(native_contains(prefix,"gap")||native_contains(prefix,"unsupported")||native_contains(prefix,"fault")||native_contains(prefix,"error"))return "error";
+        if(native_contains(prefix,"gap")||
+           native_contains(prefix,"unsupported")||
+           native_contains(prefix,"fault")||
+           native_contains(prefix,"error")||
+           native_contains(prefix,"invalid")||
+           native_contains(prefix,"undispatched")||
+           native_contains(prefix,"unaligned"))return "error";
         if(native_contains(prefix,"pc")||native_contains(prefix,"jump")||native_contains(prefix,"jalr"))return "cfg";
         return "state";
     }

@@ -180,7 +180,8 @@ def read_external_entry(
     entry_size: int,
 ) -> bytes:
     output = bytearray()
-    remaining = entry_size
+    remaining_sectors = (entry_size + PAYLOAD_SIZE - 1) // PAYLOAD_SIZE
+    current_lba = entry_lba
     for track in tracks:
         if not track.mode.startswith("AUDIO"):
             continue
@@ -188,21 +189,28 @@ def read_external_entry(
         track_sectors = bin_path.stat().st_size // 2352
         track_start = track.file_start_lba
         track_end = track_start + track_sectors
-        if track_start <= entry_lba < track_end:
-            sector_offset = entry_lba - track_start
+        if track_start <= current_lba < track_end:
+            sector_offset = current_lba - track_start
+            sector_count = min(
+                remaining_sectors,
+                track_end - current_lba,
+            )
             with bin_path.open("rb") as stream:
                 stream.seek(sector_offset * 2352)
-                readable = min(remaining, (track_end - entry_lba) * 2352)
+                readable = sector_count * 2352
                 while readable:
                     chunk = stream.read(min(64 * 1024, readable))
                     if not chunk:
                         break
                     output.extend(chunk)
-                    remaining -= len(chunk)
                     readable -= len(chunk)
-            if remaining == 0:
+                if readable:
+                    break
+            remaining_sectors -= sector_count
+            current_lba += sector_count
+            if remaining_sectors == 0:
                 break
-    if remaining:
+    if remaining_sectors:
         raise ValueError(
             f"external track entry at LBA {entry_lba} exceeds available CUE tracks"
         )
@@ -223,9 +231,15 @@ def write_compact_sector_chunks(
         for relative_sector in range(sector_total):
             if (relative_sector + 1) * PAYLOAD_SIZE > entry.size:
                 continue
+            lba = entry.lba + relative_sector
+            source_stride = (
+                2352
+                if image.track_at(lba).mode == "AUDIO"
+                else PAYLOAD_SIZE
+            )
             file_owners[entry.lba + relative_sector] = (
                 entry,
-                relative_sector * PAYLOAD_SIZE,
+                relative_sector * source_stride,
             )
 
     extents = []
@@ -324,7 +338,10 @@ def write_compact_sector_chunks(
             residual_start = residual.tell()
             first_mode = track.mode
             while lba < sector_count:
-                current_track = image.track_at(lba)
+                try:
+                    current_track = image.track_at(lba)
+                except ValueError:
+                    break
                 if file_owners.get(lba) is not None or current_track.mode != first_mode:
                     break
                 residual.write(image.read_raw_sector(lba))
@@ -398,7 +415,7 @@ def extract_game(cue_path: Path, output: Path) -> dict:
             continue
         destination = safe_output_path(output, entry.path)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        if entry.lba < disc_sector_count:
+        if image.track_at(entry.lba).mode.startswith(("MODE1", "MODE2")):
             data = inspect_psx_disc.read_entry(image, entry)
         else:
             data = read_external_entry(

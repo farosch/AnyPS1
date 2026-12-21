@@ -11,10 +11,12 @@ void emit_windows_file_and_bios_services(std::ostringstream& source)
 static uint32_t irq_buffer, irq_context[12], irq_active, irq_count;
 static uint32_t irq_saved_pc[8];
 static uint32_t irq_saved_regs[8][32], irq_saved_hi[8], irq_saved_lo[8], irq_saved_status[8];
+static uint32_t irq_saved_pending_load_valid[8],irq_saved_pending_load_register[8],irq_saved_pending_load_value[8];
 static const unsigned jump_regs[]={31,29,30,16,17,18,19,20,21,22,23,28};
 static const uint32_t bios_event_callback_return=0xfffffffc;
 static uint32_t bios_event_callback_resume_pc[8];
 static uint32_t bios_event_callback_saved_regs[8][32];
+static uint32_t bios_event_callback_saved_pending_load_valid[8],bios_event_callback_saved_pending_load_register[8],bios_event_callback_saved_pending_load_value[8];
 static uint32_t bios_event_callback_depth;
 static bool begin_bios_event_callback(uint32_t callback,uint32_t resume){
     if(!callback)return false;
@@ -23,6 +25,9 @@ static bool begin_bios_event_callback(uint32_t callback,uint32_t resume){
     memcpy(
         bios_event_callback_saved_regs[bios_event_callback_depth],
         regs,sizeof(regs));
+    bios_event_callback_saved_pending_load_valid[bios_event_callback_depth]=native_pending_load_valid;
+    bios_event_callback_saved_pending_load_register[bios_event_callback_depth]=native_pending_load_register;
+    bios_event_callback_saved_pending_load_value[bios_event_callback_depth]=native_pending_load_value;
     ++bios_event_callback_depth;
     regs[31]=bios_event_callback_return;
     pc=callback;next_pc=callback+4u;pending_target=0u;delay_remaining=0u;
@@ -40,6 +45,10 @@ static void restore_bios_event_callback_context(){
     const uint32_t depth=--bios_event_callback_depth;
     const uint32_t resume=bios_event_callback_resume_pc[depth];
     memcpy(regs,bios_event_callback_saved_regs[depth],sizeof(regs));
+    native_pending_load_valid=bios_event_callback_saved_pending_load_valid[depth];
+    native_pending_load_register=bios_event_callback_saved_pending_load_register[depth];
+    native_pending_load_value=bios_event_callback_saved_pending_load_value[depth];
+    native_previous_load_valid=0u;
     pc=resume;next_pc=resume+4u;pending_target=0u;delay_remaining=0u;
 }
 static bool is_bios_target(uint32_t target){
@@ -93,7 +102,12 @@ static void dispatch_pending_irq(){
     irq_saved_pc[depth]=pc;
     irq_last_status=pending_status;
     memcpy(irq_saved_regs[depth],regs,sizeof(regs));
+    irq_saved_pending_load_valid[depth]=native_pending_load_valid;
+    irq_saved_pending_load_register[depth]=native_pending_load_register;
+    irq_saved_pending_load_value[depth]=native_pending_load_value;
     irq_saved_hi[depth]=hi_value;irq_saved_lo[depth]=lo_value;irq_saved_status[depth]=cop0[12];
+    native_pending_load_valid=0u;
+    native_previous_load_valid=0u;
     for(unsigned i=0;i<sizeof(jump_regs)/sizeof(jump_regs[0]);++i)regs[jump_regs[i]]=context[i];
     regs[29]=anyps1::select_ps1_interrupt_stack(context[1],irq_saved_regs[depth][29]);
     regs[2]=1;cop0[12]=anyps1::enter_ps1_exception_status(cop0[12]);
@@ -484,6 +498,10 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
             write_windows_trace("runtime_irq_return_depth=",depth);
         }
         memcpy(regs,irq_saved_regs[depth],sizeof(regs));
+        native_pending_load_valid=irq_saved_pending_load_valid[depth];
+        native_pending_load_register=irq_saved_pending_load_register[depth];
+        native_pending_load_value=irq_saved_pending_load_value[depth];
+        native_previous_load_valid=0u;
         hi_value=irq_saved_hi[depth];lo_value=irq_saved_lo[depth];cop0[12]=irq_saved_status[depth];
         if(!irq_active)irq_last_status=0;
         next_pc=irq_saved_pc[depth];delay_remaining=0;return;

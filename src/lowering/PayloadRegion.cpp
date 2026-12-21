@@ -132,8 +132,15 @@ PayloadRegionKind classify_payload_region(
             ? PayloadRegionKind::Instruction
             : PayloadRegionKind::Unknown;
     }
-    if (opcode >= 0x11u && opcode <= 0x13u) {
+    if (opcode == 0x11u || opcode == 0x12u) {
         return PayloadRegionKind::Instruction;
+    }
+    if (opcode == 0x13u) {
+        const std::uint32_t rs = (word >> 21) & 31u;
+        return rs == 0u || rs == 2u || rs == 4u ||
+                rs == 6u || rs == 16u
+            ? PayloadRegionKind::Instruction
+            : PayloadRegionKind::Unknown;
     }
     if (opcode == 0x3Eu) {
         const std::uint32_t rs = (word >> 21) & 31u;
@@ -155,7 +162,8 @@ PayloadRegionKind classify_payload_region(
         opcode == 0x04 || opcode == 0x05 ||
         (opcode >= 0x08 && opcode <= 0x0Eu) ||
         opcode == 0x14 || opcode == 0x15 ||
-        (opcode >= 0x20 && opcode <= 0x2Eu) ||
+        (opcode >= 0x20 && opcode <= 0x2Bu) ||
+        opcode == 0x2Eu ||
         (opcode >= 0x30u && opcode <= 0x3Bu)) {
         return PayloadRegionKind::Instruction;
     }

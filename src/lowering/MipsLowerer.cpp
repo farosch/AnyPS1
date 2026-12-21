@@ -610,15 +610,29 @@ static MipsExecutablePlan build_mips_executable_plan_impl(
                 plan.disc_manifests.emplace(number, text);
             }
         };
-    const std::filesystem::path direct_manifest =
-        executable_root / "manifest.json";
-    if (std::filesystem::is_regular_file(direct_manifest)) {
+    std::filesystem::path package_root = executable_root;
+    std::filesystem::path direct_manifest;
+    for (std::filesystem::path candidate = executable_root;
+         !candidate.empty();
+         candidate = candidate.parent_path()) {
+        const std::filesystem::path candidate_manifest =
+            candidate / "manifest.json";
+        if (std::filesystem::is_regular_file(candidate_manifest)) {
+            direct_manifest = candidate_manifest;
+            package_root =
+                candidate.filename().string().rfind("disc", 0u) == 0u
+                    ? candidate.parent_path()
+                    : candidate;
+            break;
+        }
+        if (candidate.has_parent_path() &&
+            candidate.parent_path() == candidate) {
+            break;
+        }
+    }
+    if (!direct_manifest.empty()) {
         load_disc_manifest(1u, direct_manifest);
     }
-    std::filesystem::path package_root =
-        executable_root.filename().string().rfind("disc", 0u) == 0u
-            ? executable_root.parent_path()
-            : executable_root;
     if (std::filesystem::is_directory(package_root / "game.anyps1")) {
         package_root /= "game.anyps1";
     }
