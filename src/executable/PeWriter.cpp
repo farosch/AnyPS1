@@ -452,6 +452,11 @@ void write_pe_ir(
         "/TIMESTAMP:0",
         "/OUT:" + transaction.staged().string(),
     };
+    if (std::getenv("ANYPS1_KEEP_ASSEMBLY") != nullptr &&
+        std::getenv("ANYPS1_KEEP_ASSEMBLY")[0] != '\0') {
+        posix_link_arguments.push_back(
+            "/MAP:" + options.output + ".map");
+    }
     for (const std::filesystem::path& object : objects) {
         posix_link_arguments.push_back(object.string());
     }

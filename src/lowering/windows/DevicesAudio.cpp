@@ -191,26 +191,9 @@ static void flush_memory_cards_native(){
     source << R"(if(address>=0x1F801080u&&address<0x1F801100u){
         mmio_state[offset>>2]=value;
         if(address==0x1F8010B8u && (value&0x01000000u)){
-            write_windows_trace(
-                "runtime_cd_dma_bcr=",
-                dma_runtime.dma_channel_bcr[3]);
-            const uint32_t cd_dma_address_native=
-                dma_runtime.dma_channel_source[3];
             int status=dma_runtime.write_channel(address,value);
             if(status==0)status=dma_runtime.transfer_cd(
                 3u,ram,scratchpad,cd_port,mmio_state[0x70u>>2u]);
-            if(status==0&&trace_cd_native&&
-               (cd_dma_address_native&0x1fffffffu)<sizeof(ram)){
-                for(uint32_t cd_dma_word_native=0;
-                    cd_dma_word_native<8u&&
-                    cd_dma_word_native<
-                        dma_runtime.dma_channel_words[3];
-                    ++cd_dma_word_native)
-                    write_windows_trace(
-                        "runtime_cd_dma_word=",
-                        ram[((cd_dma_address_native&0x1fffffu)>>2u)+
-                            cd_dma_word_native]);
-            }
             if(status==0&&cd_port.sector_size==0u)
                 write_windows_trace(
                     "runtime_cd_dma_sector_complete=",

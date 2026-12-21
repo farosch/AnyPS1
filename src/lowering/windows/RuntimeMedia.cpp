@@ -287,6 +287,16 @@ void emit_windows_runtime_prelude_and_package_media(
         if(native_contains(prefix,"irq"))return "irq";
         if(native_contains(prefix,"timer"))return "timer";
         if(native_contains(prefix,"dma"))return "dma";
+        if(native_contains(prefix,"gap")||
+           native_contains(prefix,"unsupported")||
+           native_contains(prefix,"fault")||
+           native_contains(prefix,"error")||
+           native_contains(prefix,"invalid")||
+           native_contains(prefix,"undispatched")||
+           native_contains(prefix,"unaligned")||
+           native_contains(prefix,"break")||
+           native_contains(prefix,"cop_load")||
+           native_contains(prefix,"cop_store"))return "error";
         if(native_contains(prefix,"cd"))return "cd";
         if(native_contains(prefix,"bios"))return "bios";
         if(native_contains(prefix,"gpu")||native_contains(prefix,"vram"))return "gpu";
@@ -294,13 +304,6 @@ void emit_windows_runtime_prelude_and_package_media(
         if(native_contains(prefix,"pad")||native_contains(prefix,"input"))return "pad";
         if(native_contains(prefix,"file"))return "file";
         if(native_contains(prefix,"ram")||native_contains(prefix,"memory"))return "ram";
-        if(native_contains(prefix,"gap")||
-           native_contains(prefix,"unsupported")||
-           native_contains(prefix,"fault")||
-           native_contains(prefix,"error")||
-           native_contains(prefix,"invalid")||
-           native_contains(prefix,"undispatched")||
-           native_contains(prefix,"unaligned"))return "error";
         if(native_contains(prefix,"pc")||native_contains(prefix,"jump")||native_contains(prefix,"jalr"))return "cfg";
         return "state";
     }

@@ -660,6 +660,11 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows must consume shared MMIO routing semantics",
         )
         self.assertIn(
+            "for(uint64_t steps=0;!headless_native||steps<1000000000u;++steps)",
+            windows_text,
+            "Visible Windows runtimes must not terminate at an arbitrary step limit",
+        )
+        self.assertIn(
             "classify_native_mmio",
             (
                 ROOT / "src" / "host" / "NativeMediaRuntime.cpp"

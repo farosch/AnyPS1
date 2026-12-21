@@ -20,7 +20,12 @@ static uint32_t bios_event_callback_saved_pending_load_valid[8],bios_event_callb
 static uint32_t bios_event_callback_depth;
 static bool begin_bios_event_callback(uint32_t callback,uint32_t resume){
     if(!callback)return false;
-    if(bios_event_callback_depth>=8u)native_exit(17u);
+    if(bios_event_callback_depth>=8u){
+        write_windows_trace(
+            "invalid_bios_callback_depth=",
+            bios_event_callback_depth);
+        native_exit(17u);
+    }
     bios_event_callback_resume_pc[bios_event_callback_depth]=resume;
     memcpy(
         bios_event_callback_saved_regs[bios_event_callback_depth],
@@ -41,7 +46,10 @@ static bool continue_pending_bios_event_callback(){
     return true;
 }
 static void restore_bios_event_callback_context(){
-    if(!bios_event_callback_depth)native_exit(17u);
+    if(!bios_event_callback_depth){
+        write_windows_trace("invalid_bios_callback_restore=",0u);
+        native_exit(17u);
+    }
     const uint32_t depth=--bios_event_callback_depth;
     const uint32_t resume=bios_event_callback_resume_pc[depth];
     memcpy(regs,bios_event_callback_saved_regs[depth],sizeof(regs));

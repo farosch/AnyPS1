@@ -196,8 +196,17 @@ void MipsWindowsLowerer::lower(
                                                 variant.second))
                                       : 0xffffffffu)
                               << "u);\n";
-                        chunk << "if(service_instruction_cycle_native())"
-                              << "native_exit(17u);\n";
+                        chunk << "{int service_status="
+                              << "service_instruction_cycle_native();"
+                              << "if(service_status){"
+                              << "write_windows_trace("
+                              << "\"runtime_instruction_service_error_pc=\",0x"
+                              << std::hex << block_address << std::dec
+                              << "u);"
+                              << "write_windows_trace("
+                              << "\"runtime_instruction_service_error_status=\","
+                              << "(uint32_t)service_status);"
+                              << "native_exit(17u);}}\n";
                         chunk << "if(delay_remaining==1u)return true;\n";
                         chunk << "return true;}\n";
                     }
@@ -256,8 +265,17 @@ void MipsWindowsLowerer::lower(
                                     mips_written_register(instruction_ir))
                               : 0xffffffffu)
                       << "u);\n";
-                chunk << "if(service_instruction_cycle_native())"
-                      << "native_exit(17u);\n";
+                chunk << "{int service_status="
+                      << "service_instruction_cycle_native();"
+                      << "if(service_status){"
+                      << "write_windows_trace("
+                      << "\"runtime_instruction_service_error_pc=\",0x"
+                      << std::hex << block_address << std::dec
+                      << "u);"
+                      << "write_windows_trace("
+                      << "\"runtime_instruction_service_error_status=\","
+                      << "(uint32_t)service_status);"
+                      << "native_exit(17u);}}\n";
                 chunk << "if(delay_remaining==1u)return true;\n";
                 if (mips_ends_native_block(instruction_ir)) {
                     chunk << "break;\n";

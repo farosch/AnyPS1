@@ -557,7 +557,7 @@ void emit_windows_instruction_and_main_source(
     source << "gpu_display_y_native=0u;\n";
     source << "gpu_display_width_native=320u;\n";
     source << "gpu_display_height_native=240u;\n";
-    source << "for(uint64_t steps=0;steps<1000000000u;++steps){\n";
+    source << "for(uint64_t steps=0;!headless_native||steps<1000000000u;++steps){\n";
     source << "#ifdef _WIN32\n";
     source << "if(!headless_native&&((steps+1u)&0x3ffu)==0u&&((steps+1u)&0x7ffffu)!=0u){if(anyps1_host_loop_poll()!=0)native_exit(0u);if(native_present_frame()!=0)native_exit(18u);}\n";
     source << "if(((steps+1u)&((host_fast_headless_native||!headless_native)?0x7ffffu:1023u))==0u){\n";
