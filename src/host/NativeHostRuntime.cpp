@@ -456,7 +456,7 @@ bool NativeHostLoopRuntime::initialize(
     std::uint32_t output_height =
         impl_->headless
             ? headless_frame_height
-            : impl_->devices.gpu_renderer.display_height;
+            : impl_->devices.gpu_renderer.scanout_height();
     impl_->gpu_vram.assign(output_width * output_height, 0u);
     impl_->initialized = true;
     impl_->last_frame_time = std::chrono::steady_clock::now();
@@ -521,12 +521,13 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
     std::uint32_t output_width =
         impl_->devices.gpu_renderer.display_width;
     std::uint32_t output_height =
-        impl_->devices.gpu_renderer.display_height;
+        impl_->devices.gpu_renderer.scanout_height();
     impl_->gpu_vram.assign(output_width * output_height, 0u);
     impl_->devices.render_framebuffer(
         impl_->gpu_vram.data(),
         output_width,
-        output_height);
+        output_height,
+        !impl_->headless);
     const auto now = std::chrono::steady_clock::now();
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1388,11 +1389,12 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     std::uint32_t framebuffer_height =
         impl_->headless
             ? headless_frame_height
-            : impl_->devices.gpu_renderer.display_height;
+            : impl_->devices.gpu_renderer.scanout_height();
     impl_->gpu_vram.assign(
         framebuffer_width * framebuffer_height, 0u);
     impl_->devices.render_framebuffer(
-        impl_->gpu_vram.data(), framebuffer_width, framebuffer_height);
+        impl_->gpu_vram.data(), framebuffer_width, framebuffer_height,
+        !impl_->headless);
     impl_->last_rendered_gpu_command_count = gpu_command_count;
     impl_->last_rendered_gpu_write_count = gpu_write_count;
     impl_->rendered_initial_frame = true;
@@ -1614,12 +1616,13 @@ int NativeHostLoopRuntime::vulkan_present(std::string& error)
     const std::uint32_t width =
         impl_->devices.gpu_renderer.display_width;
     const std::uint32_t height =
-        impl_->devices.gpu_renderer.display_height;
+        impl_->devices.gpu_renderer.scanout_height();
     impl_->gpu_vram.assign(width * height, 0u);
     impl_->devices.render_framebuffer(
         impl_->gpu_vram.data(),
         width,
-        height);
+        height,
+        true);
     return impl_->vulkan.present(
                impl_->gpu_vram.data(),
                width,

@@ -475,11 +475,13 @@ std::uint32_t NativeMediaRuntime::gpu_vram_nonzero_value() const
 void NativeMediaRuntime::render_framebuffer(
     std::uint32_t* framebuffer,
     std::uint32_t width,
-    std::uint32_t height)
+    std::uint32_t height,
+    bool include_full_vram_bank)
 {
     gpu_renderer.vram = gpu_vram.data();
     gpu_renderer.render_scanout(
-        gpu_vram.data(), framebuffer, width, height);
+        gpu_vram.data(), framebuffer, width, height,
+        include_full_vram_bank);
 }
 
 std::uint32_t NativeMediaRuntime::dma_write_count_value() const

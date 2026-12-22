@@ -117,6 +117,13 @@ struct Ps1GpuRenderer {
         return line_count < 1u ? 1u : line_count;
     }
 
+    unsigned scanout_height() const
+    {
+        if (display_height == 240u) return 256u;
+        if (display_height == 480u) return 512u;
+        return display_height;
+    }
+
     bool in_vblank() const
     {
         const unsigned active =
@@ -194,14 +201,16 @@ struct Ps1GpuRenderer {
         const unsigned short* target_vram,
         unsigned* framebuffer,
         unsigned framebuffer_width,
-        unsigned framebuffer_height) const
+        unsigned framebuffer_height,
+        bool include_full_vram_bank = true) const
     {
         if (!framebuffer || framebuffer_width == 0u ||
             framebuffer_height == 0u) {
             return;
         }
         const unsigned active_width = display_width;
-        const unsigned active_height = display_height;
+        const unsigned active_height =
+            include_full_vram_bank ? scanout_height() : display_height;
         for (unsigned y = 0u; y < framebuffer_height; ++y) {
             for (unsigned x = 0u; x < framebuffer_width; ++x) {
                 unsigned pixel = 0xFF000000u;

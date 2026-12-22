@@ -137,7 +137,8 @@ struct NativeMediaRuntime
     void render_framebuffer(
         std::uint32_t* framebuffer,
         std::uint32_t width,
-        std::uint32_t height);
+        std::uint32_t height,
+        bool include_full_vram_bank = true);
     std::uint32_t dma_write_count_value() const;
     std::uint32_t spu_write_count_value() const;
     std::uint32_t cd_write_count_value() const;

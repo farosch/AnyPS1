@@ -98,6 +98,8 @@ void test_status_and_timing()
     require(renderer.active_display_width() == 320u &&
                 renderer.active_display_height() == 240u,
             "GP1 display ranges were not applied to scanout dimensions");
+    require(renderer.scanout_height() == 256u,
+            "240-line mode did not retain the full 256-line framebuffer bank");
 }
 
 void test_polyline_and_masking()
@@ -132,7 +134,7 @@ void test_polyline_and_masking()
 void test_scanout_scaling()
 {
     std::array<std::uint16_t, 1024u * 512u> vram{};
-    std::array<std::uint32_t, 640u * 480u> framebuffer{};
+    std::array<std::uint32_t, 640u * 512u> framebuffer{};
     anyps1::Ps1GpuRenderer renderer;
     renderer.display_enabled = true;
     renderer.display_width = 320u;
@@ -145,17 +147,17 @@ void test_scanout_scaling()
     renderer.vertical_display_end = 0x110u;
     vram[0] = 0x001fu;
     vram[319] = 0x03e0u;
-    vram[239u * 1024u] = 0x7c00u;
-    vram[239u * 1024u + 319u] = 0x7fffu;
+    vram[255u * 1024u] = 0x7c00u;
+    vram[255u * 1024u + 319u] = 0x7fffu;
     renderer.render_scanout(
-        vram.data(), framebuffer.data(), 640u, 480u);
+        vram.data(), framebuffer.data(), 640u, 512u);
     const auto red = renderer.texel_to_rgba(0x001fu);
     const auto green = renderer.texel_to_rgba(0x03e0u);
     const auto blue = renderer.texel_to_rgba(0x7c00u);
     const auto white = renderer.texel_to_rgba(0x7fffu);
     require(framebuffer[0] == red &&
                 framebuffer[639] == green &&
-                framebuffer[479u * 640u] == blue &&
+                framebuffer[511u * 640u] == blue &&
                 framebuffer.back() == white,
             "scanout cropped the display-mode framebuffer to the CRTC range");
 }
