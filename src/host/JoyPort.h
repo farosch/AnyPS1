@@ -14,7 +14,16 @@ struct JoyPort {
     enum class Device {
         None,
         Controller,
+        Mouse,
+        Multitap,
         MemoryCard,
+    };
+
+    enum class PadDevice {
+        Digital,
+        Analog,
+        Mouse,
+        Multitap,
     };
 
     enum class CardState {
@@ -36,6 +45,28 @@ struct JoyPort {
     };
 
     unsigned buttons = 0xffffu;
+    unsigned controller_buttons_state[2][4] = {
+        {0xffffu, 0xffffu, 0xffffu, 0xffffu},
+        {0xffffu, 0xffffu, 0xffffu, 0xffffu},
+    };
+    unsigned char controller_analog_state[2][4][4]{};
+    unsigned char controller_motor_small[2][4]{};
+    unsigned char controller_motor_large[2][4]{};
+    unsigned char mouse_buttons_state[2][4] = {
+        {0xffu, 0xffu, 0xffu, 0xffu},
+        {0xffu, 0xffu, 0xffu, 0xffu},
+    };
+    signed char mouse_delta_x_state[2][4]{};
+    signed char mouse_delta_y_state[2][4]{};
+    PadDevice controller_device_state[2] = {
+        PadDevice::Digital, PadDevice::Digital
+    };
+    PadDevice multitap_device_state[2][4] = {
+        {PadDevice::Digital, PadDevice::Digital,
+         PadDevice::Digital, PadDevice::Digital},
+        {PadDevice::Digital, PadDevice::Digital,
+         PadDevice::Digital, PadDevice::Digital},
+    };
     unsigned mode = 0u;
     unsigned control = 0u;
     unsigned baud = 0u;
@@ -47,6 +78,8 @@ struct JoyPort {
     unsigned ack_delay_cycles = 0u;
     Device device = Device::None;
     unsigned controller_step = 0u;
+    unsigned controller_command = 0u;
+    unsigned controller_config = 0u;
     CardState card_state[2] = {
         CardState::Idle,
         CardState::Idle,
@@ -88,12 +121,62 @@ struct JoyPort {
         ack_delay_cycles = 0u;
         device = Device::None;
         controller_step = 0u;
+        controller_command = 0u;
         card_state[0] = card_state[1] = CardState::Idle;
     }
 
     void set_controller_buttons(unsigned value)
     {
         buttons = value & 0xffffu;
+        controller_buttons_state[0][0] = buttons;
+    }
+
+    void set_controller_state(
+        unsigned port,
+        unsigned subport,
+        unsigned value,
+        unsigned char rx,
+        unsigned char ry,
+        unsigned char lx,
+        unsigned char ly)
+    {
+        if (port >= 2u || subport >= 4u) return;
+        controller_buttons_state[port][subport] = value & 0xffffu;
+        controller_analog_state[port][subport][0] = rx;
+        controller_analog_state[port][subport][1] = ry;
+        controller_analog_state[port][subport][2] = lx;
+        controller_analog_state[port][subport][3] = ly;
+        if (port == 0u && subport == 0u) buttons = value & 0xffffu;
+    }
+
+    void set_mouse_state(
+        unsigned port,
+        unsigned subport,
+        unsigned buttons_value,
+        signed char delta_x,
+        signed char delta_y)
+    {
+        if (port >= 2u || subport >= 4u) return;
+        mouse_buttons_state[port][subport] =
+            static_cast<unsigned char>(buttons_value);
+        mouse_delta_x_state[port][subport] = delta_x;
+        mouse_delta_y_state[port][subport] = delta_y;
+    }
+
+    void configure_pad(
+        unsigned port,
+        PadDevice value,
+        unsigned subport = 0xffffffffu)
+    {
+        if (port >= 2u) return;
+        if (subport == 0xffffffffu) {
+            controller_device_state[port] = value;
+            return;
+        }
+        if (controller_device_state[port] == PadDevice::Multitap) {
+            if (subport < 4u)
+                multitap_device_state[port][subport] = value;
+        }
     }
 
     void attach_card(
@@ -320,31 +403,124 @@ struct JoyPort {
         return 0u;
     }
 
-    bool controller_transfer(unsigned byte)
+    unsigned controller_id(PadDevice type) const
+    {
+        return type == PadDevice::Analog ? 0x73u :
+            type == PadDevice::Mouse ? 0x12u : 0x41u;
+    }
+
+    unsigned controller_response(
+        unsigned port,
+        unsigned subport,
+        PadDevice type,
+        unsigned step)
+    {
+        if (step == 0u) return 0xffu;
+        if (step == 1u) return controller_id(type);
+        if (step == 2u) return 0x5au;
+        if (type == PadDevice::Mouse) {
+            if (step == 3u) return 0xffu;
+            if (step == 4u) return mouse_buttons_state[port][subport];
+            if (step == 5u)
+                return static_cast<unsigned char>(
+                    mouse_delta_x_state[port][subport]);
+            if (step == 6u)
+                return static_cast<unsigned char>(
+                    mouse_delta_y_state[port][subport]);
+            return 0xffu;
+        }
+        const unsigned buttons_value =
+            controller_buttons_state[port][subport];
+        if (step == 3u) return buttons_value & 0xffu;
+        if (step == 4u) return (buttons_value >> 8u) & 0xffu;
+        if (type == PadDevice::Analog && step >= 5u && step <= 8u)
+            return controller_analog_state[port][subport][step - 5u];
+        return 0xffu;
+    }
+
+    bool controller_transfer(
+        unsigned port,
+        unsigned subport,
+        PadDevice type,
+        unsigned byte)
     {
         bool ack = true;
         if (controller_step == 0u && byte == 1u) {
+            controller_command = 0u;
             received = 0xffu;
             controller_step = 1u;
-        } else if (controller_step == 1u && byte == 0x42u) {
-            received = 0x41u;
+        } else if (controller_step == 1u) {
+            controller_command = byte;
+            received = controller_id(type);
             controller_step = 2u;
         } else if (controller_step == 2u) {
             received = 0x5au;
             controller_step = 3u;
-        } else if (controller_step == 3u) {
-            received = buttons & 0xffu;
-            controller_step = 4u;
-        } else if (controller_step == 4u) {
-            received = (buttons >> 8u) & 0xffu;
-            controller_step = 5u;
         } else {
-            received = 0xffu;
-            controller_step = 0u;
-            ack = false;
-            device = Device::None;
+            received = controller_response(
+                port, subport, type, controller_step);
+            if (controller_command == 0x43u) {
+                received = 0u;
+                if (controller_step == 3u)
+                    controller_config = byte != 0u ? 1u : 0u;
+            } else if (controller_command == 0x44u) {
+                received = 0u;
+                if (controller_step == 3u)
+                    controller_motor_small[port][subport] =
+                        static_cast<unsigned char>(byte);
+                else if (controller_step == 4u)
+                    controller_motor_large[port][subport] =
+                        static_cast<unsigned char>(byte);
+            } else if (controller_command == 0x45u) {
+                received = controller_step == 3u
+                    ? 1u
+                    : controller_step == 4u
+                        ? 2u : controller_response(
+                            port, subport, type, controller_step);
+            }
+            ++controller_step;
+            const unsigned last_step =
+                controller_command == 0x42u
+                    ? (type == PadDevice::Analog ? 9u :
+                       type == PadDevice::Mouse ? 7u : 5u)
+                    : 5u;
+            if (controller_step >= last_step) {
+                controller_step = 0u;
+                device = Device::None;
+            }
         }
         return ack;
+    }
+
+    bool multitap_transfer(unsigned port, unsigned byte)
+    {
+        if (controller_step == 0u) {
+            if (byte != 1u) return false;
+            received = 0xffu;
+            controller_step = 1u;
+            return true;
+        }
+        if (controller_step == 1u) {
+            received = 0x80u;
+            controller_step = 2u;
+            return true;
+        }
+        if (controller_step == 2u) {
+            received = 0x5au;
+            controller_step = 3u;
+            return true;
+        }
+        const unsigned offset = controller_step - 3u;
+        const unsigned subport = offset / 8u;
+        const unsigned step = offset % 8u;
+        const PadDevice type = multitap_device_state[port][subport];
+        received = controller_response(port, subport, type, step + 1u);
+        ++controller_step;
+        if (controller_step >= 35u) {
+            controller_step = 0u;
+            device = Device::None;
+        }
+        return true;
     }
 
     bool memory_card_transfer(unsigned slot, unsigned byte)
@@ -533,14 +709,28 @@ struct JoyPort {
             }
             if (device == Device::None) {
                 if (byte == 0x01u) {
-                    device = Device::Controller;
+                    const PadDevice pad =
+                        controller_device_state[selected_slot()];
+                    device = pad == PadDevice::Multitap
+                        ? Device::Multitap
+                        : pad == PadDevice::Mouse
+                            ? Device::Mouse
+                            : Device::Controller;
                     controller_step = 0u;
                 } else if (byte == 0x81u) {
                     device = Device::MemoryCard;
                 }
             }
-            if (device == Device::Controller) {
-                ack = controller_transfer(byte);
+            if (device == Device::Controller ||
+                device == Device::Mouse) {
+                const unsigned port = selected_slot();
+                ack = controller_transfer(
+                    port,
+                    0u,
+                    controller_device_state[port],
+                    byte);
+            } else if (device == Device::Multitap) {
+                ack = multitap_transfer(selected_slot(), byte);
             } else if (device == Device::MemoryCard) {
                 ack = memory_card_transfer(selected_slot(), byte);
             } else {

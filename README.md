@@ -133,7 +133,9 @@ Native tools use structured logging:
 ```
 
 Create `anyps1-input.ini` beside a relinked executable to override controller
-bindings. See the supported SDL key names in the runtime diagnostics help.
+bindings. The `[devices]` section accepts `digital`, `analog`, `mouse`, or
+`multitap` for `port0`/`port1`, plus `port0_sub0` through `port1_sub3` for
+multitap subports.
 
 ## Disclaimer
 

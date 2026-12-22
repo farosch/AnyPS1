@@ -61,6 +61,14 @@ int main(int argc, char** argv)
                 static_cast<std::uint16_t>(anyps1::Ps1Analog::RightY)) == 0) {
             throw std::runtime_error("fixture analog bindings were not parsed");
         }
+        if (config.devices[0] != anyps1::Ps1PadDevice::Analog ||
+            config.devices[1] != anyps1::Ps1PadDevice::Multitap ||
+            config.multitap_devices[4u + 1u] !=
+                anyps1::Ps1PadDevice::Analog ||
+            config.multitap_devices[4u + 2u] !=
+                anyps1::Ps1PadDevice::Mouse) {
+            throw std::runtime_error("fixture PAD devices were not parsed");
+        }
 
         anyps1::SdlInputRuntime runtime;
         if (!runtime.initialize(config, error)) {

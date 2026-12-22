@@ -243,6 +243,114 @@ int main()
             std::filesystem::remove(card_path);
         }
         {
+            anyps1::JoyPort joy;
+            joy.write(0x1F80104Au, 0x1003u);
+            joy.configure_pad(0u, anyps1::JoyPort::PadDevice::Analog);
+            joy.set_controller_state(
+                0u, 0u, 0x5a5au, 0x10u, 0x20u, 0x70u, 0x90u);
+            const auto transfer = [&](
+                unsigned byte, unsigned expected, bool ack) {
+                if (joy.write(0x1F801040u, byte) != 0 ||
+                    joy.read(0x1F801040u) != expected) {
+                    throw std::runtime_error(
+                        "analog PAD response byte mismatch");
+                }
+                if (ack) {
+                    unsigned irq = 0u;
+                    joy.tick(450u, irq);
+                    joy.write(0x1F80104Au, 0x1013u);
+                }
+            };
+            transfer(0x01u, 0xffu, true);
+            transfer(0x42u, 0x73u, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x00u, 0x10u, true);
+            transfer(0x00u, 0x20u, true);
+            transfer(0x00u, 0x70u, true);
+            transfer(0x00u, 0x90u, false);
+            if (joy.controller_motor_small[0][0] != 0u) {
+                throw std::runtime_error(
+                    "analog PAD unexpectedly changed rumble state");
+            }
+            joy.write(0x1F80104Au, 0x1003u);
+            transfer(0x01u, 0xffu, true);
+            transfer(0x43u, 0x73u, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x01u, 0x00u, true);
+            transfer(0x00u, 0x00u, false);
+            joy.write(0x1F80104Au, 0x1003u);
+            transfer(0x01u, 0xffu, true);
+            transfer(0x44u, 0x73u, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x01u, 0x00u, true);
+            transfer(0x80u, 0x00u, false);
+            if (joy.controller_motor_small[0][0] != 1u ||
+                joy.controller_motor_large[0][0] != 0x80u) {
+                throw std::runtime_error(
+                    "analog PAD rumble commands were not captured");
+            }
+
+            joy.configure_pad(0u, anyps1::JoyPort::PadDevice::Mouse);
+            joy.set_mouse_state(
+                0u, 0u, 0xfcu, static_cast<signed char>(-3),
+                static_cast<signed char>(5));
+            joy.write(0x1F80104Au, 0x1003u);
+            transfer(0x01u, 0xffu, true);
+            transfer(0x42u, 0x12u, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x00u, 0xffu, true);
+            transfer(0x00u, 0xfcu, true);
+            transfer(0x00u, 0xfdu, true);
+            transfer(0x00u, 0x05u, false);
+
+            joy.configure_pad(0u, anyps1::JoyPort::PadDevice::Multitap);
+            joy.configure_pad(
+                0u, anyps1::JoyPort::PadDevice::Analog, 1u);
+            joy.write(0x1F80104Au, 0x1003u);
+            transfer(0x01u, 0xffu, true);
+            transfer(0x42u, 0x80u, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x00u, 0x41u, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x00u, 0x5au, true);
+            transfer(0x00u, 0xffu, true);
+            transfer(0x00u, 0xffu, true);
+            transfer(0x00u, 0xffu, true);
+            transfer(0x00u, 0xffu, true);
+            transfer(0x00u, 0x73u, true);
+            anyps1::PadRuntime analog_pad;
+            std::array<std::uint8_t, 32u> pad_memory{};
+            anyps1::Ps1InputState pad_input;
+            pad_input.buttons = 0x5a5au;
+            pad_input.left_x = -32768;
+            pad_input.left_y = 32767;
+            if (analog_pad.initialize(
+                    4u, 8u, 12u, 8u) != 0 ||
+                analog_pad.update(
+                    pad_memory.data(), pad_input.buttons,
+                    pad_input.right_x, pad_input.right_y,
+                    pad_input.left_x, pad_input.left_y, true) != 0 ||
+                pad_memory[0] != 0u) {
+                throw std::runtime_error(
+                    "inactive analog PAD buffer changed guest memory");
+            }
+            analog_pad.start();
+            if (analog_pad.update(
+                    pad_memory.data(), pad_input.buttons,
+                    pad_input.right_x, pad_input.right_y,
+                    pad_input.left_x, pad_input.left_y, true) != 0 ||
+                pad_memory[5] != 0x73u ||
+                pad_memory[6] != 0x5au ||
+                pad_memory[10] != 0u ||
+                pad_memory[11] != 0xffu) {
+                throw std::runtime_error(
+                    "analog PAD buffer update failed");
+            }
+        }
+        {
             anyps1::NativeMediaRuntime media;
             std::array<std::uint8_t, anyps1::JoyPort::card_bytes>
                 card_buffer{};

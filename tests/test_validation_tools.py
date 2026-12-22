@@ -351,8 +351,13 @@ class BuildMatrixTest(unittest.TestCase):
             root / ".github" / "workflows" / "ci.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("runs-on: windows-2022", workflow)
-        self.assertNotIn("./tools/build.sh", workflow.split(
-            "test-windows-native:", 1)[1])
+        self.assertIn("needs: tests", workflow)
+        self.assertIn("push:", workflow)
+        self.assertIn("pull_request:", workflow)
+        self.assertIn("needs: windows-smoke", workflow)
+        self.assertIn("needs: linux-build", workflow)
+        self.assertIn("v$(date -u +%Y.%m.%d)", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
         self.assertNotIn("apt-get", workflow)
         pe_writer = (
             root / "src" / "executable" / "PeWriter.cpp"

@@ -409,6 +409,28 @@ bool NativeHostLoopRuntime::initialize(
         impl_->host.shutdown();
         return false;
     }
+    const auto configure_pad = [](Ps1PadDevice device) {
+        switch (device) {
+        case Ps1PadDevice::Analog: return JoyPort::PadDevice::Analog;
+        case Ps1PadDevice::Mouse: return JoyPort::PadDevice::Mouse;
+        case Ps1PadDevice::Multitap: return JoyPort::PadDevice::Multitap;
+        default: return JoyPort::PadDevice::Digital;
+        }
+    };
+    for (unsigned port = 0u; port < 2u; ++port) {
+        impl_->devices.joy_port.configure_pad(
+            port, configure_pad(input_config.devices[port]));
+        if (input_config.devices[port] == Ps1PadDevice::Multitap) {
+            for (unsigned subport = 0u; subport < 4u; ++subport) {
+                impl_->devices.joy_port.configure_pad(
+                    port,
+                    configure_pad(
+                        input_config.multitap_devices[
+                            port * 4u + subport]),
+                    subport);
+            }
+        }
+    }
     std::string storage_error;
     if (!open_configured_memory_cards(
             impl_->memory_card,
@@ -1223,8 +1245,12 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             impl_->input_state.buttons, impl_->headless_frames, true);
     }
 #endif
-    impl_->devices.set_controller_state(
-        static_cast<std::uint32_t>(impl_->input_state.buttons));
+    impl_->devices.set_controller_input(impl_->input_state);
+    impl_->input.set_rumble(
+        impl_->devices.joy_port.controller_motor_large[0][0] *
+            257u,
+        impl_->devices.joy_port.controller_motor_small[0][0]
+            ? 0xffffu : 0u);
     const int device_status = impl_->devices.tick(cycles);
     if (device_status != 0) return device_status;
     for (int slot = 0; slot < 2; ++slot) {
@@ -1336,8 +1362,11 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
             Ps1InputState input;
             if (!impl_->input.poll(input, host_error)) return 18;
             impl_->input_state = input;
-            impl_->devices.set_controller_state(
-                static_cast<std::uint32_t>(impl_->input_state.buttons));
+            impl_->devices.set_controller_input(impl_->input_state);
+            impl_->input.set_rumble(
+                impl_->devices.joy_port.controller_motor_large[0][0] * 257u,
+                impl_->devices.joy_port.controller_motor_small[0][0]
+                    ? 0xffffu : 0u);
         }
         return should_close() ? 1 : 0;
     }
@@ -1378,8 +1407,12 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         Ps1InputState input;
         if (!impl_->input.poll(input, host_error)) return 18;
         impl_->input_state = input;
-        impl_->devices.set_controller_state(
-            static_cast<std::uint32_t>(impl_->input_state.buttons));
+        impl_->devices.set_controller_input(impl_->input_state);
+        impl_->input.set_rumble(
+            impl_->devices.joy_port.controller_motor_large[0][0] *
+                257u,
+            impl_->devices.joy_port.controller_motor_small[0][0]
+                ? 0xffffu : 0u);
         std::string presentation_error;
         if (!impl_->host.present_framebuffer(
                 impl_->gpu_vram.data(),

@@ -9,6 +9,7 @@
 #include "host/TimerRuntime.h"
 #include "host/BiosEventRuntime.h"
 #include "input/PadRuntime.h"
+#include "input/Input.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -106,6 +107,7 @@ struct NativeMediaRuntime
     }
 
     void set_controller_state(std::uint32_t buttons);
+    void set_controller_input(const Ps1InputState& state);
     std::uint32_t read(std::uint32_t address);
     int write(
         std::uint32_t address,

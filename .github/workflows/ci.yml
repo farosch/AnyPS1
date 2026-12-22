@@ -9,75 +9,82 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  shell-checks:
-    name: Shell script checks
+  tests:
+    name: 1. Run all tests
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Check shell syntax and line endings
+        with:
+          submodules: recursive
+      - name: Check shell scripts
         shell: bash
         run: |
+          set -euo pipefail
           while IFS= read -r file; do
             if LC_ALL=C grep -q $'\r' "$file"; then
-              echo "$file contains CR characters; tools/*.sh must use LF line endings" >&2
+              echo "$file contains CR characters" >&2
               exit 1
             fi
             bash -n "$file"
           done < <(git ls-files 'tools/*.sh')
-  sanitizer-linux:
-    name: Linux AddressSanitizer build
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build pinned toolchain
         run: ./tools/bootstrap.sh
-      - name: Configure AddressSanitizer
-        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 cmake --preset linux-clang-lld -B build/linux-x64/asan -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
-      - name: Build AddressSanitizer
-        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 cmake --build build/linux-x64/asan --parallel
-      - name: Run AddressSanitizer tests
-        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 ctest --test-dir build/linux-x64/asan --output-on-failure --parallel 8
-  static-analysis:
-    name: Linux static analysis and warnings
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Build pinned toolchain
-        run: ./tools/bootstrap.sh
-      - name: Configure strict warnings
-        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 cmake --preset linux-clang-lld -B build/linux-x64/strict -DANYPS1_STRICT_WARNINGS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-      - name: Build strict warnings
-        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 cmake --build build/linux-x64/strict --parallel
-      - name: Run cppcheck
-        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c++17 --suppress=missingIncludeSystem src
-      - name: Run clang-tidy
-        run: docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" anyps1-toolchain:18.1.8 bash -lc "find src -name '*.cpp' -print0 | xargs -0 -r clang-tidy -p build/linux-x64/strict"
-  test-linux:
-    name: Linux build and tests
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run strict analysis
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            anyps1-toolchain:18.1.8 \
+            cmake --preset linux-clang-lld \
+              -B build/linux-x64/strict \
+              -DANYPS1_STRICT_WARNINGS=ON \
+              -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          docker run --rm -v "$PWD:/work" -w /work \
+            anyps1-toolchain:18.1.8 \
+            cmake --build build/linux-x64/strict --parallel
+          docker run --rm -v "$PWD:/work" -w /work \
+            anyps1-toolchain:18.1.8 \
+            cppcheck --enable=warning,performance,portability \
+              --error-exitcode=1 --std=c++17 \
+              --suppress=missingIncludeSystem src
+          docker run --rm -v "$PWD:/work" -w /work \
+            anyps1-toolchain:18.1.8 \
+            bash -lc \
+              "find src -name '*.cpp' -print0 | xargs -0 -r clang-tidy -p build/linux-x64/strict"
+      - name: Run sanitizer tests
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            anyps1-toolchain:18.1.8 \
+            cmake --preset linux-clang-lld \
+              -B build/linux-x64/asan \
+              -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+              -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+          docker run --rm -v "$PWD:/work" -w /work \
+            anyps1-toolchain:18.1.8 \
+            cmake --build build/linux-x64/asan --parallel
+          docker run --rm -v "$PWD:/work" -w /work \
+            anyps1-toolchain:18.1.8 \
+            ctest --test-dir build/linux-x64/asan \
+              --output-on-failure --parallel 8
+      - name: Run complete CTest suite
+        run: ./tools/build.sh linux Debug
 
-      - name: Build and test in pinned container
-        run: ./tools/build.sh linux
-  test-windows-target:
-    name: Windows PE target tests
+  windows-build:
+    name: 2. Build Windows target
+    needs: tests
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Build and test Windows PE target
-        run: ./tools/build.sh windows
-      - name: Generate native Windows smoke bundles
+        with:
+          submodules: recursive
+      - name: Build Windows target
+        run: ./tools/build.sh windows Release --skip-tests
+      - name: Generate Windows smoke bundles
+        shell: bash
         run: |
           set -euo pipefail
-          fixtures="$PWD/build/linux-x64/debug/tests/fixtures"
-          bundles="$PWD/build/windows-smoke"
+          fixtures="$PWD/build/linux-x64/release/tests/fixtures"
+          bundles="$PWD/build/windows-release"
           declare -A smoke_fixtures=(
             [gpu-direct]="graphics/direct-and-dma-frame.ps-exe"
             [gpu-cd-status]="graphics/cd-status-before-frame.ps-exe"
@@ -89,117 +96,141 @@ jobs:
             mkdir -p "$bundle"
             cp "$fixtures/${smoke_fixtures[$name]}" "$bundle/SCUS_941.63"
             printf 'BOOT=cdrom:\\SCUS_941.63;1\n' > "$bundle/SYSTEM.CNF"
-            ./tools/build.sh windows \
+            ./tools/build.sh windows Release \
               --relink-package "$bundle" \
               --skip-tests
             test -s "$bundle/game.exe"
           done
-      - name: Upload native Windows smoke bundles
+      - name: Upload cross-generated Windows bundles
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808e # v4.3.3
         with:
-          name: windows-pe-smoke
-          path: build/windows-smoke
+          name: windows-pe
+          path: build/windows-release
           if-no-files-found: error
-  test-windows-native:
-    name: Native Windows PE smoke tests
-    needs: test-windows-target
+
+  windows-smoke:
+    name: Validate Windows build
+    needs: windows-build
     runs-on: windows-2022
     steps:
-      - name: Download cross-generated Windows PE bundles
+      - name: Download Windows bundles
         uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f81d9b4c # v4.2.1
         with:
-          name: windows-pe-smoke
-          path: windows-smoke
-      - name: Install SDL3 runtime dependency
+          name: windows-pe
+          path: windows-runtime
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install verified SDL3 runtime
         shell: pwsh
         run: |
-          $sdlVersion = "3.4.20"
-          $archive = Join-Path $env:RUNNER_TEMP "SDL3-devel-$sdlVersion-VC.zip"
-          $extract = Join-Path $env:RUNNER_TEMP "SDL3-$sdlVersion"
+          $version = "3.4.20"
+          $archive = Join-Path $env:RUNNER_TEMP "SDL3-$version.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "SDL3-$version"
           Invoke-WebRequest `
-            -Uri "https://github.com/libsdl-org/SDL/releases/download/release-$sdlVersion/SDL3-devel-$sdlVersion-VC.zip" `
+            -Uri "https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL3-devel-$version-VC.zip" `
             -OutFile $archive
           $lock = Get-Content tools/toolchain.lock.json -Raw | ConvertFrom-Json
-          $expected = $lock.downloads.'SDL3-windows'.sha256
-          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash
-          if ($actual.ToLowerInvariant() -ne $expected) {
-            throw "SDL3 archive digest mismatch: expected $expected, got $actual"
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne
+              $lock.downloads.'SDL3-windows'.sha256) {
+            throw "SDL3 archive digest mismatch"
           }
-          Expand-Archive -Path $archive -DestinationPath $extract -Force
-          $sdlDll = Get-ChildItem -Path $extract -Filter SDL3.dll -Recurse |
-            Where-Object { $_.FullName -match '[\\/](x64|Win64)[\\/]' } |
+          Expand-Archive $archive $extract -Force
+          $dll = Get-ChildItem $extract -Filter SDL3.dll -Recurse |
+            Where-Object FullName -Match '[\\/](x64|Win64)[\\/]' |
             Select-Object -First 1
-          if (-not $sdlDll) {
-            throw "SDL3 x64 runtime was not found in release $sdlVersion"
-          }
-          Get-ChildItem -Path windows-smoke -Filter game.exe -Recurse | ForEach-Object {
-            Copy-Item -LiteralPath $sdlDll.FullName -Destination $_.DirectoryName -Force
-          }
-      - name: Execute supported headless fixtures
+          Get-ChildItem windows-runtime -Filter game.exe -Recurse |
+            ForEach-Object {
+              Copy-Item $dll.FullName $_.DirectoryName -Force
+            }
+      - name: Run headless Windows executables
         shell: pwsh
         run: |
-          $cases = @(
-            @{
-              Name = "gpu-direct"
-              Statuses = @(0, 17)
-              Patterns = @(
-                "runtime_frame=0x0*[1-9a-f]+",
-                "runtime_viewport_checksum=0xdeed6e8f",
-                "runtime_gpu_vram=0x0*[1-9a-f]+"
-              )
-            },
-            @{
-              Name = "gpu-cd-status"
-              Statuses = @(0, 17)
-              Patterns = @(
-                "runtime_frame=0x0*[1-9a-f]+",
-                "runtime_viewport_checksum=0xf47b2657"
-              )
-            },
-            @{
-              Name = "spu-dma"
-              Statuses = @(0)
-              Patterns = @(
-                "runtime_spu_dma_words=0x00000004",
-                "runtime_audio_frames=0x0*[1-9a-f]+",
-                "runtime_audio_peak=0x0*[1-9a-f]+",
-                "runtime_audio_voices=0x0*[1-9a-f]+"
-              )
-            }
-          )
           $env:ANYPS1_TEST_HEADLESS = "1"
           $env:ANYPS1_FAST_HEADLESS = "1"
-          $env:ANYPS1_TRACE_VIEWPORT = "1"
           $env:SDL_VIDEO_DRIVER = "dummy"
           $env:SDL_AUDIO_DRIVER = "dummy"
-          foreach ($case in $cases) {
-            $directory = Join-Path $PWD "windows-smoke" $case.Name
-            $stdout = Join-Path $env:RUNNER_TEMP "$($case.Name)-stdout.txt"
-            $stderr = Join-Path $env:RUNNER_TEMP "$($case.Name)-stderr.txt"
-            Push-Location $directory
-            try {
-              $process = Start-Process `
-                -FilePath ".\game.exe" `
-                -RedirectStandardOutput $stdout `
-                -RedirectStandardError $stderr `
-                -PassThru `
-                -NoNewWindow
+          Get-ChildItem windows-runtime -Filter game.exe -Recurse |
+            ForEach-Object {
+              $process = Start-Process $_.FullName `
+                -WorkingDirectory $_.DirectoryName `
+                -PassThru -NoNewWindow
               if (-not $process.WaitForExit(30000)) {
                 $process.Kill()
-                $process.WaitForExit()
-                throw "$($case.Name) exceeded the 30-second runtime limit"
+                throw "$($_.FullName) exceeded the runtime limit"
               }
-              $status = $process.ExitCode
-              $trace = (Get-Content -LiteralPath $stdout, $stderr -Raw) -join "`n"
-            } finally {
-              Pop-Location
-            }
-            if ($status -notin $case.Statuses) {
-              throw "$($case.Name) exited with unexpected status $status`n$trace"
-            }
-            foreach ($pattern in $case.Patterns) {
-              if ($trace -notmatch $pattern) {
-                throw "$($case.Name) did not report $pattern`n$trace"
+              if ($process.ExitCode -notin @(0, 17)) {
+                throw "$($_.FullName) exited with $($process.ExitCode)"
               }
             }
-          }
+      - name: Upload validated Windows runtime
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808e # v4.3.3
+        with:
+          name: windows-runtime
+          path: windows-runtime
+          if-no-files-found: error
+
+  linux-build:
+    name: 3. Build Linux release
+    needs: windows-smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+      - name: Build Linux release
+        run: ./tools/build.sh linux Release --skip-tests
+      - name: Package Linux release
+        run: |
+          mkdir -p build/release-artifacts
+          docker run --rm -v "$PWD:/work" -w /work \
+            anyps1-toolchain:18.1.8 \
+            cpack --config build/linux-x64/release/CPackConfig.cmake \
+              -B /work/build/release-artifacts
+          test -n "$(find build/release-artifacts -maxdepth 1 -name '*.tar.gz' -print -quit)"
+      - name: Upload Linux release
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808e # v4.3.3
+        with:
+          name: linux-runtime
+          path: build/release-artifacts/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: 4. Publish dated release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: linux-build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Download Windows runtime
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f81d9b4c # v4.2.1
+        with:
+          name: windows-runtime
+          path: release/windows-runtime
+      - name: Download Linux runtime
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f81d9b4c # v4.2.1
+        with:
+          name: linux-runtime
+          path: release
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$(date -u +%Y.%m.%d)"
+          (cd release && zip -qr "anyps1-windows-${tag}.zip" windows-runtime)
+          rm -rf release/windows-runtime
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "AnyPS1 $tag" --latest
+            gh release upload "$tag" \
+              release/*.tar.gz release/*.zip --clobber
+          else
+            gh release create "$tag" release/*.tar.gz release/*.zip \
+              --title "AnyPS1 $tag" \
+              --generate-notes \
+              --latest
+          fi

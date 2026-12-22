@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <array>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -35,12 +36,23 @@ enum class Ps1Analog {
     RightY
 };
 
+enum class Ps1PadDevice {
+    Digital,
+    Analog,
+    Mouse,
+    Multitap
+};
+
 struct Ps1InputState {
     std::uint16_t buttons = 0xFFFFu;
     std::int16_t left_x = 0;
     std::int16_t left_y = 0;
     std::int16_t right_x = 0;
     std::int16_t right_y = 0;
+    std::uint8_t mouse_buttons = 0xffu;
+    std::int8_t mouse_delta_x = 0;
+    std::int8_t mouse_delta_y = 0;
+    bool analog_connected = false;
 
     bool is_pressed(Ps1Button button) const;
 };
@@ -62,6 +74,10 @@ struct InputBinding {
 struct InputConfig {
     std::unordered_map<std::uint16_t, std::vector<InputBinding>> button_bindings;
     std::unordered_map<std::uint16_t, std::vector<InputBinding>> analog_bindings;
+    Ps1PadDevice devices[2] = {
+        Ps1PadDevice::Digital, Ps1PadDevice::Digital
+    };
+    std::array<Ps1PadDevice, 8> multitap_devices{};
 
     static InputConfig defaults();
 };
@@ -98,6 +114,7 @@ public:
 
     bool initialize(const InputConfig& config, std::string& error);
     bool poll(Ps1InputState& state, std::string& error);
+    void set_rumble(std::uint16_t low, std::uint16_t high);
     void shutdown();
 
 private:

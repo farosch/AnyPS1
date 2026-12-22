@@ -59,6 +59,44 @@ struct PadRuntime {
         }
         return 0;
     }
+
+    int update(
+        uint8_t* ram,
+        uint32_t buttons_value,
+        int16_t right_x,
+        int16_t right_y,
+        int16_t left_x,
+        int16_t left_y,
+        bool analog = false)
+    {
+        if (!active || ram == 0) return 0;
+        for (uint32_t port = 0u; port < 2u; ++port) {
+            const uint32_t address = buffer[port] & 0x1FFFFFFFu;
+            const uint32_t required =
+                analog ? 8u : 4u;
+            if (buffer[port] == 0u || capacity[port] < required)
+                continue;
+            if (address > 0x00200000u - required) return 17;
+            ram[address] = 0u;
+            ram[address + 1u] = analog ? 0x73u : 0x41u;
+            ram[address + 2u] =
+                static_cast<uint8_t>(buttons_value);
+            ram[address + 3u] =
+                static_cast<uint8_t>(buttons_value >> 8u);
+            if (analog) {
+                const auto axis = [](int16_t value) {
+                    return static_cast<uint8_t>(
+                        static_cast<uint32_t>(
+                            static_cast<int32_t>(value) + 32768) >> 8u);
+                };
+                ram[address + 4u] = axis(right_x);
+                ram[address + 5u] = axis(right_y);
+                ram[address + 6u] = axis(left_x);
+                ram[address + 7u] = axis(left_y);
+            }
+        }
+        return 0;
+    }
 };
 
 }

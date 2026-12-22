@@ -145,6 +145,7 @@ bool Ps1InputState::is_pressed(Ps1Button button) const
 InputConfig InputConfig::defaults()
 {
     InputConfig config;
+    config.multitap_devices.fill(Ps1PadDevice::Digital);
 
     const auto controller_button =
         [&](Ps1Button button, const char* controller_name) {
@@ -265,7 +266,35 @@ bool load_input_config(
 
         const std::string key = lower(trim(line.substr(0, separator)));
         const std::string value = trim(line.substr(separator + 1));
-        if (section == "keyboard" || section == "mouse" ||
+        if (section == "devices") {
+            Ps1PadDevice device = Ps1PadDevice::Digital;
+            const std::string device_name = lower(value);
+            if (device_name == "digital") device = Ps1PadDevice::Digital;
+            else if (device_name == "analog") device = Ps1PadDevice::Analog;
+            else if (device_name == "mouse") device = Ps1PadDevice::Mouse;
+            else if (device_name == "multitap") device = Ps1PadDevice::Multitap;
+            else {
+                error = "unknown PAD device: " + value;
+                return false;
+            }
+            if (key == "port0" || key == "port1") {
+                config.devices[key == "port1" ? 1u : 0u] = device;
+                continue;
+            }
+            unsigned port = 0u;
+            unsigned subport = 0u;
+            if (key.rfind("port", 0) == 0 && key.size() == 10 &&
+                key[4] >= '0' && key[4] <= '1' &&
+                key.compare(5, 4, "_sub") == 0 &&
+                key[9] >= '0' && key[9] <= '3') {
+                port = static_cast<unsigned>(key[4] - '0');
+                subport = static_cast<unsigned>(key[9] - '0');
+                config.multitap_devices[port * 4u + subport] = device;
+                continue;
+            }
+            error = "unknown PAD device slot: " + key;
+            return false;
+        } else if (section == "keyboard" || section == "mouse" ||
             section == "controller" || section == "bindings") {
             const std::optional<Ps1Button> button = parse_ps1_button(key);
             if (button) {
@@ -401,6 +430,14 @@ bool SdlInputRuntime::poll(Ps1InputState& state, std::string& error)
     float relative_mouse_x = 0.0f;
     float relative_mouse_y = 0.0f;
     SDL_GetRelativeMouseState(&relative_mouse_x, &relative_mouse_y);
+    state.mouse_buttons = static_cast<std::uint8_t>(
+        0xffu ^
+        ((mouse_buttons & SDL_BUTTON_LMASK) ? 1u : 0u) ^
+        ((mouse_buttons & SDL_BUTTON_RMASK) ? 2u : 0u));
+    state.mouse_delta_x = static_cast<std::int8_t>(std::max(
+        -128.0f, std::min(127.0f, relative_mouse_x)));
+    state.mouse_delta_y = static_cast<std::int8_t>(std::max(
+        -128.0f, std::min(127.0f, relative_mouse_y)));
 
     for (const auto& binding_entry : impl_->config.button_bindings) {
         const Ps1Button button =
@@ -473,6 +510,7 @@ bool SdlInputRuntime::poll(Ps1InputState& state, std::string& error)
 
     if (!impl_->gamepads.empty()) {
         SDL_Gamepad* gamepad = impl_->gamepads.front();
+        state.analog_connected = true;
         for (const auto& binding_entry : impl_->config.analog_bindings) {
             const Ps1Analog analog =
                 static_cast<Ps1Analog>(binding_entry.first);
@@ -492,6 +530,15 @@ bool SdlInputRuntime::poll(Ps1InputState& state, std::string& error)
 
     error.clear();
     return true;
+}
+
+void SdlInputRuntime::set_rumble(
+    std::uint16_t low,
+    std::uint16_t high)
+{
+    if (impl_->gamepads.empty()) return;
+    (void)SDL_RumbleGamepad(
+        impl_->gamepads.front(), low, high, 50u);
 }
 
 void SdlInputRuntime::shutdown()

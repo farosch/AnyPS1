@@ -21,6 +21,31 @@ void NativeMediaRuntime::set_controller_state(std::uint32_t buttons)
     joy_port.set_controller_buttons(buttons);
 }
 
+void NativeMediaRuntime::set_controller_input(const Ps1InputState& state)
+{
+    const auto axis = [](std::int16_t value) {
+        return static_cast<unsigned char>(
+            static_cast<std::uint32_t>(
+                static_cast<std::int32_t>(value) + 32768) >> 8u);
+    };
+    set_controller_state(state.buttons);
+    joy_port.set_controller_state(
+        0u, 0u, state.buttons,
+        axis(state.right_x),
+        axis(state.right_y),
+        axis(state.left_x),
+        axis(state.left_y));
+    if (state.analog_connected &&
+        joy_port.controller_device_state[0] ==
+            JoyPort::PadDevice::Digital) {
+        joy_port.configure_pad(
+            0u, JoyPort::PadDevice::Analog);
+    }
+    joy_port.set_mouse_state(
+        0u, 0u, state.mouse_buttons,
+        state.mouse_delta_x, state.mouse_delta_y);
+}
+
 std::uint32_t NativeMediaRuntime::read(std::uint32_t address)
 {
     const NativeMmioDevice device = classify_native_mmio(address);
