@@ -583,11 +583,8 @@ static uint32_t queue_native_cd_audio(){
     return frames;
 }
 static uint32_t host_fast_headless_native;
-static uint32_t mix_native_spu_audio(){
-    uint32_t cycles=headless_native
-        ? anyps1::NativeRuntimeCadence::device_cycles(
-              true,host_fast_headless_native)
-        : anyps1::NativeRuntimeCadence::presentation_cycles;
+static int native_service_audio(uint32_t cycles);
+static uint32_t mix_native_spu_audio(uint32_t cycles){
     int16_t left[735]{},right[735]{};
     uint32_t requested_frames=spu_runtime.sample_capacity_for_cycles(cycles);
     if(requested_frames>735u)requested_frames=735u;

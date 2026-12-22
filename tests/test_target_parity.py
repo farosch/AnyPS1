@@ -493,6 +493,22 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows presentation must track the current render-output size",
         )
         self.assertIn(
+            "SDL_GetGamepads(&gamepad_count)",
+            windows_text,
+            "Windows runtime must open SDL gamepads for controller input",
+        )
+        self.assertIn(
+            "SDL_GetGamepadButton",
+            windows_text,
+            "Windows runtime must poll connected gamepad buttons",
+        )
+        self.assertIn(
+            "native_service_audio(cycles)",
+            (ROOT / "src" / "lowering" / "windows" /
+             "DevicesAudio.cpp").read_text(encoding="utf-8"),
+            "Windows audio must service at wall-clock device cadence",
+        )
+        self.assertIn(
             "native_ensure_frame_buffers(output_width,output_height)",
             windows_text,
             "Windows framebuffer buffers must resize with guest display changes",

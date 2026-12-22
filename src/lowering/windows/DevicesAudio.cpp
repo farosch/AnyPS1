@@ -472,7 +472,9 @@ int service_instruction_cycle_native(){
     if(device_status)
         write_windows_trace(
             "runtime_gpu_service_error=",(uint32_t)device_status);
-    return device_status;
+    if(device_status)return device_status;
+    if(!headless_native)return native_service_audio(cycles);
+    return 0;
 }
 )";
 }

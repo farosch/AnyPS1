@@ -396,6 +396,9 @@ void write_pe_ir(
         def_output << "SDL_RenderClear\nSDL_RenderTexture\n";
         def_output << "SDL_GetRenderOutputSize\n";
         def_output << "SDL_RenderPresent\nSDL_PollEvent\n";
+        def_output << "SDL_GetGamepads\nSDL_OpenGamepad\n";
+        def_output << "SDL_CloseGamepad\nSDL_GetGamepadButton\n";
+        def_output << "SDL_GetGamepadAxis\nSDL_RumbleGamepad\nSDL_free\n";
         def_output << "SDL_Delay\nSDL_GetTicks\nSDL_SetWindowTitle\n";
         def_output << "SDL_Quit\nSDL_DestroyTexture\n";
         def_output << "SDL_DestroyRenderer\nSDL_DestroyWindow\n";
