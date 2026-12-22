@@ -137,6 +137,12 @@ void test_scanout_scaling()
     renderer.display_enabled = true;
     renderer.display_width = 320u;
     renderer.display_height = 240u;
+    renderer.horizontal_display_range_valid = true;
+    renderer.horizontal_display_start = 0x260u;
+    renderer.horizontal_display_end = 0xA60u;
+    renderer.vertical_display_range_valid = true;
+    renderer.vertical_display_start = 0x20u;
+    renderer.vertical_display_end = 0x110u;
     vram[0] = 0x001fu;
     vram[319] = 0x03e0u;
     vram[239u * 1024u] = 0x7c00u;
@@ -151,7 +157,7 @@ void test_scanout_scaling()
                 framebuffer[639] == green &&
                 framebuffer[479u * 640u] == blue &&
                 framebuffer.back() == white,
-            "scanout did not scale the full guest viewport");
+            "scanout cropped the display-mode framebuffer to the CRTC range");
 }
 
 void test_texture_sampling()

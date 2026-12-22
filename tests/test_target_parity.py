@@ -490,12 +490,22 @@ class LoweringInventoryTest(unittest.TestCase):
         self.assertIn(
             "SDL_GetRenderOutputSize(host_renderer_native",
             windows_text,
-            "Windows framebuffer must track the current render-output width",
+            "Windows presentation must track the current render-output size",
         )
         self.assertIn(
             "native_ensure_frame_buffers(output_width,output_height)",
             windows_text,
-            "Windows framebuffer buffers must resize with the render output",
+            "Windows framebuffer buffers must resize with guest display changes",
+        )
+        self.assertIn(
+            "gpu_renderer.display_width",
+            windows_text,
+            "Windows scanout must render the complete guest display mode",
+        )
+        self.assertIn(
+            "float destination[4]",
+            windows_text,
+            "Windows must let SDL scale the guest framebuffer to the render output",
         )
         self.assertIn(
             "mmio_state[0x70u>>2u]&mmio_state[0x74u>>2u]&1u",

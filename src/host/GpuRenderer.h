@@ -200,8 +200,8 @@ struct Ps1GpuRenderer {
             framebuffer_height == 0u) {
             return;
         }
-        const unsigned active_width = active_display_width();
-        const unsigned active_height = active_display_height();
+        const unsigned active_width = display_width;
+        const unsigned active_height = display_height;
         for (unsigned y = 0u; y < framebuffer_height; ++y) {
             for (unsigned x = 0u; x < framebuffer_width; ++x) {
                 unsigned pixel = 0xFF000000u;

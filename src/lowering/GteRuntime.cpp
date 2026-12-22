@@ -252,7 +252,7 @@ struct Gte {
         const std::int64_t divisor = z;
         const std::int64_t reciprocal =
             divisor > 0 && h < divisor * 2
-                ? (h << 17) / divisor
+                ? (h << 16) / divisor
                 : 0x1ffff;
         if (divisor == 0 || h >= divisor * 2) flag(kFlagDivision);
         auto project_component = [=](std::int64_t coordinate) {

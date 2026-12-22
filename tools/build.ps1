@@ -6,6 +6,10 @@ param(
     [string]$Configuration = "Debug",
     [switch]$Reconfigure,
     [switch]$SkipTests,
+    [string]$RelinkPackage,
+    [switch]$DisableRelinkCache,
+    [ValidateRange(1, 64)]
+    [int]$RelinkJobs = 8,
     [ValidateRange(1, 64)]
     [int]$TestJobs = 8
 )
@@ -48,6 +52,30 @@ if (-not $needsConfigure -and (Test-Path $presetFile) -and
 }
 $configure = if ($needsConfigure) { "cmake --preset $preset && " } else { "" }
 $command = $configure + "cmake --build --preset $preset --parallel$test"
-docker run --rm -v "${root}:/work" -w /work `
+$dockerOptions = @()
+if ($DisableRelinkCache) {
+    if (-not $RelinkPackage) {
+        throw "-DisableRelinkCache requires -RelinkPackage."
+    }
+    $dockerOptions += @("-e", "ANYPS1_DISABLE_CACHE=1")
+}
+if ($RelinkPackage) {
+    $dockerOptions += @("-e", "ANYPS1_RELINK_JOBS=$RelinkJobs")
+}
+if ($RelinkPackage) {
+    $packagePath = (Resolve-Path $RelinkPackage -ErrorAction Stop).Path
+    $rootPrefix = $root.TrimEnd("\") + "\"
+    if (-not $packagePath.StartsWith(
+            $rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "-RelinkPackage must be inside the repository."
+    }
+    $packageRelative = $packagePath.Substring($rootPrefix.Length) `
+        -replace "\\", "/"
+    $containerPackage = "/work/$packageRelative"
+    $quotedPackage = "'" + $containerPackage.Replace("'", "'\''") + "'"
+    $relinker = "./" + $buildRelative.Replace("\", "/") + "/anyps1"
+    $command += " && $relinker --target $Target $quotedPackage"
+}
+docker run --rm @dockerOptions -v "${root}:/work" -w /work `
     $image bash -lc $command
 exit $LASTEXITCODE

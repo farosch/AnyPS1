@@ -61,6 +61,15 @@ artifacts. Do not run CMake, Clang, LLD, or CTest directly on the host.
 | Windows | Linux ELF | `.\tools\build.ps1 -Target linux` |
 
 Both targets are built and tested by the same Linux container toolchain.
+Build and relink a prepared package in one cached workflow:
+
+```powershell
+.\tools\build.ps1 -Target windows `
+    -RelinkPackage .\build\linux-x64\debug\spyro-locator-package
+```
+
+Add `-DisableRelinkCache` only when a completely uncached native-output rebuild
+is required. `-RelinkJobs` controls PE compilation concurrency (default 8).
 
 ### Building the relinker
 

@@ -273,19 +273,11 @@ bool SdlHostRuntime::present_framebuffer(
             std::string(SDL_GetError());
         return false;
     }
-    const float width_scale =
-        static_cast<float>(output_width) / static_cast<float>(width);
-    const float height_scale =
-        static_cast<float>(output_height) / static_cast<float>(height);
-    const float scale =
-        width_scale < height_scale ? width_scale : height_scale;
     const SDL_FRect destination{
-        (static_cast<float>(output_width) -
-         static_cast<float>(width) * scale) / 2.0f,
-        (static_cast<float>(output_height) -
-         static_cast<float>(height) * scale) / 2.0f,
-        static_cast<float>(width) * scale,
-        static_cast<float>(height) * scale
+        0.0f,
+        0.0f,
+        static_cast<float>(output_width),
+        static_cast<float>(output_height)
     };
     if (!SDL_RenderTexture(
             impl_->renderer,

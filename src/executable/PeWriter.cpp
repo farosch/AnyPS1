@@ -399,12 +399,21 @@ void write_pe_ir(
     std::atomic<std::size_t> next_source{0u};
     const unsigned hardware_threads =
         std::thread::hardware_concurrency();
+    std::size_t requested_workers = 8u;
+    if (const char* configured = std::getenv("ANYPS1_RELINK_JOBS")) {
+        char* end = nullptr;
+        const unsigned long parsed = std::strtoul(configured, &end, 10);
+        if (end != configured && end != nullptr && *end == '\0' &&
+            parsed >= 1u && parsed <= 64u) {
+            requested_workers = static_cast<std::size_t>(parsed);
+        }
+    }
     const std::size_t worker_count =
         std::min<std::size_t>(
             sources.size(),
             static_cast<std::size_t>(
                 hardware_threads == 0u ? 4u :
-                hardware_threads > 4u ? 4u : hardware_threads));
+                std::min<std::size_t>(hardware_threads, requested_workers)));
     std::vector<std::thread> workers;
     workers.reserve(worker_count);
     for (std::size_t worker = 0; worker < worker_count; ++worker) {

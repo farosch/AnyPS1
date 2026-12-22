@@ -75,11 +75,10 @@ inline size_t submit_cd_audio_sector(
         }
         spu.note_xa_sector();
     } else if (cd.audio_sector_cdda && raw_size >= 2352u) {
-        const size_t stride = (cd.mode & 0x80u) != 0u ? 2u : 1u;
-        frame_count = raw_size / 4u / stride;
+        frame_count = raw_size / 4u;
         if (frame_count > sample_capacity) frame_count = sample_capacity;
         for (size_t frame = 0u; frame < frame_count; ++frame) {
-            const size_t offset = frame * 4u * stride;
+            const size_t offset = frame * 4u;
             left[frame] = static_cast<int16_t>(
                 raw_sector[offset] |
                 (static_cast<uint16_t>(raw_sector[offset + 1u]) << 8u));

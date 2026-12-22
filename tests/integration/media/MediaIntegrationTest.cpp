@@ -566,6 +566,7 @@ int main()
                 anyps1::XaResamplerState xa_resampler{};
                 audio_cd.audio_sector_pending = true;
                 audio_cd.audio_sector_cdda = true;
+                audio_cd.mode = 0x80u;
                 std::array<std::uint8_t, 2352u> cdda_sector{};
                 cdda_sector[0] = 0x34u;
                 cdda_sector[1] = 0x12u;

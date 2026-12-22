@@ -32,8 +32,7 @@ namespace anyps1 {
 namespace {
 constexpr std::uint32_t headless_frame_width = 1024u;
 constexpr std::uint32_t headless_frame_height = 512u;
-constexpr std::uint32_t desktop_frame_width = 640u;
-constexpr std::uint32_t desktop_frame_height = 480u;
+
 
 struct VulkanDrawCallbackContext {
     NativeMediaRuntime* devices = nullptr;
@@ -428,15 +427,14 @@ bool NativeHostLoopRuntime::initialize(
         error = storage_error;
         return false;
     }
-    std::uint32_t output_width = desktop_frame_width;
-    std::uint32_t output_height = desktop_frame_height;
-    if (!impl_->headless &&
-        !impl_->host.render_output_size(
-            output_width, output_height, error)) {
-        impl_->host.shutdown();
-        impl_->input.shutdown();
-        return false;
-    }
+    std::uint32_t output_width =
+        impl_->headless
+            ? headless_frame_width
+            : impl_->devices.gpu_renderer.display_width;
+    std::uint32_t output_height =
+        impl_->headless
+            ? headless_frame_height
+            : impl_->devices.gpu_renderer.display_height;
     impl_->gpu_vram.assign(output_width * output_height, 0u);
     impl_->initialized = true;
     impl_->last_frame_time = std::chrono::steady_clock::now();
@@ -498,12 +496,10 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
         error.clear();
         return true;
     }
-    std::uint32_t output_width = desktop_frame_width;
-    std::uint32_t output_height = desktop_frame_height;
-    if (!impl_->host.render_output_size(
-            output_width, output_height, error)) {
-        return false;
-    }
+    std::uint32_t output_width =
+        impl_->devices.gpu_renderer.display_width;
+    std::uint32_t output_height =
+        impl_->devices.gpu_renderer.display_height;
     impl_->gpu_vram.assign(output_width * output_height, 0u);
     impl_->devices.render_framebuffer(
         impl_->gpu_vram.data(),
@@ -1357,15 +1353,13 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
         return should_close() ? 1 : 0;
     }
     std::uint32_t framebuffer_width =
-        impl_->headless ? headless_frame_width : desktop_frame_width;
+        impl_->headless
+            ? headless_frame_width
+            : impl_->devices.gpu_renderer.display_width;
     std::uint32_t framebuffer_height =
-        impl_->headless ? headless_frame_height : desktop_frame_height;
-    std::string output_error;
-    if (!impl_->headless &&
-        !impl_->host.render_output_size(
-            framebuffer_width, framebuffer_height, output_error)) {
-        return 18;
-    }
+        impl_->headless
+            ? headless_frame_height
+            : impl_->devices.gpu_renderer.display_height;
     impl_->gpu_vram.assign(
         framebuffer_width * framebuffer_height, 0u);
     impl_->devices.render_framebuffer(
@@ -1584,16 +1578,19 @@ int NativeHostLoopRuntime::vulkan_present(std::string& error)
         error = "Vulkan swapchain is not initialized";
         return 18;
     }
-    impl_->gpu_vram.assign(
-        desktop_frame_width * desktop_frame_height, 0u);
+    const std::uint32_t width =
+        impl_->devices.gpu_renderer.display_width;
+    const std::uint32_t height =
+        impl_->devices.gpu_renderer.display_height;
+    impl_->gpu_vram.assign(width * height, 0u);
     impl_->devices.render_framebuffer(
         impl_->gpu_vram.data(),
-        desktop_frame_width,
-        desktop_frame_height);
+        width,
+        height);
     return impl_->vulkan.present(
                impl_->gpu_vram.data(),
-               desktop_frame_width,
-               desktop_frame_height,
+               width,
+               height,
                error)
         ? 0 : 18;
 }
