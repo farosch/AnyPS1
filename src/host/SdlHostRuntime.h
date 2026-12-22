@@ -25,6 +25,10 @@ public:
         std::string& error);
     bool poll_events(std::string& error);
     bool should_close() const;
+    bool render_output_size(
+        std::uint32_t& width,
+        std::uint32_t& height,
+        std::string& error) const;
     bool present_framebuffer(
         const std::uint32_t* pixels,
         std::uint32_t width,

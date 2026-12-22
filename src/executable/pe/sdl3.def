@@ -9,6 +9,7 @@ SDL_DestroyTexture
 SDL_DestroyWindow
 SDL_GetAudioStreamQueued
 SDL_GetError
+SDL_GetRenderOutputSize
 SDL_GetRendererName
 SDL_GetTicks
 SDL_Init

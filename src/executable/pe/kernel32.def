@@ -19,6 +19,8 @@ MoveFileExA
 ReadFile
 SetFilePointer
 WriteFile
+VirtualAlloc
+VirtualFree
 lstrcmpiA
 lstrcpyA
 lstrcpynA

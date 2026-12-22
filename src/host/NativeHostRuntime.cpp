@@ -428,8 +428,16 @@ bool NativeHostLoopRuntime::initialize(
         error = storage_error;
         return false;
     }
-    impl_->gpu_vram.assign(
-        desktop_frame_width * desktop_frame_height, 0u);
+    std::uint32_t output_width = desktop_frame_width;
+    std::uint32_t output_height = desktop_frame_height;
+    if (!impl_->headless &&
+        !impl_->host.render_output_size(
+            output_width, output_height, error)) {
+        impl_->host.shutdown();
+        impl_->input.shutdown();
+        return false;
+    }
+    impl_->gpu_vram.assign(output_width * output_height, 0u);
     impl_->initialized = true;
     impl_->last_frame_time = std::chrono::steady_clock::now();
     impl_->fps_window_start = impl_->last_frame_time;
@@ -438,8 +446,8 @@ bool NativeHostLoopRuntime::initialize(
         std::string presentation_error;
         (void)impl_->host.present_framebuffer(
             impl_->gpu_vram.data(),
-            desktop_frame_width,
-            desktop_frame_height,
+            output_width,
+            output_height,
             presentation_error);
     }
     error.clear();
@@ -490,12 +498,17 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
         error.clear();
         return true;
     }
-    impl_->gpu_vram.assign(
-        desktop_frame_width * desktop_frame_height, 0u);
+    std::uint32_t output_width = desktop_frame_width;
+    std::uint32_t output_height = desktop_frame_height;
+    if (!impl_->host.render_output_size(
+            output_width, output_height, error)) {
+        return false;
+    }
+    impl_->gpu_vram.assign(output_width * output_height, 0u);
     impl_->devices.render_framebuffer(
         impl_->gpu_vram.data(),
-        desktop_frame_width,
-        desktop_frame_height);
+        output_width,
+        output_height);
     const auto now = std::chrono::steady_clock::now();
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -504,8 +517,8 @@ bool NativeHostLoopRuntime::poll(Ps1InputState& input, std::string& error)
         std::string presentation_error;
         if (!impl_->host.present_framebuffer(
                 impl_->gpu_vram.data(),
-                desktop_frame_width,
-                desktop_frame_height,
+                output_width,
+                output_height,
                 presentation_error)) {
             error = presentation_error;
             return false;
@@ -1343,10 +1356,16 @@ int NativeHostLoopRuntime::tick(std::uint32_t cycles)
     if (!gpu_frame_dirty && impl_->headless) {
         return should_close() ? 1 : 0;
     }
-    const std::uint32_t framebuffer_width =
+    std::uint32_t framebuffer_width =
         impl_->headless ? headless_frame_width : desktop_frame_width;
-    const std::uint32_t framebuffer_height =
+    std::uint32_t framebuffer_height =
         impl_->headless ? headless_frame_height : desktop_frame_height;
+    std::string output_error;
+    if (!impl_->headless &&
+        !impl_->host.render_output_size(
+            framebuffer_width, framebuffer_height, output_error)) {
+        return 18;
+    }
     impl_->gpu_vram.assign(
         framebuffer_width * framebuffer_height, 0u);
     impl_->devices.render_framebuffer(

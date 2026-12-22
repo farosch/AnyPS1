@@ -804,9 +804,11 @@ int main()
         if (anyps1::select_ps1_interrupt_stack(
                 0x8007AE24u, 0x1F800010u) != 0x8007AE24u ||
             anyps1::select_ps1_interrupt_stack(
-                0x801FFFD0u, 0x801FFFF8u) != 0x801FFFD0u) {
+                0x801FFFD0u, 0x801FFFF8u) != 0x801FFFD0u ||
+            anyps1::select_ps1_interrupt_stack(
+                0x801FFFF8u, 0x801FFFD0u) != 0x801FFFF8u) {
             throw std::runtime_error(
-                "interrupt stack selection did not compare physical ranges");
+                "interrupt dispatch did not restore the BIOS hook stack");
         }
         if (anyps1::is_supported_bios_vector(0xE0000040u)) {
             throw std::runtime_error("unsupported BIOS vector was accepted");

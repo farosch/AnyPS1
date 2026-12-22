@@ -488,27 +488,27 @@ class LoweringInventoryTest(unittest.TestCase):
             "Windows presentation must require SDL's Vulkan renderer",
         )
         self.assertIn(
-            "host_texture_width_native!=width",
+            "SDL_GetRenderOutputSize(host_renderer_native",
             windows_text,
-            "Windows framebuffer texture must track the submitted width",
+            "Windows framebuffer must track the current render-output width",
         )
         self.assertIn(
-            "host_texture_height_native!=height",
+            "native_ensure_frame_buffers(output_width,output_height)",
             windows_text,
-            "Windows framebuffer texture must track the submitted height",
+            "Windows framebuffer buffers must resize with the render output",
+        )
+        self.assertIn(
+            "mmio_state[0x70u>>2u]&mmio_state[0x74u>>2u]&1u",
+            windows_text,
+            "Windows must not present a VBlank before the guest handler runs",
         )
         sdl_host_text = (
             ROOT / "src" / "host" / "SdlHostRuntime.cpp"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            "impl_->framebuffer_width = 640u",
+            "SDL_GetRenderOutputSize(",
             sdl_host_text,
-            "Linux desktop framebuffer must match the desktop output width",
-        )
-        self.assertIn(
-            "impl_->framebuffer_height = 480u",
-            sdl_host_text,
-            "Linux desktop framebuffer must match the desktop output height",
+            "Linux desktop framebuffer must query render output dimensions",
         )
         self.assertIn(
             "is_supported_ps1_bios_call",

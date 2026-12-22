@@ -323,7 +323,7 @@ void write_pe_ir(
         def_output << "GetCommandLineA\n";
         def_output << "FlushFileBuffers\nGetFileSizeEx\n";
         def_output << "lstrcmpiA\nlstrcpyA\nlstrcpynA\nlstrlenA\n";
-        def_output << "ExitProcess\n";
+        def_output << "ExitProcess\nVirtualAlloc\nVirtualFree\n";
         def_output.close();
     }
     std::string tool_error;
@@ -364,6 +364,7 @@ void write_pe_ir(
         def_output << "SDL_GetRendererName\n";
         def_output << "SDL_CreateTexture\nSDL_UpdateTexture\n";
         def_output << "SDL_RenderClear\nSDL_RenderTexture\n";
+        def_output << "SDL_GetRenderOutputSize\n";
         def_output << "SDL_RenderPresent\nSDL_PollEvent\n";
         def_output << "SDL_Delay\nSDL_GetTicks\nSDL_SetWindowTitle\n";
         def_output << "SDL_Quit\nSDL_DestroyTexture\n";

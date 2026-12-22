@@ -205,8 +205,9 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "uint32_t trace_mmio_count_native;\n";
     source << "static int native_present_frame(void);\n";
     source << "uint32_t native_changed_frames, native_previous_checksum;\n";
-    source << "uint32_t gpu_frame_native[524288];\n";
-    source << "uint32_t gpu_previous_frame_native[524288];\n";
+    source << "uint32_t* gpu_frame_native;\n";
+    source << "uint32_t* gpu_previous_frame_native;\n";
+    source << "uint64_t gpu_frame_pixels_native;\n";
     source << "uint32_t gpu_previous_frame_valid_native;\n";
     source << "uint16_t gpu_vram_native[524288];\n";
     source << "uint32_t gpu_draw_x1_native;\n";

@@ -103,14 +103,27 @@ bool SdlHostRuntime::initialize(
     }
     impl_->window = window;
     impl_->renderer = renderer;
+    int output_width = 0;
+    int output_height = 0;
+    if (!SDL_GetRenderOutputSize(
+            renderer, &output_width, &output_height)) {
+        error = "cannot query SDL render output size: " +
+            std::string(SDL_GetError());
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        impl_->window = nullptr;
+        impl_->renderer = nullptr;
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+        return false;
+    }
     impl_->framebuffer = SDL_CreateTexture(
         renderer,
         SDL_PIXELFORMAT_ABGR8888,
         SDL_TEXTUREACCESS_STREAMING,
-        640,
-        480);
-    impl_->framebuffer_width = 640u;
-    impl_->framebuffer_height = 480u;
+        output_width,
+        output_height);
+    impl_->framebuffer_width = static_cast<std::uint32_t>(output_width);
+    impl_->framebuffer_height = static_cast<std::uint32_t>(output_height);
     if (impl_->framebuffer == nullptr) {
         error = "cannot create framebuffer texture: " +
             std::string(SDL_GetError());
@@ -176,6 +189,33 @@ bool SdlHostRuntime::poll_events(std::string& error)
 bool SdlHostRuntime::should_close() const
 {
     return impl_->closed;
+}
+
+bool SdlHostRuntime::render_output_size(
+    std::uint32_t& width,
+    std::uint32_t& height,
+    std::string& error) const
+{
+    if (!impl_->initialized || impl_->renderer == nullptr) {
+        error = "SDL framebuffer runtime is not initialized";
+        return false;
+    }
+    int output_width = 0;
+    int output_height = 0;
+    if (!SDL_GetRenderOutputSize(
+            impl_->renderer, &output_width, &output_height) ||
+        output_width <= 0 || output_height <= 0 ||
+        static_cast<std::uint64_t>(output_width) *
+                static_cast<std::uint64_t>(output_height) >
+            0x2000000ull) {
+        error = "cannot query SDL framebuffer output size: " +
+            std::string(SDL_GetError());
+        return false;
+    }
+    width = static_cast<std::uint32_t>(output_width);
+    height = static_cast<std::uint32_t>(output_height);
+    error.clear();
+    return true;
 }
 
 bool SdlHostRuntime::present_framebuffer(
