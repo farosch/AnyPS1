@@ -100,6 +100,9 @@ void emit_windows_runtime_prelude_and_package_media(
     source << "uint32_t gte_ctrl[32];\n";
     source << "uint32_t cop0[32];\n";
     source << "uint32_t cop3_data[32];\n";
+    source << "uint32_t fregs[32];\n";
+    source << "uint32_t fpcsr;\n";
+    source << "extern \"C\" int _fltused=0;\n";
     source << "uint32_t ram[524288];\n";
     source << "uint8_t bios_stub_memory[0x10000];\n";
     source << "uint32_t scratchpad[256];\n";

@@ -113,6 +113,7 @@ MipsInstructionIr build_mips_instruction_ir(
     case 0x08u: case 0x09u: case 0x0Au: case 0x0Bu:
     case 0x0Cu: case 0x0Du: case 0x0Eu: case 0x0Fu:
         ir.kind = MipsInstructionKind::Immediate;
+        ir.overflow_check = ir.opcode == 0x08u;
         ir.signed_value =
             ir.opcode == 0x08u || ir.opcode == 0x09u ||
             ir.opcode == 0x0Au || ir.opcode == 0x0Bu;

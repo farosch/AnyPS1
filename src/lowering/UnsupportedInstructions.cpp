@@ -215,7 +215,8 @@ bool is_supported_mips_instruction(std::uint32_t instruction)
             (function == 0 || function == 1 || function == 0x06 ||
              function == 0x0C || function == 0x10 ||
              function == 0x11 || function == 0x12 ||
-             function == 0x1B || function == 0x1C || function == 0x28 ||
+             function == 0x1A || function == 0x1B || function == 0x1C ||
+             function == 0x28 ||
              function == 0x2D || function == 0x2E ||
              function == 0x13 || function == 0x14 || function == 0x16 ||
              function == 0x1E || function == 0x20 || function == 0x29 ||

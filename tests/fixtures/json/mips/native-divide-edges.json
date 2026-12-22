@@ -1,0 +1,42 @@
+{
+  "kind": "psx_exe",
+  "description": "DIV INT_MIN by -1, signed divide by zero, and unsigned divide by zero must produce PS1 HI/LO results without host exceptions.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 112,
+    "initial_sp_base": 2149580784,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    1006731264,
+    604176383,
+    2228250,
+    6162,
+    341901334,
+    0,
+    6160,
+    341835795,
+    0,
+    604242043,
+    8388634,
+    10258,
+    604438527,
+    346423309,
+    0,
+    10256,
+    346292234,
+    0,
+    8388635,
+    10258,
+    346423302,
+    0,
+    10256,
+    346292227,
+    0,
+    8225,
+    12,
+    77
+  ]
+}

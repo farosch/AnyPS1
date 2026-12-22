@@ -268,9 +268,24 @@ int main()
             addu.rs != 3u ||
             addu.rt != 5u ||
             addu.rd != 3u ||
+            addu.overflow_check ||
             !addu.supported) {
             throw std::runtime_error(
                 "ADDU was not decoded into the instruction IR");
+        }
+        const anyps1::MipsInstructionIr add =
+            anyps1::build_mips_instruction_ir(
+                0x80010000u,
+                0x00651820u);
+        const anyps1::MipsInstructionIr addi =
+            anyps1::build_mips_instruction_ir(
+                0x80010000u,
+                0x2063FFFFu);
+        if (!add.overflow_check || !addi.overflow_check ||
+            add.kind != anyps1::MipsInstructionKind::Arithmetic ||
+            addi.kind != anyps1::MipsInstructionKind::Immediate) {
+            throw std::runtime_error(
+                "signed ADD/ADDI did not retain overflow semantics");
         }
         const anyps1::MipsInstructionIr srlv =
             anyps1::build_mips_instruction_ir(

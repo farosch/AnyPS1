@@ -47,6 +47,10 @@ void emit_windows_instruction_and_main_source(
 
     source << "extern \"C\" void native_execute_ir(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);\n";
     source << "extern \"C\" void execute_windows_delay_slot(uint32_t);\n";
+    source << "static float native_float_sqrt(float value){if(value<0.0f){uint32_t nan=0x7fc00000u;float result;memcpy(&result,&nan,4);return result;}if(value==0.0f)return value;uint32_t bits,seed;memcpy(&bits,&value,4);seed=(bits>>1u)+0x1fc00000u;float estimate;memcpy(&estimate,&seed,4);for(unsigned i=0;i<5u;++i)estimate=(estimate+value/estimate)*0.5f;return estimate;}\n";
+    source << "static int32_t native_float_floor(float value){int32_t truncated=(int32_t)value;return value<(float)truncated?truncated-1:truncated;}\n";
+    source << "static int32_t native_float_ceil(float value){int32_t truncated=(int32_t)value;return value>(float)truncated?truncated+1:truncated;}\n";
+    source << "static int32_t native_float_round(float value){int32_t truncated=(int32_t)value;float fraction=value-(float)truncated;if(fraction==0.5f)return (truncated&1)!=0?truncated+1:truncated;if(fraction==-0.5f)return (truncated&1)!=0?truncated-1:truncated;return fraction>0.5f?truncated+1:fraction<-0.5f?truncated-1:truncated;}\n";
     source << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special){\n";
     source << "switch(kind){\n";
     source << "case 1:return;\n";
@@ -59,8 +63,7 @@ void emit_windows_instruction_and_main_source(
     source << "else regs[rd]=(uint32_t)((int32_t)regs[rt]>>(regs[rs]&31u));\n";
     source << "return;\n";
     source << "case 3:\n";
-    source << "if(special==33||special==32)regs[rd]=regs[rs]+regs[rt];\n";
-    source << "else regs[rd]=regs[rs]-regs[rt];\n";
+    source << "{uint32_t a=regs[rs],b=regs[rt],result=(special==32u||special==33u)?a+b:a-b;bool overflow=special==32u?((~(a^b)&(a^result)&0x80000000u)!=0u):special==34u?(((a^b)&(a^result)&0x80000000u)!=0u):false;if(overflow){write_windows_trace(\"arithmetic_overflow_pc=\",address);write_windows_trace(\"arithmetic_overflow_word=\",word);native_exit(17u);return;}regs[rd]=result;}\n";
     source << "return;\n";
     source << "case 4:\n";
     source << "if(special==36)regs[rd]=regs[rs]&regs[rt];\n";
@@ -76,7 +79,7 @@ void emit_windows_instruction_and_main_source(
     source << "{uint64_t value=special==24?(uint64_t)((int64_t)(int32_t)regs[rs]*(int32_t)regs[rt]):(uint64_t)regs[rs]*(uint64_t)regs[rt];lo_value=(uint32_t)value;hi_value=(uint32_t)(value>>32u);}\n";
     source << "return;\n";
     source << "case 7:\n";
-    source << "if(regs[rt]!=0){if(special==26){lo_value=(uint32_t)((int32_t)regs[rs]/(int32_t)regs[rt]);hi_value=(uint32_t)((int32_t)regs[rs]%(int32_t)regs[rt]);}else{lo_value=regs[rs]/regs[rt];hi_value=regs[rs]%regs[rt];}}\n";
+    source << "{uint32_t dividend=regs[rs],divisor=regs[rt];if(divisor==0u){lo_value=special==26u?((dividend&0x80000000u)?1u:0xffffffffu):0xffffffffu;hi_value=dividend;}else if(special==26u&&dividend==0x80000000u&&divisor==0xffffffffu){lo_value=0x80000000u;hi_value=0u;}else if(special==26u){lo_value=(uint32_t)((int32_t)dividend/(int32_t)divisor);hi_value=(uint32_t)((int32_t)dividend%(int32_t)divisor);}else{lo_value=dividend/divisor;hi_value=dividend%divisor;}}\n";
     source << "return;\n";
     source << "case 8:\n";
     source << "if(special==16)regs[rd]=hi_value;else if(special==17)hi_value=regs[rs];else if(special==18)regs[rd]=lo_value;else lo_value=regs[rs];\n";
@@ -89,17 +92,20 @@ void emit_windows_instruction_and_main_source(
     source << "else if(cop_rs==16u){if(function==0x10u)cop0[12]=anyps1::restore_ps1_exception_status(cop0[12]);else if(function==0x01u||function==0x02u||function==0x06u||function==0x08u){}else{write_windows_trace(\"unsupported_cop0_word=\",word);native_exit(16u);}}\n";
     source << "else{write_windows_trace(\"unsupported_cop0_word=\",word);native_exit(16u);}}\n";
     source << "return;\n";
+    source << "case 10:\n";
+    source << "{uint32_t cop_rs=(word>>21)&31u,fs=rd,ft=rt,fd=shamt;if(cop_rs==0u)regs[rt]=fregs[rd];else if(cop_rs==2u)regs[rt]=fpcsr;else if(cop_rs==4u)fregs[rd]=regs[rt];else if(cop_rs==6u)fpcsr=regs[rt];else if(cop_rs==16u){float a;uint32_t raw;memcpy(&a,&fregs[fs],4);uint32_t* output=&fregs[fd];if(special==0u){float b,value;memcpy(&b,&fregs[ft],4);value=a+b;memcpy(output,&value,4);}else if(special==1u){float b,value;memcpy(&b,&fregs[ft],4);value=a-b;memcpy(output,&value,4);}else if(special==2u){float b,value;memcpy(&b,&fregs[ft],4);value=a*b;memcpy(output,&value,4);}else if(special==3u){float b,value;memcpy(&b,&fregs[ft],4);value=a/b;memcpy(output,&value,4);}else if(special==4u){float value=native_float_sqrt(a);memcpy(output,&value,4);}else if(special==5u){raw=fregs[fs]&0x7fffffffu;*output=raw;}else if(special==6u){*output=fregs[fs];}else if(special==7u){*output=fregs[fs]^0x80000000u;}else if(special>=12u&&special<=15u){int32_t value=special==12u?native_float_round(a):special==13u?(int32_t)a:special==14u?native_float_ceil(a):native_float_floor(a);*output=(uint32_t)value;}else if(special==0x20u){*output=(uint32_t)(int32_t)a;}else if(special==0x24u){float value=(float)(int32_t)fregs[fs];memcpy(output,&value,4);}else if(special>=0x30u&&special<=0x37u){float b;memcpy(&b,&fregs[ft],4);bool unordered=a!=a||b!=b;bool condition=special==0x30u?false:special==0x31u?unordered:special==0x32u?a==b:special==0x33u?unordered||a==b:special==0x34u?(!unordered&&a<b):special==0x35u?(unordered||a<b):special==0x36u?(!unordered&&a<=b):(unordered||a<=b);fpcsr=(fpcsr&~1u)|(condition?1u:0u);}else{write_windows_trace(\"unsupported_cop1_word=\",word);native_exit(16u);}}else{write_windows_trace(\"unsupported_cop1_word=\",word);native_exit(16u);}}\n";
+    source << "return;\n";
     source << "case 11:\n";
     source << "{uint32_t cop_rs=(word>>21)&31u;uint32_t cop_rd=(word>>11)&31u;uint32_t function=word&63u;\n";
-    source << "if(cop_rs==0)regs[rt]=gte_data[cop_rd];\n";
-    source << "else if(cop_rs==2)regs[rt]=gte_ctrl[cop_rd];\n";
-    source << "else if(cop_rs==4)gte_data[cop_rd]=regs[rt];\n";
-    source << "else if(cop_rs==6)gte_ctrl[cop_rd]=regs[rt];\n";
+    source << "if(cop_rs==0)regs[rt]=anyps1_gte_read_data(gte_data,cop_rd);\n";
+    source << "else if(cop_rs==2)regs[rt]=anyps1_gte_read_control(gte_ctrl,cop_rd);\n";
+    source << "else if(cop_rs==4)anyps1_gte_write_data(gte_data,cop_rd,regs[rt]);\n";
+    source << "else if(cop_rs==6)anyps1_gte_write_control(gte_ctrl,cop_rd,regs[rt]);\n";
     source << "else if(cop_rs>=16u){if(anyps1_gte_execute(word,gte_data,gte_ctrl)==0){write_windows_trace(\"unsupported_cop2_word=\",word);native_exit(16u);}}\n";
     source << "else{write_windows_trace(\"unsupported_cop2_word=\",word);native_exit(16u);}\n";
     source << "return;}\n";
     source << "case 13:\n";
-    source << "if((word>>26)==8||((word>>26)==9))regs[rt]=regs[rs]+(uint32_t)(int32_t)(int16_t)immediate;\n";
+    source << "if((word>>26)==8||(word>>26)==9){uint32_t a=regs[rs],b=(uint32_t)(int32_t)(int16_t)immediate,result=a+b;if((word>>26)==8&&(~(a^b)&(a^result)&0x80000000u)!=0u){write_windows_trace(\"arithmetic_overflow_pc=\",address);write_windows_trace(\"arithmetic_overflow_word=\",word);native_exit(17u);return;}regs[rt]=result;}\n";
     source << "else if((word>>26)==10)regs[rt]=(int32_t)regs[rs]<(int32_t)(int16_t)immediate?1u:0u;\n";
     source << "else if((word>>26)==11)regs[rt]=regs[rs]<((uint32_t)(uint16_t)immediate)?1u:0u;\n";
     source << "else if((word>>26)==12)regs[rt]=regs[rs]&immediate;\n";
@@ -108,7 +114,7 @@ void emit_windows_instruction_and_main_source(
     source << "else if((word>>26)==15)regs[rt]=immediate<<16;\n";
     source << "return;\n";
     source << "case 14:\n";
-    source << "{uint32_t take=0;bool linked=false;if((word>>26)==4)take=regs[rs]==regs[rt];else if((word>>26)==5)take=regs[rs]!=regs[rt];else if((word>>26)==6)take=(int32_t)regs[rs]<=0;else if((word>>26)==7)take=(int32_t)regs[rs]>0;else if((word>>26)==1u){uint32_t rt=(word>>16)&31u;if(rt==0u)take=(int32_t)regs[rs]<0;else if(rt==1u)take=(int32_t)regs[rs]>=0;else if(rt==16u){regs[31]=address+8u;linked=true;take=(int32_t)regs[rs]<0;}else if(rt==17u){regs[31]=address+8u;linked=true;take=(int32_t)regs[rs]>=0;}}else if((word>>26)==0x12u){uint32_t cop_rs=(word>>21)&31u;uint32_t bc_rt=(word>>16)&31u;if((cop_rs==8u||cop_rs==12u)&&bc_rt<=3u){take=((gte_data[31]&0x80000000u)!=0u)==((bc_rt&1u)!=0u);}}if(take){if(linked)anyps1_host_loop_trace_guest_call(address,target,regs[31]);pending_target=target;delay_remaining=2u;}}\n";
+    source << "{uint32_t opcode=(word>>26),take=0;bool linked=false,likely=false;if(opcode==4u||opcode==20u)take=regs[rs]==regs[rt];else if(opcode==5u||opcode==21u)take=regs[rs]!=regs[rt];else if(opcode==6u||opcode==22u)take=(int32_t)regs[rs]<=0;else if(opcode==7u||opcode==23u)take=(int32_t)regs[rs]>0;else if(opcode==1u){uint32_t rt_kind=rt&31u;take=(rt_kind==0u||rt_kind==2u||rt_kind==16u||rt_kind==18u)?(int32_t)regs[rs]<0:(int32_t)regs[rs]>=0;if((rt_kind&~1u)==16u||(rt_kind&~1u)==18u){regs[31]=address+8u;linked=true;}likely=(rt_kind==2u||rt_kind==3u||rt_kind==18u||rt_kind==19u);}else if(opcode>=16u&&opcode<=18u){uint32_t cop_rs=(word>>21)&31u,bc_rt=rt&3u;bool condition=opcode==16u?((cop0[12]&1u)!=0u):opcode==17u?((fpcsr&1u)!=0u):((gte_ctrl[31]&0x80000000u)!=0u);take=condition==((bc_rt&1u)!=0u);likely=cop_rs==12u;}if(opcode>=20u&&opcode<=23u)likely=true;if(take){if(linked)anyps1_host_loop_trace_guest_call(address,target,regs[31]);pending_target=target;delay_remaining=2u;}else if(likely){pending_target=address+8u;delay_remaining=1u;}}\n";
     source << "return;\n";
     source << "case 15:\n";
     source << "{uint32_t vector=is_bios_target(target)?bios_vector(target):0u;if(vector){if((word>>26)==3u)regs[31]=address+8u;execute_windows_delay_slot(address+4u);finish_bios_call(vector,bios_function(target),regs[31]);return;}}\n";
@@ -170,9 +176,11 @@ void emit_windows_instruction_and_main_source(
             if(ea>=0x10000000u && ea<0x10010000u &&
                size_value<=0x10010000u-ea)
                 cell=(uint32_t*)(bios_stub_memory+(ea-0x10000000u));
-            else if(ea<0x00900000u)cell=&ram[(ea&0x1fffffu)>>2];
+            else if(ea<0x00800000u)cell=&ram[(ea&0x1fffffu)>>2];
             else if(ea>=0x1f800000u && ea<0x1f800400u)cell=&scratchpad[(ea&1023u)>>2];
             else{
+                write_windows_trace(
+                    "runtime_memory_fault_pc=",address);
                 write_windows_trace(
                     load?"invalid_load_address=":
                          "invalid_store_address=",ea);
@@ -218,10 +226,10 @@ void emit_windows_instruction_and_main_source(
     }
 )";
     source << "case 20:\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t cop_rd=rt;uint32_t opcode=(word>>26)&63u;uint32_t cop_rs=(word>>21)&31u;if(opcode==0x30u){uint32_t value=ea<0x00200000u?ram[ea>>2u]:0u;cop0[cop_rd]=value;}else if(opcode==0x33u)cop3_data[cop_rd]=ea<0x00200000u?ram[ea>>2u]:0u;else if(opcode==0x32u)gte_data[cop_rd]=ea<0x00200000u?ram[ea>>2u]:0u;else if(opcode==0x10u&&(cop_rs!=0u&&cop_rs!=2u&&cop_rs!=4u&&cop_rs!=6u&&cop_rs!=16u)){write_windows_trace(\"unsupported_cop0_word=\",word);native_exit(16u);}else if(ea>=0x1F800000u&&ea<0x1F800400u){}else{write_windows_trace(\"cop_load_address=\",ea);native_exit(17u);}}\n";
+    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t cop_rd=rt;uint32_t opcode=(word>>26)&63u;uint32_t value=0;if(ea&3u){write_windows_trace(\"unaligned_cop_load_address=\",ea);native_exit(17u);return;}if(ea<0x00800000u)value=ram[(ea&0x1fffffu)>>2u];else if(ea>=0x1F800000u&&ea<0x1F800400u)value=scratchpad[(ea&0x3ffu)>>2u];else{write_windows_trace(\"cop_load_address=\",ea);native_exit(17u);return;}if(opcode==0x30u)cop0[cop_rd]=value;else if(opcode==0x31u)fregs[cop_rd]=value;else if(opcode==0x32u)anyps1_gte_write_data(gte_data,cop_rd,value);else if(opcode==0x33u)cop3_data[cop_rd]=value;else{write_windows_trace(\"unsupported_cop_load_opcode=\",opcode);native_exit(16u);}}\n";
     source << "return;\n";
     source << "case 21:\n";
-    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t cop_rd=rt;uint32_t opcode=(word>>26)&63u;if(opcode==0x38u)ram[ea>>2u]=cop0[cop_rd];else if(opcode==0x39u){}else if(opcode==0x3Au)ram[ea>>2u]=gte_data[cop_rd];else if(opcode==0x3Bu)ram[ea>>2u]=cop3_data[cop_rd];else if(ea<0x00200000u)ram[ea>>2u]=gte_data[cop_rd];else if(ea>=0x1F800000u&&ea<0x1F800400u)scratchpad[(ea&0x3FFu)>>2u]=gte_data[cop_rd];else{write_windows_trace(\"cop_store_address=\",ea);native_exit(17u);}}\n";
+    source << "{uint32_t ea=(regs[rs]+(uint32_t)(int32_t)(int16_t)immediate)&0x1FFFFFFFu;uint32_t cop_rd=rt;uint32_t opcode=(word>>26)&63u;uint32_t cop_value=0;if(ea&3u){write_windows_trace(\"unaligned_cop_store_address=\",ea);native_exit(17u);return;}if(opcode==0x38u)cop_value=cop0[cop_rd];else if(opcode==0x39u)cop_value=fregs[cop_rd];else if(opcode==0x3Au)cop_value=anyps1_gte_read_data(gte_data,cop_rd);else if(opcode==0x3Bu)cop_value=cop3_data[cop_rd];else{write_windows_trace(\"unsupported_cop_store_opcode=\",opcode);native_exit(16u);return;}if(ea<0x00800000u){ram[(ea&0x1fffffu)>>2u]=cop_value;if(native_trace_ram_enabled(ea)){write_windows_trace(\"runtime_ram_cop_milestone_store_pc=\",address);write_windows_trace(\"runtime_ram_cop_milestone_store_address=\",ea);write_windows_trace(\"runtime_ram_cop_milestone_store_value=\",cop_value);write_windows_trace(\"runtime_ram_cop_milestone_store_register=\",cop_rd);} }else if(ea>=0x1F800000u&&ea<0x1F800400u)scratchpad[(ea&0x3ffu)>>2u]=cop_value;else{write_windows_trace(\"cop_store_address=\",ea);native_exit(17u);}}\n";
     source << "return;\n";
     source << "case 22:\n";
     source << "if(special==12u){if(regs[4]==0u){if(native_present_frame()!=0)native_exit(18u);native_exit(0u);}else if(regs[4]==1u){regs[2]=(cop0[12]&0x401u)==0x401u;cop0[12]&=~0x401u;}else if(regs[4]==2u){cop0[12]|=0x401u;}else{write_windows_trace(\"unsupported_syscall=\",regs[4]);native_exit(17u);}pending_target=address+4u;}\n";

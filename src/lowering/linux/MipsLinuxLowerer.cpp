@@ -231,7 +231,7 @@ void MipsLinuxLowerer::lower(
             if (opcode >= 0x10 && opcode <= 0x12) {
                 if (opcode == 0x10) source << "testl $1, cop0+48(%rip)\n";
                 if (opcode == 0x11) source << "testl $1, fpcsr(%rip)\n";
-                if (opcode == 0x12) source << "testl $0x80000000, gte_data+124(%rip)\n";
+                if (opcode == 0x12) source << "testl $0x80000000, gte_ctrl+124(%rip)\n";
                 condition = (rt & 1u) ? "nz" : "z";
             } else if (opcode == 0x04u || opcode == 0x05u ||
                        opcode == 0x14u || opcode == 0x15u) {

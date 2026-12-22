@@ -376,6 +376,10 @@ void emit_linux_runtime_prelude(
     source << "call anyps1_log_embedded_report\n";
     source << "ret\n";
     source << ".extern anyps1_gte_execute\n";
+    source << ".extern anyps1_gte_read_data\n";
+    source << ".extern anyps1_gte_write_data\n";
+    source << ".extern anyps1_gte_read_control\n";
+    source << ".extern anyps1_gte_write_control\n";
     source << ".extern anyps1_host_loop_trace_bios_call\n";
     source << ".extern anyps1_host_loop_trace_bios_result\n";
     source << "bios_event_callback_continue:\n";
@@ -932,11 +936,11 @@ void emit_linux_instruction_body(
             } else if (special == 0x07) {
                 source << "movl " << rs * 4 << "(%r12), %ecx\nmovl " << rt * 4 << "(%r12), %eax\nsarl %cl, %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x20) {
-                source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
+                source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\njo overflow_exit\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x21) {
                 source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x22) {
-                source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
+                source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\njo overflow_exit\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x23) {
                 source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x24) {
@@ -956,10 +960,40 @@ void emit_linux_instruction_body(
             } else if (special == 0x19) {
                 source << "movl " << rs * 4 << "(%r12), %eax\nmovl " << rt * 4 << "(%r12), %ecx\nxorl %edx, %edx\nmull %ecx\nmovl %eax, 128(%r12)\nmovl %edx, 132(%r12)\n";
             } else if (special == 0x1A || special == 0x1B) {
-                source << "movl " << rs * 4 << "(%r12), %eax\nmovl " << rt * 4 << "(%r12), %ecx\ntestl %ecx, %ecx\nje divide_zero_exit\n";
-                if (special == 0x1B) source << "xorl %edx, %edx\ndivl %ecx\n";
-                else source << "cltd\nidivl %ecx\n";
-                source << "movl %eax, 128(%r12)\nmovl %edx, 132(%r12)\n";
+                const std::string divide_nonzero =
+                    "divide_nonzero_" + std::to_string(address);
+                const std::string divide_done =
+                    "divide_done_" + std::to_string(address);
+                source << "movl " << rs * 4 << "(%r12), %eax\n";
+                source << "movl " << rt * 4 << "(%r12), %ecx\n";
+                source << "testl %ecx, %ecx\n";
+                source << "jne " << divide_nonzero << "\n";
+                source << "movl %eax, %edx\n";
+                if (special == 0x1A) {
+                    source << "testl %eax, %eax\n";
+                    source << "jns 1f\n";
+                    source << "movl $1, %eax\n";
+                    source << "jmp " << divide_done << "\n";
+                    source << "1: movl $-1, %eax\n";
+                } else {
+                    source << "movl $-1, %eax\n";
+                }
+                source << "jmp " << divide_done << "\n";
+                source << divide_nonzero << ":\n";
+                if (special == 0x1A) {
+                    source << "cmpl $-1, %ecx\n";
+                    source << "jne 2f\n";
+                    source << "cmpl $0x80000000, %eax\n";
+                    source << "jne 2f\n";
+                    source << "xorl %edx, %edx\n";
+                    source << "jmp " << divide_done << "\n";
+                    source << "2: cltd\nidivl %ecx\n";
+                } else {
+                    source << "xorl %edx, %edx\ndivl %ecx\n";
+                }
+                source << divide_done << ":\n";
+                source << "movl %eax, 128(%r12)\n";
+                source << "movl %edx, 132(%r12)\n";
             } else if (special == 0x10) {
                 source << "movl 132(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x11) {
@@ -1085,17 +1119,25 @@ void emit_linux_instruction_body(
             const std::uint32_t cop2_rs = rs;
             const std::uint32_t cop2_reg = rd;
             if (cop2_rs == 0) {
-                source << "movl gte_data+" << cop2_reg * 4 << "(%rip), %eax\n";
+                source << "leaq gte_data(%rip), %rdi\n";
+                source << "movl $" << cop2_reg << ", %esi\n";
+                source << "call anyps1_gte_read_data\n";
                 source << "movl %eax, " << rt * 4 << "(%r12)\n";
             } else if (cop2_rs == 2) {
-                source << "movl gte_ctrl+" << cop2_reg * 4 << "(%rip), %eax\n";
+                source << "leaq gte_ctrl(%rip), %rdi\n";
+                source << "movl $" << cop2_reg << ", %esi\n";
+                source << "call anyps1_gte_read_control\n";
                 source << "movl %eax, " << rt * 4 << "(%r12)\n";
             } else if (cop2_rs == 4) {
-                source << "movl " << rt * 4 << "(%r12), %eax\n";
-                source << "movl %eax, gte_data+" << cop2_reg * 4 << "(%rip)\n";
+                source << "leaq gte_data(%rip), %rdi\n";
+                source << "movl $" << cop2_reg << ", %esi\n";
+                source << "movl " << rt * 4 << "(%r12), %edx\n";
+                source << "call anyps1_gte_write_data\n";
             } else if (cop2_rs == 6) {
-                source << "movl " << rt * 4 << "(%r12), %eax\n";
-                source << "movl %eax, gte_ctrl+" << cop2_reg * 4 << "(%rip)\n";
+                source << "leaq gte_ctrl(%rip), %rdi\n";
+                source << "movl $" << cop2_reg << ", %esi\n";
+                source << "movl " << rt * 4 << "(%r12), %edx\n";
+                source << "call anyps1_gte_write_control\n";
             } else if (cop2_rs >= 16) {
                 source << "movl $" << instruction << ", %edi\n";
                 source << "leaq gte_data(%rip), %rsi\n";
@@ -1426,7 +1468,7 @@ void emit_linux_instruction_body(
         } else if (opcode == 0x0F) {
             source << "movl $" << (immediate << 16) << ", " << rt * 4 << "(%r12)\n";
         } else if (opcode == 0x08) {
-            source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\nmovl %eax, " << rt * 4 << "(%r12)\n";
+            source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\njo overflow_exit\nmovl %eax, " << rt * 4 << "(%r12)\n";
         } else if (opcode == 0x09) {
             source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\nmovl %eax, " << rt * 4 << "(%r12)\n";
         } else if (opcode == 0x0C) {
@@ -1567,6 +1609,10 @@ void emit_linux_instruction_body(
             source << "jae memory_fault_exit\n";
             source << "leaq ram(%rip), %rbx\n";
             source << "scratch_load_" << std::hex << address << std::dec << ": \n";
+            if (access_size != 1u) {
+                source << "testl $" << (access_size - 1u) << ", %ecx\n";
+                source << "jne memory_fault_exit\n";
+            }
             if (opcode == 0x20) source << "movsbl (%rbx,%rcx), %edx\n";
             else if (opcode == 0x21) source << "movswl (%rbx,%rcx), %edx\n";
             else if (opcode == 0x23) source << "movl (%rbx,%rcx), %edx\n";
@@ -1676,6 +1722,10 @@ void emit_linux_instruction_body(
             source << "jae memory_fault_exit\n";
             source << "leaq ram(%rip), %rbx\n";
             source << "scratch_store_" << std::hex << address << std::dec << ": \n";
+            if (access_size != 1u) {
+                source << "testl $" << (access_size - 1u) << ", %ecx\n";
+                source << "jne memory_fault_exit\n";
+            }
             if (!trace_ram_ranges.empty()) {
                 emit_watch_condition(
                     "ram_trace_done_" +
@@ -1703,6 +1753,8 @@ void emit_linux_instruction_body(
             source << "addl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\n";
             source << "movl %eax, %ecx\n";
             source << "andl $0x1FFFFFFF, %ecx\n";
+            source << "testl $3, %ecx\n";
+            source << "jne memory_fault_exit\n";
             source << "cmpl $0x1F800000, %ecx\n";
             source << "jb gte_ram_" << std::hex << address << std::dec << "\n";
             source << "cmpl $0x1F800400, %ecx\n";
@@ -1718,9 +1770,17 @@ void emit_linux_instruction_body(
             source << "gte_finish_" << std::hex << address << std::dec << ": \n";
             if (opcode == 0x32) {
                 source << "movl (%rbx,%rcx), %eax\n";
-                source << "movl %eax, gte_data+" << rt * 4 << "(%rip)\n";
+                source << "pushq %rax\n";
+                source << "leaq gte_data(%rip), %rdi\n";
+                source << "movl $" << rt << ", %esi\n";
+                source << "popq %rdx\n";
+                source << "call anyps1_gte_write_data\n";
             } else {
-                source << "movl gte_data+" << rt * 4 << "(%rip), %eax\n";
+                source << "pushq %rcx\n";
+                source << "leaq gte_data(%rip), %rdi\n";
+                source << "movl $" << rt << ", %esi\n";
+                source << "call anyps1_gte_read_data\n";
+                source << "popq %rcx\n";
                 source << "movl %eax, (%rbx,%rcx)\n";
             }
         } else if (opcode == 0x31 || opcode == 0x39) {
@@ -1728,6 +1788,8 @@ void emit_linux_instruction_body(
             source << "addl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\n";
             source << "movl %eax, %ecx\n";
             source << "andl $0x1FFFFFFF, %ecx\n";
+            source << "testl $3, %ecx\n";
+            source << "jne memory_fault_exit\n";
             source << "cmpl $0x1F800000, %ecx\n";
             source << "jb cop1_ram_" << std::hex << address << std::dec << "\n";
             source << "cmpl $0x1F800400, %ecx\n";
@@ -1756,9 +1818,21 @@ void emit_linux_instruction_body(
             source << "movl " << rs * 4 << "(%r12), %eax\n";
             source << "addl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\n";
             source << "andl $0x1FFFFFFF, %eax\n";
-            source << "leaq ram(%rip), %rbx\n";
-            source << "cmpl $0x200000, %eax\n";
+            source << "testl $3, %eax\n";
+            source << "jne memory_fault_exit\n";
+            source << "cmpl $0x800000, %eax\n";
+            source << "jb cop_word_ram_" << std::hex << address << std::dec << "\n";
+            source << "cmpl $0x1F800000, %eax\n";
+            source << "jb mmio_exit\n";
+            source << "cmpl $0x1F800400, %eax\n";
             source << "jae mmio_exit\n";
+            source << "subl $0x1F800000, %eax\n";
+            source << "leaq scratchpad(%rip), %rbx\n";
+            source << "jmp cop_word_ready_" << std::hex << address << std::dec << "\n";
+            source << "cop_word_ram_" << std::hex << address << std::dec << ": \n";
+            source << "andl $0x1FFFFF, %eax\n";
+            source << "leaq ram(%rip), %rbx\n";
+            source << "cop_word_ready_" << std::hex << address << std::dec << ": \n";
             if (opcode == 0x30) {
                 source << "movl (%rbx,%rax), %eax\n";
                 source << "movl %eax, cop0+" << rt * 4 << "(%rip)\n";

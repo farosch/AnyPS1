@@ -186,6 +186,26 @@ class LoweringInventoryTest(unittest.TestCase):
                 f"Windows runtime must report reached {diagnostic} explicitly",
             )
         self.assertIn(
+            "gte_ctrl[31]",
+            windows_text,
+            "Windows COP2 branches must test the COP2 FLAG control register",
+        )
+        self.assertIn(
+            "testl $0x80000000, gte_ctrl+124(%rip)",
+            linux,
+            "Linux COP2 branches must test the COP2 FLAG control register",
+        )
+        self.assertIn(
+            "arithmetic_overflow_pc=",
+            windows_text,
+            "Windows must explicitly trap signed arithmetic overflow",
+        )
+        self.assertIn(
+            "jo overflow_exit",
+            linux_text,
+            "Linux must explicitly trap signed arithmetic overflow",
+        )
+        self.assertIn(
             "unsupported_instruction_exit:",
             linux_text,
             "Linux runtime must retain explicit unsupported-instruction exit",
