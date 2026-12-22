@@ -28,6 +28,8 @@ done
 echo "Checking AnyPS1 submodules..."
 if [[ "$fast" -eq 0 ]]; then
     git -C "$root" submodule sync --recursive
+    git -C "$root" submodule foreach --recursive \
+        "git fetch --force --tags origin"
 fi
 if git -C "$root" submodule status --recursive |
    grep -qE '^[+\\-U]'; then

@@ -41,6 +41,9 @@ Write-Host "Checking AnyPS1 submodules..."
 if (-not $Fast) {
     & git -C $root submodule sync --recursive
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & git -C $root submodule foreach --recursive `
+        "git fetch --force --tags origin"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 $submoduleStatus = & git -C $root submodule status --recursive
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
