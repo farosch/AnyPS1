@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "linux": {
+    "base_digest": "sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a",
     "cmake": "3.28.3",
     "ninja": "1.11.1",
     "clang": "18.1.3",

@@ -306,6 +306,8 @@ class BuildMatrixTest(unittest.TestCase):
         self.assertIn("docker build", bootstrap)
         self.assertIn("docker run", bootstrap)
         self.assertIn("python3 tools/verify_toolchain.py", bootstrap)
+        self.assertIn("org.anyps1.toolchain-fingerprint", bootstrap)
+        self.assertIn("org.anyps1.toolchain-fingerprint", windows_bootstrap)
 
         self.assertNotIn("ANYPS1_IN_CONTAINER", build)
         self.assertIn("docker run", build)
@@ -315,6 +317,10 @@ class BuildMatrixTest(unittest.TestCase):
         self.assertIn("docker build", windows_bootstrap)
         self.assertIn("docker run", windows_bootstrap)
         self.assertIn("docker run", windows_build)
+        self.assertIn(".toolchain-fingerprint", build)
+        self.assertIn(".toolchain-fingerprint", windows_build)
+        self.assertIn("RelinkPackage", windows_build)
+        self.assertIn("--relink-package", build)
         self.assertNotIn("\n    cmake --preset", windows_build)
 
         self.assertNotIn(
@@ -348,9 +354,15 @@ class BuildMatrixTest(unittest.TestCase):
         self.assertNotIn("./tools/build.sh", workflow.split(
             "test-windows-native:", 1)[1])
         self.assertNotIn("apt-get", workflow)
+        pe_writer = (
+            root / "src" / "executable" / "PeWriter.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn('pe_support_directory() / "chunks"', pe_writer)
+        self.assertIn("[relink] compiled PE chunks", pe_writer)
         lock = json.loads(
             (root / "tools" / "toolchain.lock.json").read_text(
                 encoding="utf-8"))
+        self.assertIn("base_digest", lock["linux"])
         submodules = lock["submodules"]
         self.assertEqual(
             set(submodules),

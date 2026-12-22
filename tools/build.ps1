@@ -43,6 +43,31 @@ $buildRelative = if ($Configuration -eq "Release") {
 }
 $buildDirectory = Join-Path $root $buildRelative
 $cache = Join-Path $buildDirectory "CMakeCache.txt"
+$fingerprintMarker = Join-Path $buildDirectory ".toolchain-fingerprint"
+$fingerprintHasher = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $fingerprintText = (
+        @(
+        (Join-Path $root ".devcontainer\Dockerfile"),
+        (Join-Path $root "tools\toolchain.lock.json")
+        ) | ForEach-Object {
+            [System.IO.File]::ReadAllText($_) `
+                -replace "`r`n", "`n" `
+                -replace "`r", "`n"
+        }
+    ) -join ""
+    $fingerprintBytes =
+        [System.Text.Encoding]::UTF8.GetBytes($fingerprintText)
+    $fingerprint = [BitConverter]::ToString(
+        $fingerprintHasher.ComputeHash(
+            $fingerprintBytes
+        )).Replace("-", "").ToLowerInvariant()
+} finally {
+    $fingerprintHasher.Dispose()
+}
+$toolchainChanged =
+    -not (Test-Path $fingerprintMarker) -or
+    (Get-Content -LiteralPath $fingerprintMarker -Raw).Trim() -ne $fingerprint
 $presetFile = Join-Path $root "CMakePresets.json"
 $needsConfigure = $Reconfigure -or -not (Test-Path $cache)
 if (-not $needsConfigure -and (Test-Path $presetFile) -and
@@ -51,8 +76,17 @@ if (-not $needsConfigure -and (Test-Path $presetFile) -and
     $needsConfigure = $true
 }
 $configure = if ($needsConfigure) { "cmake --preset $preset && " } else { "" }
-$command = $configure + "cmake --build --preset $preset --parallel$test"
-$dockerOptions = @()
+$clean = if ($toolchainChanged -and (Test-Path $cache)) {
+    "(cmake --build --preset $preset --target clean || true) && "
+} else {
+    ""
+}
+$command = $configure + $clean +
+    "cmake --build --preset $preset --parallel$test"
+$dockerOptions = @(
+    "-e",
+    "ANYPS1_TOOLCHAIN_FINGERPRINT=$fingerprint"
+)
 if ($DisableRelinkCache) {
     if (-not $RelinkPackage) {
         throw "-DisableRelinkCache requires -RelinkPackage."
@@ -78,4 +112,11 @@ if ($RelinkPackage) {
 }
 docker run --rm @dockerOptions -v "${root}:/work" -w /work `
     $image bash -lc $command
+if ($LASTEXITCODE -eq 0 -and -not $SkipTests) {
+    [System.IO.Directory]::CreateDirectory($buildDirectory) *> $null
+    [System.IO.File]::WriteAllText($fingerprintMarker, "$fingerprint`n")
+} elseif ($LASTEXITCODE -eq 0) {
+    [System.IO.Directory]::CreateDirectory($buildDirectory) *> $null
+    [System.IO.File]::WriteAllText($fingerprintMarker, "$fingerprint`n")
+}
 exit $LASTEXITCODE

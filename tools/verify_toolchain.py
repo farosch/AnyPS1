@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "tools" / "toolchain.lock.json"
+DOCKERFILE = ROOT / ".devcontainer" / "Dockerfile"
 
 
 def run_version(command: list[str]) -> str:
@@ -109,6 +110,18 @@ def main() -> int:
         if os.name == "nt":
             raise RuntimeError(
                 "toolchain verification must run inside the Linux container")
+        expected_base = lock["base_digest"]
+        dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+        if (
+            re.search(
+                rf"^FROM\s+ubuntu:24\.04@{re.escape(expected_base)}\s*$",
+                dockerfile,
+                re.MULTILINE,
+            )
+            is None
+        ):
+            raise RuntimeError(
+                "Dockerfile base digest does not match toolchain lock")
         checks = (
             ("cmake", "cmake", "cmake"),
             ("ninja", "ninja", "ninja"),

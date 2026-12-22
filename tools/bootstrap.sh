@@ -3,6 +3,10 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image="anyps1-toolchain:18.1.8"
+fingerprint="$(
+    cat "$root/.devcontainer/Dockerfile" "$root/tools/toolchain.lock.json" |
+        tr -d '\r' | sha256sum | cut -d ' ' -f 1
+)"
 
 if ! command -v docker >/dev/null 2>&1; then
     echo "docker is required; AnyPS1 does not install host compilers" >&2
@@ -31,12 +35,22 @@ if git -C "$root" submodule status --recursive |
 fi
 
 image_exists=0
+image_fingerprint=""
 if docker image inspect "$image" >/dev/null 2>&1; then
     image_exists=1
+    image_fingerprint="$(docker image inspect "$image" \
+        --format '{{ index .Config.Labels "org.anyps1.toolchain-fingerprint" }}')"
+fi
+if [[ "$verify_only" -ne 0 && "$image_fingerprint" != "$fingerprint" ]]; then
+    echo "toolchain image is stale; run tools/bootstrap.sh" >&2
+    exit 2
 fi
 if [[ "$verify_only" -eq 0 ]] &&
-   [[ "$force_rebuild" -ne 0 || "$image_exists" -eq 0 ]]; then
+   [[ "$force_rebuild" -ne 0 || "$image_exists" -eq 0 ||
+      "$image_fingerprint" != "$fingerprint" ]]; then
     docker build \
+        --load \
+        --label "org.anyps1.toolchain-fingerprint=$fingerprint" \
         -f "$root/.devcontainer/Dockerfile" \
         -t "$image" \
         "$root"

@@ -8,6 +8,28 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $image = "anyps1-toolchain:18.1.8"
+$fingerprintInputs = @(
+    (Join-Path $root ".devcontainer\Dockerfile"),
+    (Join-Path $root "tools\toolchain.lock.json")
+)
+$fingerprintHasher = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $fingerprintText = (
+        $fingerprintInputs | ForEach-Object {
+            [System.IO.File]::ReadAllText($_) `
+                -replace "`r`n", "`n" `
+                -replace "`r", "`n"
+        }
+    ) -join ""
+    $fingerprintBytes =
+        [System.Text.Encoding]::UTF8.GetBytes($fingerprintText)
+    $fingerprint = [BitConverter]::ToString(
+        $fingerprintHasher.ComputeHash(
+            $fingerprintBytes
+        )).Replace("-", "").ToLowerInvariant()
+} finally {
+    $fingerprintHasher.Dispose()
+}
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw "Docker is required; AnyPS1 does not install host compilers."
 }
@@ -29,8 +51,26 @@ if ($submoduleStatus | Where-Object { $_ -match '^[+\-U]' }) {
 
 docker image inspect $image *> $null
 $imageExists = $LASTEXITCODE -eq 0
+$imageFingerprint = ""
+if ($imageExists) {
+    $imageFingerprint = & docker image inspect $image `
+        --format '{{ index .Config.Labels "org.anyps1.toolchain-fingerprint" }}'
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+$imageMatches = $imageFingerprint -eq $fingerprint
+if ($VerifyOnly -and -not $imageMatches) {
+    throw "Toolchain image is stale; run tools/bootstrap.ps1."
+}
 if ((-not $VerifyOnly) -and ($Rebuild -or -not $imageExists)) {
     docker build -f (Join-Path $root ".devcontainer\Dockerfile") `
+        --load `
+        --label "org.anyps1.toolchain-fingerprint=$fingerprint" `
+        -t $image $root
+}
+elseif ((-not $VerifyOnly) -and -not $imageMatches) {
+    docker build -f (Join-Path $root ".devcontainer\Dockerfile") `
+        --load `
+        --label "org.anyps1.toolchain-fingerprint=$fingerprint" `
         -t $image $root
 }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

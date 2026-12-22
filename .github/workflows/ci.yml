@@ -76,7 +76,6 @@ jobs:
       - name: Generate native Windows smoke bundles
         run: |
           set -euo pipefail
-          relinker="$PWD/build/linux-x64/debug/anyps1"
           fixtures="$PWD/build/linux-x64/debug/tests/fixtures"
           bundles="$PWD/build/windows-smoke"
           declare -A smoke_fixtures=(
@@ -90,7 +89,9 @@ jobs:
             mkdir -p "$bundle"
             cp "$fixtures/${smoke_fixtures[$name]}" "$bundle/SCUS_941.63"
             printf 'BOOT=cdrom:\\SCUS_941.63;1\n' > "$bundle/SYSTEM.CNF"
-            "$relinker" --target windows "$bundle"
+            ./tools/build.sh windows \
+              --relink-package "$bundle" \
+              --skip-tests
             test -s "$bundle/game.exe"
           done
       - name: Upload native Windows smoke bundles

@@ -166,6 +166,16 @@ bool reusable_file(const std::filesystem::path& path)
         !error;
 }
 
+std::uint64_t fnv1a_64(const std::string& value)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    for (const unsigned char byte : value) {
+        hash ^= byte;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
 std::filesystem::path native_runtime_include_directory()
 {
     std::vector<std::filesystem::path> candidates;
@@ -255,17 +265,37 @@ void write_pe_ir(
     }
     std::vector<std::filesystem::path> sources;
     std::vector<std::filesystem::path> objects;
+    std::vector<std::filesystem::path> cached_objects;
     sources.reserve(source_units.size());
     objects.reserve(source_units.size());
+    cached_objects.reserve(source_units.size());
+    const std::filesystem::path chunk_cache =
+        pe_support_directory() / "chunks";
+    std::filesystem::create_directories(chunk_cache);
     for (std::size_t index = 0; index < source_units.size(); ++index) {
         sources.emplace_back(
             options.output + ".native-pe." +
             std::to_string(index) + ".cpp");
+        std::ostringstream cache_name;
+        std::string cache_input = source_units[index];
+        if (const char* fingerprint =
+                std::getenv("ANYPS1_TOOLCHAIN_FINGERPRINT")) {
+            cache_input.push_back('\0');
+            cache_input += fingerprint;
+        }
+        cache_name << "v1-" << std::hex
+                  << fnv1a_64(cache_input) << ".obj";
+        cached_objects.emplace_back(chunk_cache / cache_name.str());
         objects.emplace_back(
-            options.output + ".native-pe." +
-            std::to_string(index) + ".obj");
+            reusable_file(cached_objects.back())
+                ? cached_objects.back()
+                : std::filesystem::path(
+                    options.output + ".native-pe." +
+                    std::to_string(index) + ".obj"));
         transaction.track(sources.back());
-        transaction.track(objects.back());
+        if (objects.back() != cached_objects.back()) {
+            transaction.track(objects.back());
+        }
     }
     for (std::size_t index = 0; index < sources.size(); ++index) {
         std::ofstream source_output(sources[index], std::ios::trunc);
@@ -397,6 +427,7 @@ void write_pe_ir(
     std::vector<std::string> compile_errors(sources.size());
     std::vector<unsigned char> compile_results(sources.size(), 0u);
     std::atomic<std::size_t> next_source{0u};
+    std::atomic<std::size_t> compiled_sources{0u};
     const unsigned hardware_threads =
         std::thread::hardware_concurrency();
     std::size_t requested_workers = 8u;
@@ -422,6 +453,12 @@ void write_pe_ir(
                 const std::size_t index =
                     next_source.fetch_add(1u);
                 if (index >= sources.size()) return;
+                if (objects[index] == cached_objects[index] &&
+                    reusable_file(objects[index])) {
+                    compile_results[index] = 1u;
+                    ++compiled_sources;
+                    continue;
+                }
                 compile_results[index] =
                     run_posix_tool(
                         "clang++",
@@ -440,6 +477,19 @@ void write_pe_ir(
                         compile_errors[index])
                         ? 1u
                         : 0u;
+                if (compile_results[index] != 0u) {
+                    const std::size_t completed =
+                        ++compiled_sources;
+                    if (completed == 1u ||
+                        completed == sources.size() ||
+                        completed % 16u == 0u) {
+                        std::fprintf(
+                            stderr,
+                            "[relink] compiled PE chunks %zu/%zu\n",
+                            completed,
+                            sources.size());
+                    }
+                }
             }
         });
     }
@@ -451,6 +501,19 @@ void write_pe_ir(
                     (compile_errors[index].empty()
                          ? std::string{}
                          : std::string(": ") + compile_errors[index]));
+        }
+        if (objects[index] != cached_objects[index]) {
+            std::error_code cache_error;
+            std::filesystem::copy_file(
+                objects[index],
+                cached_objects[index],
+                std::filesystem::copy_options::overwrite_existing,
+                cache_error);
+            if (cache_error) {
+                throw std::runtime_error(
+                    "cannot persist native PE object cache: " +
+                    cache_error.message());
+            }
         }
     }
     std::vector<std::string> posix_link_arguments{
