@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <array>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <chrono>
@@ -176,6 +177,42 @@ std::uint64_t fnv1a_64(const std::string& value)
     return hash;
 }
 
+std::uint64_t runtime_include_cache_identity(
+    const std::filesystem::path& directory)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(directory)) {
+        if (entry.is_regular_file()) files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+    for (const auto& path : files) {
+        const std::string relative =
+            std::filesystem::relative(path, directory).generic_string();
+        for (const unsigned char byte : relative) {
+            hash ^= byte;
+            hash *= 1099511628211ull;
+        }
+        std::ifstream input(path, std::ios::binary);
+        std::array<char, 8192> buffer{};
+        while (input) {
+            input.read(
+                buffer.data(),
+                static_cast<std::streamsize>(buffer.size()));
+            const std::streamsize count = input.gcount();
+            for (std::streamsize index = 0; index < count; ++index) {
+                hash ^= static_cast<unsigned char>(
+                    buffer[static_cast<std::size_t>(index)]);
+                hash *= 1099511628211ull;
+            }
+        }
+        hash ^= 0xffu;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
 std::filesystem::path native_runtime_include_directory()
 {
     std::vector<std::filesystem::path> candidates;
@@ -272,12 +309,16 @@ void write_pe_ir(
     const std::filesystem::path chunk_cache =
         pe_support_directory() / "chunks";
     std::filesystem::create_directories(chunk_cache);
+    const std::uint64_t runtime_include_hash =
+        runtime_include_cache_identity(runtime_include);
     for (std::size_t index = 0; index < source_units.size(); ++index) {
         sources.emplace_back(
             options.output + ".native-pe." +
             std::to_string(index) + ".cpp");
         std::ostringstream cache_name;
         std::string cache_input = source_units[index];
+        cache_input += '\0';
+        cache_input += std::to_string(runtime_include_hash);
         if (const char* fingerprint =
                 std::getenv("ANYPS1_TOOLCHAIN_FINGERPRINT")) {
             cache_input.push_back('\0');
@@ -396,7 +437,7 @@ void write_pe_ir(
         def_output << "SDL_RenderClear\nSDL_RenderTexture\n";
         def_output << "SDL_GetRenderOutputSize\n";
         def_output << "SDL_RenderPresent\nSDL_PollEvent\n";
-        def_output << "SDL_GetGamepads\nSDL_OpenGamepad\n";
+        def_output << "SDL_GetGamepads\nSDL_GetKeyboardState\nSDL_OpenGamepad\n";
         def_output << "SDL_CloseGamepad\nSDL_GetGamepadButton\n";
         def_output << "SDL_GetGamepadAxis\nSDL_RumbleGamepad\nSDL_free\n";
         def_output << "SDL_Delay\nSDL_GetTicks\nSDL_SetWindowTitle\n";

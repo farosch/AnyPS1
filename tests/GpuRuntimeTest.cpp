@@ -209,6 +209,7 @@ void test_texture_sampling()
                 textured_pixel_drawn = true;
                 break;
             }
+
         }
     }
     require(textured_pixel_drawn,
@@ -222,6 +223,79 @@ void test_texture_sampling()
             gouraud_colors, -8, -8, -48, -64);
     require(interpolated_gouraud == 0x00CF2F10u,
             "packed Gouraud RGB interpolation corrupted texture channels");
+}
+
+void test_rectangle_size_masking()
+{
+    std::array<std::uint16_t, 1024u * 512u> vram{};
+    anyps1::Ps1GpuRenderer renderer;
+    renderer.vram = vram.data();
+    renderer.draw_x2 = 1023u;
+    renderer.draw_y2 = 511u;
+    vram[0] = 1u;
+    vram[1] = 0x1234u;
+    const auto writes_before = renderer.write_count;
+    require(gpu_words(
+                renderer, vram.data(),
+                {
+                    0x64FFFFFFu,
+                    0x00100010u,
+                    0x00000000u,
+                    0xffff0008u,
+                }) == 0,
+            "variable textured rectangle command failed");
+    require(renderer.write_count - writes_before <= 8u * 512u,
+            "variable rectangle size used unmapped upper bits");
+}
+
+void test_axis_aligned_textured_quad()
+{
+    std::array<std::uint16_t, 1024u * 512u> vram{};
+    anyps1::Ps1GpuRenderer renderer;
+    renderer.vram = vram.data();
+    renderer.draw_x2 = 1023u;
+    renderer.draw_y2 = 511u;
+    for (unsigned y = 432u; y < 448u; ++y)
+        for (unsigned x = 704u; x < 768u; ++x)
+            vram[y * 1024u + x] = 0x0101u;
+    vram[500u * 1024u + 512u + 1u] = 0x001fu;
+    require(gpu_words(
+                renderer, vram.data(),
+                {
+                    0x2c808080u,
+                    0x00e600c0u,
+                    0x7d20b000u,
+                    0x00e60140u,
+                    0x009bb080u,
+                    0x00f600c0u,
+                    0xff35c000u,
+                    0x00f60140u,
+                    0xc0e0c080u,
+                }) == 0,
+            "axis-aligned font quad command failed");
+    bool transparent = false;
+    const unsigned sampled =
+        renderer.texture_texel(64u, 176u, 0x7d20u, transparent);
+    if (sampled != 0x001fu || transparent) {
+        throw std::runtime_error(
+            "font CLUT fixture sampled incorrectly: " +
+            std::to_string(sampled) + ", page " +
+            std::to_string(renderer.texture_page_x) + "," +
+            std::to_string(renderer.texture_page_y) + "," +
+            std::to_string(renderer.texture_depth) + ", source " +
+            std::to_string(vram[432u * 1024u + 704u + 32u]) +
+            ", clut " +
+            std::to_string(vram[500u * 1024u + 512u + 1u]));
+    }
+    if (vram[238u * 1024u + 256u] != 0x001fu) {
+        throw std::runtime_error(
+            "axis-aligned font quad sampled the wrong CLUT texels: " +
+            std::to_string(vram[238u * 1024u + 256u]) + ", writes " +
+            std::to_string(renderer.write_count));
+    }
+    if (renderer.write_count == 0u) {
+        throw std::runtime_error("axis-aligned font quad wrote no pixels");
+    }
 }
 
 void test_draw_callback()
@@ -515,6 +589,8 @@ int main()
         test_status_and_timing();
         test_scanout_scaling();
         test_texture_sampling();
+        test_rectangle_size_masking();
+        test_axis_aligned_textured_quad();
         test_polyline_and_masking();
         test_draw_callback();
         test_transfer_semantics();

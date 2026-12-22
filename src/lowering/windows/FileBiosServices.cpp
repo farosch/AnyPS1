@@ -478,7 +478,8 @@ static void finish_bios_call(uint32_t vector,uint32_t function,uint32_t resume){
     }else if(vector==0xb0u&&(function==0x56u||function==0x57u)){
         regs[2]=bios_tables.initialize(
             function==0x56u?0xc0u:0xb0u,ram,sizeof(ram)/sizeof(ram[0]));
-    }else if(vector==0xb0u&&function==0x12u){
+    }else if(vector==0xb0u&&
+             (function==0x12u||function==0x15u)){
         int pad_initialize_status=pad_runtime.initialize(
             regs[4],regs[5],regs[6],regs[7]);
         if(pad_initialize_status){

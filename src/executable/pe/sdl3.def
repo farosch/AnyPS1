@@ -16,6 +16,7 @@ SDL_Init
 SDL_OpenAudioDeviceStream
 SDL_PollEvent
 SDL_GetGamepads
+SDL_GetKeyboardState
 SDL_OpenGamepad
 SDL_CloseGamepad
 SDL_GetGamepadButton

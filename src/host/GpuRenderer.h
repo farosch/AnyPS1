@@ -611,8 +611,10 @@ struct Ps1GpuRenderer {
         unsigned width_pixels = 0, height_pixels = 0, uv = 0;
         if ((command & 0x18u) == 0u) {
             const unsigned size = packet[textured ? 3u : 2u];
-            width_pixels = size & 0xffffu;
-            height_pixels = size >> 16;
+            width_pixels = size & 0x3ffu;
+            height_pixels = (size >> 16) & 0x1ffu;
+            if (width_pixels == 0u) width_pixels = 0x400u;
+            if (height_pixels == 0u) height_pixels = 0x200u;
             if (textured) uv = packet[2];
         } else {
             const unsigned size = (command >> 3) & 3u;

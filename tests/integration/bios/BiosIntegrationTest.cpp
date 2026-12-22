@@ -690,6 +690,8 @@ int main()
             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x07u);
         const anyps1::Ps1BiosExecutionPlan pad =
             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x12u);
+        const anyps1::Ps1BiosExecutionPlan pad_direct =
+            anyps1::build_ps1_bios_execution_plan(0xB0u, 0x15u);
         const anyps1::Ps1BiosExecutionPlan card_plan =
             anyps1::build_ps1_bios_execution_plan(0xB0u, 0x4Au);
         const anyps1::Ps1BiosExecutionPlan timer_enable =
@@ -702,6 +704,7 @@ int main()
             event.effect != anyps1::Ps1BiosEffect::SetV0 ||
             event.result_value != 1u ||
             pad.effect != anyps1::Ps1BiosEffect::InitializePad ||
+            pad_direct.effect != anyps1::Ps1BiosEffect::InitializePad ||
             card_plan.effect != anyps1::Ps1BiosEffect::InitializeCard ||
             timer_enable.effect != anyps1::Ps1BiosEffect::EnableTimer ||
             cache.effect != anyps1::Ps1BiosEffect::FlushCache ||
