@@ -7,8 +7,7 @@ namespace anyps1 {
 
 std::uint32_t read_psx32(const std::vector<unsigned char>& data, std::size_t offset)
 {
-    if (offset > data.size() ||
-        data.size() - offset < 4u) {
+    if (data.size() < 4u || offset > data.size() - 4u) {
         throw std::runtime_error("truncated PS-X EXE header");
     }
     return static_cast<std::uint32_t>(data[offset])

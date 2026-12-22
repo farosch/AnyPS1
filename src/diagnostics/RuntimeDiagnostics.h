@@ -105,7 +105,7 @@ public:
     void emit(
         DiagnosticCategory category,
         std::string_view event,
-        std::vector<DiagnosticField> fields = {},
+        const std::vector<DiagnosticField>& fields = {},
         DiagnosticLevel level = DiagnosticLevel::Event);
     void observe_pc(std::uint32_t pc);
     void observe_registers(const std::uint32_t* registers);

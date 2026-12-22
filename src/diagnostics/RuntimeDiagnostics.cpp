@@ -317,7 +317,7 @@ bool RuntimeDiagnosticState::accept_event()
 void RuntimeDiagnosticState::emit(
     DiagnosticCategory category,
     std::string_view event,
-    std::vector<DiagnosticField> fields,
+    const std::vector<DiagnosticField>& fields,
     DiagnosticLevel level)
 {
     if (impl_ == nullptr) impl_ = new Impl();
@@ -346,7 +346,7 @@ void RuntimeDiagnosticState::emit(
     if (category == DiagnosticCategory::Error) {
         impl_->last_error_name = event;
         impl_->last_error_pc = impl_->current_pc;
-        impl_->last_error = std::move(fields);
+        impl_->last_error = fields;
     }
     const std::string json_fields =
         format_diagnostic_fields_json(fields);

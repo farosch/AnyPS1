@@ -221,8 +221,7 @@ bool is_supported_mips_instruction(std::uint32_t instruction)
              function == 0x13 || function == 0x14 || function == 0x16 ||
              function == 0x1E || function == 0x20 || function == 0x29 ||
              function == 0x2A || function == 0x3D || function == 0x3E ||
-             function == 0x3F ||
-             function == 0x3D || function == 0x3E);
+             function == 0x3F);
     }
     if (opcode == 0x3E && rs == 18) {
         return true;
