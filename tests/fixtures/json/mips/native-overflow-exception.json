@@ -1,0 +1,29 @@
+{
+  "kind": "psx_exe",
+  "description": "Install a jump vector at physical address 0x80, trigger ADDI overflow, and exit successfully only after native lowering delivers Cause 0x0C and transfers to the guest handler.",
+  "header": {
+    "initial_pc": 2147549184,
+    "initial_gp": 0,
+    "load_address": 2147549184,
+    "file_size": 60,
+    "initial_sp_base": 0,
+    "initial_sp_offset": 0
+  },
+  "instructions": [
+    1007190016,
+    1007224832,
+    891895820,
+    2903048320,
+    1006927871,
+    881131519,
+    545390593,
+    13,
+    0,
+    0,
+    0,
+    0,
+    604241920,
+    12,
+    13
+  ]
+}

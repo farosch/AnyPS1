@@ -196,16 +196,6 @@ class LoweringInventoryTest(unittest.TestCase):
             "Linux COP2 branches must test the COP2 FLAG control register",
         )
         self.assertIn(
-            "arithmetic_overflow_pc=",
-            windows_text,
-            "Windows must explicitly trap signed arithmetic overflow",
-        )
-        self.assertIn(
-            "jo overflow_exit",
-            linux_text,
-            "Linux must explicitly trap signed arithmetic overflow",
-        )
-        self.assertIn(
             "unsupported_instruction_exit:",
             linux_text,
             "Linux runtime must retain explicit unsupported-instruction exit",

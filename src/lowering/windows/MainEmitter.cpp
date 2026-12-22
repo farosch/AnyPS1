@@ -51,6 +51,7 @@ void emit_windows_instruction_and_main_source(
     source << "static int32_t native_float_floor(float value){int32_t truncated=(int32_t)value;return value<(float)truncated?truncated-1:truncated;}\n";
     source << "static int32_t native_float_ceil(float value){int32_t truncated=(int32_t)value;return value>(float)truncated?truncated+1:truncated;}\n";
     source << "static int32_t native_float_round(float value){int32_t truncated=(int32_t)value;float fraction=value-(float)truncated;if(fraction==0.5f)return (truncated&1)!=0?truncated+1:truncated;if(fraction==-0.5f)return (truncated&1)!=0?truncated-1:truncated;return fraction>0.5f?truncated+1:fraction<-0.5f?truncated-1:truncated;}\n";
+    source << "static bool native_deliver_cpu_exception(uint32_t address,uint32_t code){native_commit_previous_load_before_delay_slot();const bool in_delay_slot=delay_remaining==1u;const uint32_t target=anyps1::enter_ps1_cpu_exception(cop0,ram,address,code,in_delay_slot);write_windows_trace(\"runtime_cpu_exception_pc=\",address);write_windows_trace(\"runtime_cpu_exception_code=\",code);write_windows_trace(\"runtime_cpu_exception_target=\",target);next_pc=target==anyps1::ps1_exception_resume_after_instruction?address+4u:target;pending_target=0u;delay_remaining=0u;return true;}\n";
     source << "extern \"C\" void native_execute_ir(uint32_t kind,uint32_t address,uint32_t word,uint32_t rs,uint32_t rt,uint32_t rd,uint32_t shamt,uint32_t immediate,uint32_t target,uint32_t size_value,uint32_t special){\n";
     source << "switch(kind){\n";
     source << "case 1:return;\n";
@@ -63,7 +64,7 @@ void emit_windows_instruction_and_main_source(
     source << "else regs[rd]=(uint32_t)((int32_t)regs[rt]>>(regs[rs]&31u));\n";
     source << "return;\n";
     source << "case 3:\n";
-    source << "{uint32_t a=regs[rs],b=regs[rt],result=(special==32u||special==33u)?a+b:a-b;bool overflow=special==32u?((~(a^b)&(a^result)&0x80000000u)!=0u):special==34u?(((a^b)&(a^result)&0x80000000u)!=0u):false;if(overflow){write_windows_trace(\"arithmetic_overflow_pc=\",address);write_windows_trace(\"arithmetic_overflow_word=\",word);native_exit(17u);return;}regs[rd]=result;}\n";
+    source << "{uint32_t left=regs[rs],right=regs[rt],result=(special==32u||special==33u)?left+right:left-right;bool overflow=special==32u?((~(left^right)&(left^result)&0x80000000u)!=0u):special==34u?(((left^right)&(left^result)&0x80000000u)!=0u):false;if(overflow&&native_deliver_cpu_exception(address,12u)&&next_pc!=address+4u)return;regs[rd]=result;}\n";
     source << "return;\n";
     source << "case 4:\n";
     source << "if(special==36)regs[rd]=regs[rs]&regs[rt];\n";
@@ -105,7 +106,7 @@ void emit_windows_instruction_and_main_source(
     source << "else{write_windows_trace(\"unsupported_cop2_word=\",word);native_exit(16u);}\n";
     source << "return;}\n";
     source << "case 13:\n";
-    source << "if((word>>26)==8||(word>>26)==9){uint32_t a=regs[rs],b=(uint32_t)(int32_t)(int16_t)immediate,result=a+b;if((word>>26)==8&&(~(a^b)&(a^result)&0x80000000u)!=0u){write_windows_trace(\"arithmetic_overflow_pc=\",address);write_windows_trace(\"arithmetic_overflow_word=\",word);native_exit(17u);return;}regs[rt]=result;}\n";
+    source << "if((word>>26)==8||(word>>26)==9){uint32_t left=regs[rs],right=(uint32_t)(int32_t)(int16_t)immediate,result=left+right;bool overflow=(word>>26)==8u&&((~(left^right)&(left^result)&0x80000000u)!=0u);if(overflow&&native_deliver_cpu_exception(address,12u)&&next_pc!=address+4u)return;regs[rt]=result;}\n";
     source << "else if((word>>26)==10)regs[rt]=(int32_t)regs[rs]<(int32_t)(int16_t)immediate?1u:0u;\n";
     source << "else if((word>>26)==11)regs[rt]=regs[rs]<((uint32_t)(uint16_t)immediate)?1u:0u;\n";
     source << "else if((word>>26)==12)regs[rt]=regs[rs]&immediate;\n";

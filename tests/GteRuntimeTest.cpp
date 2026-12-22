@@ -51,10 +51,19 @@ int main()
             "RTPS failed");
     require(data[9] == 1u && data[10] == 2u && data[11] == 3u,
             "RTPS SF scaling failed");
-    require(data[14] == 0x00010001u && data[19] == 3u,
+    require(data[14] == 0x00030001u && data[19] == 3u,
             "RTPS projection/FIFO failed");
     require((control[31] & (1u << 17)) != 0u,
             "RTPS reciprocal-overflow flag missing");
+
+    data[0] = 0x00400020u;
+    data[1] = 10u;
+    identity(control);
+    control[26] = 10u;
+    require(execute(cop2(0x01u) | (1u << 19), data, control) == 1 &&
+                data[14] == 0x00800040u &&
+                (control[31] & (1u << 17)) == 0u,
+            "RTPS normal reciprocal range was scaled by one half");
 
     data[0] = 0xffff0001u;
     data[1] = 0xffffu;
@@ -76,7 +85,7 @@ int main()
     control[28] = 20u;
     require(execute(cop2(0x01u), data, control) == 1 &&
                 data[19] == 4096u &&
-                data[24] == 16020u && data[8] == 3u,
+                data[24] == 32020u && data[8] == 7u,
             "RTPS SF=0 screen-depth FIFO used IR3 instead of MAC3>>12");
     control[7] = 0u;
     control[27] = 0u;
@@ -205,7 +214,7 @@ int main()
     require(execute(cop2(0x01u) | (1u << 19), data, control) == 1,
             "FIFO second projection failed");
     require(data[12] == 0u && data[13] == 0x00010001u &&
-                data[14] == 0x00010001u &&
+                data[14] == 0x00040004u &&
                 data[16] == 30u && data[17] == 40u &&
                 data[18] == 10u && data[19] == 20u,
             "SXY/SZ FIFO ordering failed");

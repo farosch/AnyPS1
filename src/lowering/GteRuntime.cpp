@@ -252,19 +252,22 @@ struct Gte {
         const std::int64_t divisor = z;
         const std::int64_t reciprocal =
             divisor > 0 && h < divisor * 2
-                ? (((h << 17) / divisor) + 1) / 2
+                ? (h << 17) / divisor
                 : 0x1ffff;
         if (divisor == 0 || h >= divisor * 2) flag(kFlagDivision);
         auto project_component = [=](std::int64_t coordinate) {
-            return clamp64(
-                -0x20000, 0x1ffff, reciprocal * coordinate);
+            return reciprocal * coordinate;
         };
-        const std::int64_t x = (
+        const std::int64_t mac_x =
             static_cast<std::int64_t>(s32(c[24])) +
-            project_component(ir_value(1))) >> 16;
-        const std::int64_t y = (
+            project_component(ir_value(1));
+        const std::int64_t mac_y =
             static_cast<std::int64_t>(s32(c[25])) +
-            project_component(ir_value(2))) >> 16;
+            project_component(ir_value(2));
+        mac(mac_x, 0);
+        const std::int64_t x = mac_x >> 16;
+        mac(mac_y, 0);
+        const std::int64_t y = mac_y >> 16;
         push_xy(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
         const std::int64_t depth_factor =
             reciprocal * lo16(c[27]) + s32(c[28]);

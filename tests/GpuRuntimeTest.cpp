@@ -129,6 +129,31 @@ void test_polyline_and_masking()
             "mask write did not preserve or check pixel state");
 }
 
+void test_scanout_scaling()
+{
+    std::array<std::uint16_t, 1024u * 512u> vram{};
+    std::array<std::uint32_t, 640u * 480u> framebuffer{};
+    anyps1::Ps1GpuRenderer renderer;
+    renderer.display_enabled = true;
+    renderer.display_width = 320u;
+    renderer.display_height = 240u;
+    vram[0] = 0x001fu;
+    vram[319] = 0x03e0u;
+    vram[239u * 1024u] = 0x7c00u;
+    vram[239u * 1024u + 319u] = 0x7fffu;
+    renderer.render_scanout(
+        vram.data(), framebuffer.data(), 640u, 480u);
+    const auto red = renderer.texel_to_rgba(0x001fu);
+    const auto green = renderer.texel_to_rgba(0x03e0u);
+    const auto blue = renderer.texel_to_rgba(0x7c00u);
+    const auto white = renderer.texel_to_rgba(0x7fffu);
+    require(framebuffer[0] == red &&
+                framebuffer[639] == green &&
+                framebuffer[479u * 640u] == blue &&
+                framebuffer.back() == white,
+            "scanout did not scale the full guest viewport");
+}
+
 void test_texture_sampling()
 {
     std::array<std::uint16_t, 1024u * 512u> vram{};
@@ -480,6 +505,7 @@ int main()
 {
     try {
         test_status_and_timing();
+        test_scanout_scaling();
         test_texture_sampling();
         test_polyline_and_masking();
         test_draw_callback();

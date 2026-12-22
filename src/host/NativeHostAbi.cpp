@@ -675,7 +675,31 @@ ANYPS1_NATIVE_ABI int anyps1_host_loop_plan_interrupt_dispatch(
             static_cast<unsigned>(irq_buffer),
             static_cast<unsigned>(delay_remaining));
     }
+
     return action;
+}
+
+ANYPS1_NATIVE_ABI std::uint32_t anyps1_host_loop_enter_cpu_exception(
+    std::uint32_t* cop0,
+    const std::uint32_t* ram,
+    std::uint32_t address,
+    std::uint32_t exception_code,
+    std::uint32_t in_delay_slot)
+{
+    const std::uint32_t target = anyps1::enter_ps1_cpu_exception(
+        cop0, ram, address, exception_code, in_delay_slot != 0u);
+    runtime_diagnostics.emit(
+        anyps1::DiagnosticCategory::State,
+        "cpu_exception",
+        {
+            {"address", address, true},
+            {"code", exception_code, false},
+            {"delay", in_delay_slot, false},
+            {"target", target, true},
+            {"epc", cop0[14], true},
+            {"cause", cop0[13], true},
+        });
+    return target;
 }
 
 ANYPS1_NATIVE_ABI std::uint32_t

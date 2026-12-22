@@ -97,6 +97,32 @@ int main()
                 throw std::runtime_error(
                     "PS1 exception status stack was not preserved by RFE");
             }
+            std::uint32_t cop0[32]{};
+            std::uint32_t ram[524288]{};
+            cop0[12] = enabled_status;
+            ram[0x80u >> 2u] =
+                0x08004000u; // J 0x80010000
+            if (anyps1::enter_ps1_cpu_exception(
+                    cop0, ram, 0x80012004u, 12u, true) !=
+                    0x80010000u ||
+                cop0[14] != 0x80012000u ||
+                cop0[13] != (0x80000000u | (12u << 2u)) ||
+                cop0[12] != exception_status) {
+                throw std::runtime_error(
+                    "PS1 arithmetic exception did not preserve "
+                    "EPC/Cause/Status and dispatch its vector");
+            }
+            ram[0x80u >> 2u] = 0u;
+            cop0[14] = 0u;
+            cop0[13] = 0u;
+            if (anyps1::enter_ps1_cpu_exception(
+                    cop0, ram, 0x80012004u, 12u, false) !=
+                    anyps1::ps1_exception_resume_after_instruction ||
+                cop0[14] != 0x80012004u) {
+                throw std::runtime_error(
+                    "PS1 arithmetic exception did not provide "
+                    "a resume-after-instruction fallback");
+            }
             anyps1::CdStatusPort cd;
             cd.reading = true;
             cd.mode = 0xA0u;

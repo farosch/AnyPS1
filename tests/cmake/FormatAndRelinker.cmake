@@ -48,6 +48,7 @@ add_test(NAME relinker_native_load_delay COMMAND anyps1_relinker_test ${FIXTURE_
 add_test(NAME relinker_native_load_overwrite_delay COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-load-overwrite-delay.ps-exe)
 add_test(NAME relinker_native_wrap_arithmetic COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-wrap-arithmetic.ps-exe)
 add_test(NAME relinker_native_divide_edges COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-divide-edges.ps-exe)
+add_test(NAME relinker_native_overflow_exception COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/native-overflow-exception.ps-exe)
 add_test(NAME relinker_zero_register COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/zero-register.ps-exe)
 add_test(NAME relinker_taken_delay_slot COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/delay-slot-taken.ps-exe)
 add_test(NAME relinker_delay_slot_data_boundary COMMAND anyps1_relinker_test ${FIXTURE_OUTPUT_DIR}/mips/delay-slot-data-boundary.ps-exe)
@@ -133,6 +134,7 @@ set_tests_properties(
     relinker_native_load_delay
     relinker_native_wrap_arithmetic
     relinker_native_divide_edges
+    relinker_native_overflow_exception
     relinker_zero_register
     relinker_taken_delay_slot
     relinker_delay_slot_data_boundary

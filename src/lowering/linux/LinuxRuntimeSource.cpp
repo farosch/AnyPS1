@@ -380,6 +380,7 @@ void emit_linux_runtime_prelude(
     source << ".extern anyps1_gte_write_data\n";
     source << ".extern anyps1_gte_read_control\n";
     source << ".extern anyps1_gte_write_control\n";
+    source << ".extern anyps1_host_loop_enter_cpu_exception\n";
     source << ".extern anyps1_host_loop_trace_bios_call\n";
     source << ".extern anyps1_host_loop_trace_bios_result\n";
     source << "bios_event_callback_continue:\n";
@@ -902,6 +903,36 @@ void emit_linux_instruction_body(
         const std::uint32_t shamt = (instruction >> 6) & 31u;
         const std::uint32_t immediate = instruction & 0xFFFFu;
         const std::uint32_t special = instruction & 63u;
+        const bool in_delay_slot =
+            plan.delay_slots.find(address) != plan.delay_slots.end();
+        const auto emit_overflow_result =
+            [&](const std::string& destination) {
+                const std::string normal =
+                    "arithmetic_normal_" +
+                    std::to_string(address);
+                const std::string done =
+                    "arithmetic_done_" +
+                    std::to_string(address);
+                source << "jno " << normal << "\n";
+                source << "pushq %rax\n";
+                source << "leaq cop0(%rip), %rdi\n";
+                source << "leaq ram(%rip), %rsi\n";
+                source << "movl $" << address << ", %edx\n";
+                source << "movl $" << (in_delay_slot ? 1u : 0u)
+                       << ", %ecx\n";
+                source << "movl $12, %r8d\n";
+                source << "call anyps1_host_loop_enter_cpu_exception\n";
+                source << "cmpl $0xfffffffc, %eax\n";
+                source << "jne 1f\n";
+                source << "movl $" << (address + 4u) << ", %eax\n";
+                source << "1: addq $8, %rsp\n";
+                source << "cmpl $" << (address + 4u) << ", %eax\n";
+                source << "je " << normal << "\n";
+                source << "jmp indirect_jump\n";
+                source << normal << ":\n";
+                source << "movl %eax, " << destination << "\n";
+                source << done << ":\n";
+            };
         const auto emit_watch_condition =
             [&](const std::string& trace_done) {
                 for (std::size_t index = 0u;
@@ -936,11 +967,13 @@ void emit_linux_instruction_body(
             } else if (special == 0x07) {
                 source << "movl " << rs * 4 << "(%r12), %ecx\nmovl " << rt * 4 << "(%r12), %eax\nsarl %cl, %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x20) {
-                source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\njo overflow_exit\nmovl %eax, " << rd * 4 << "(%r12)\n";
+                source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\n";
+                emit_overflow_result(std::to_string(rd * 4) + "(%r12)");
             } else if (special == 0x21) {
                 source << "movl " << rs * 4 << "(%r12), %eax\naddl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x22) {
-                source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\njo overflow_exit\nmovl %eax, " << rd * 4 << "(%r12)\n";
+                source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\n";
+                emit_overflow_result(std::to_string(rd * 4) + "(%r12)");
             } else if (special == 0x23) {
                 source << "movl " << rs * 4 << "(%r12), %eax\nsubl " << rt * 4 << "(%r12), %eax\nmovl %eax, " << rd * 4 << "(%r12)\n";
             } else if (special == 0x24) {
@@ -1468,7 +1501,8 @@ void emit_linux_instruction_body(
         } else if (opcode == 0x0F) {
             source << "movl $" << (immediate << 16) << ", " << rt * 4 << "(%r12)\n";
         } else if (opcode == 0x08) {
-            source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\njo overflow_exit\nmovl %eax, " << rt * 4 << "(%r12)\n";
+            source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\n";
+            emit_overflow_result(std::to_string(rt * 4) + "(%r12)");
         } else if (opcode == 0x09) {
             source << "movl " << rs * 4 << "(%r12), %eax\naddl $" << static_cast<std::int32_t>(static_cast<std::int16_t>(immediate)) << ", %eax\nmovl %eax, " << rt * 4 << "(%r12)\n";
         } else if (opcode == 0x0C) {
