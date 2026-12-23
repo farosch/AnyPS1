@@ -165,8 +165,8 @@ int main()
             transmit(0u, 0x4eu, false);
             if (std::equal(
                     cards.data(0) + 256u,
-                    write_sector.data(),
-                    write_sector.data() + write_sector.size())) {
+                    cards.data(0) + 384u,
+                    write_sector.data())) {
                 throw std::runtime_error(
                     "bad memory card checksum committed sector data");
             }

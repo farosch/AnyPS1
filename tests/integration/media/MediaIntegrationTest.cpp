@@ -513,8 +513,8 @@ int main()
                     xa_sector[24u + group * 128u + 16u + byte] = 0x11u;
                 }
             }
-            std::int16_t xa_left[4032]{};
-            std::int16_t xa_right[4032]{};
+            std::int16_t xa_left[4704]{};
+            std::int16_t xa_right[4704]{};
             anyps1::XaAudioFormat xa_format{};
             const std::size_t xa_frames =
                 anyps1::decode_xa_adpcm_sector(

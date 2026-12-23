@@ -177,6 +177,7 @@ target_link_libraries(anyps1_host PUBLIC anyps1_input)
 target_link_libraries(anyps1_host PRIVATE anyps1_diagnostics)
 target_link_libraries(anyps1_host PUBLIC anyps1_gpu)
 target_link_libraries(anyps1_host PUBLIC anyps1_host_media)
+target_link_libraries(anyps1_host_media PRIVATE anyps1_diagnostics)
 target_include_directories(anyps1_gpu PUBLIC
     ${CMAKE_SOURCE_DIR}/3rdparty/Vulkan-Headers/include)
 target_link_libraries(anyps1_gpu
