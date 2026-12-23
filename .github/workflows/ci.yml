@@ -68,7 +68,7 @@ jobs:
             anyps1-toolchain:18.1.8 \
             ctest --test-dir build/linux-x64/asan \
               --output-on-failure --parallel 8 \
-              -E '^(relinked_|relinker_|native_playable|python_validation$|cfg_timeout$)'
+              -E '^(relinked_|relinker_|native_playable|python_validation$|validation_tools$|cfg_timeout$)'
       - name: Run complete CTest suite
         run: ./tools/build.sh linux Debug
 
